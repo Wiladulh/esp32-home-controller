@@ -200,10 +200,10 @@ void loop() {
     Relay::tick();
     Fan::tick();
     Sensor::tick();
+    ITag::tick();
     TemperatureFan::tick();
     Presence::tick();
     Schedule::tick();
-    ITag::tick();
   }
   Web::tick();
   delay(5);
