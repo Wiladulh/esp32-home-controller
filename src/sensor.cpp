@@ -12,6 +12,7 @@ SensorType type = SensorType::None;
 int8_t pin = -1;
 uint32_t intervalMs = 30000;
 uint32_t lastReadMs = 0;
+uint32_t lastSuccessMs = 0;
 bool haveReading = false;
 float tempC = 0;
 float hum = 0;
@@ -34,6 +35,8 @@ void begin() {
   pin = c.gpio;
   intervalMs = (uint32_t)std::max<uint16_t>(c.intervalSec, (uint16_t)5) * 1000UL;
   haveReading = false;
+  lastReadMs = 0;
+  lastSuccessMs = 0;
 
   if ((type == SensorType::Dht22 || type == SensorType::Dht11) && pin >= 0) {
     const uint8_t dhtType = type == SensorType::Dht11 ? DHT11 : DHT22;
@@ -74,6 +77,7 @@ void tick() {
   tempC = nextTemp;
   hum = nextHumidity;
   humOk = nextHasHumidity;
+  lastSuccessMs = now;
   haveReading = true;
   cb = readingCb;
   xSemaphoreGive(stateMutex);
@@ -84,6 +88,14 @@ bool valid() {
   if (!stateMutex) return false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const bool value = haveReading;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
+bool isFresh() {
+  if (!stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const uint32_t maxAgeMs = std::max<uint32_t>(intervalMs * 2UL, 10000UL);
+  const bool value = haveReading && millis() - lastSuccessMs <= maxAgeMs;
   xSemaphoreGive(stateMutex);
   return value;
 }
