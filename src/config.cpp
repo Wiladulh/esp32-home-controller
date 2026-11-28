@@ -1,5 +1,7 @@
 #include "config.h"
+#include "temperature_fan_logic.h"
 #include <ArduinoJson.h>
+#include <math.h>
 #include <Preferences.h>
 #include <string.h>
 #include <ctype.h>
@@ -65,6 +67,21 @@ bool checkInt(JsonVariantConst value, int minimum, int maximum, const char* fiel
   }
   const int number = value.as<int>();
   if (number < minimum || number > maximum) {
+    err = String(field) + " is out of range";
+    return false;
+  }
+  return true;
+}
+
+bool checkFloat(JsonVariantConst value, float minimum, float maximum,
+                const char* field, String& err) {
+  if (value.isNull()) return true;
+  if (!value.is<float>()) {
+    err = String(field) + " must be a number";
+    return false;
+  }
+  const float number = value.as<float>();
+  if (!isfinite(number) || number < minimum || number > maximum) {
     err = String(field) + " is out of range";
     return false;
   }
@@ -230,6 +247,16 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   JsonArray fg = f["speedGpio"].to<JsonArray>();
   for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) fg.add(cfg.fan.speedGpio[i]);
 
+  JsonObject automatic = f["temperature"].to<JsonObject>();
+  automatic["enabled"] = cfg.fan.temperature.enabled;
+  automatic["hysteresisC"] = cfg.fan.temperature.hysteresisC;
+  JsonArray automaticSpeeds = automatic["speeds"].to<JsonArray>();
+  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) {
+    JsonObject speed = automaticSpeeds.add<JsonObject>();
+    speed["enabled"] = cfg.fan.temperature.speedEnabled[i];
+    speed["thresholdC"] = cfg.fan.temperature.thresholdC[i];
+  }
+
   JsonObject s = doc["sensor"].to<JsonObject>();
   s["type"] = (uint8_t)cfg.sensor.type;
   s["gpio"] = cfg.sensor.gpio;
@@ -270,6 +297,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkObject(doc["wifi"], "wifi", err) ||
       !checkObject(doc["mqtt"], "mqtt", err) ||
       !checkObject(doc["fan"], "fan", err) ||
+      !checkObject(doc["fan"]["temperature"], "fan.temperature", err) ||
       !checkObject(doc["sensor"], "sensor", err) ||
       !checkObject(doc["itag"], "itag", err)) return false;
 
@@ -292,6 +320,35 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
+
+  JsonObjectConst temperature = doc["fan"]["temperature"];
+  if (!temperature.isNull()) {
+    if (!checkBool(temperature["enabled"], "fan.temperature.enabled", err) ||
+        !checkFloat(temperature["hysteresisC"], 0.0f, 20.0f,
+                    "fan.temperature.hysteresisC", err)) return false;
+    JsonVariantConst speedValues = temperature["speeds"];
+    if (!speedValues.isNull()) {
+      if (!speedValues.is<JsonArrayConst>()) {
+        err = "fan.temperature.speeds must be an array";
+        return false;
+      }
+      JsonArrayConst speeds = speedValues.as<JsonArrayConst>();
+      if (speeds.size() > FAN_MAX_SPEEDS) {
+        err = "too many temperature speed entries";
+        return false;
+      }
+      for (JsonVariantConst speed : speeds) {
+        if (!speed.is<JsonObjectConst>()) {
+          err = "each temperature speed must be an object";
+          return false;
+        }
+        JsonObjectConst item = speed.as<JsonObjectConst>();
+        if (!checkBool(item["enabled"], "fan.temperature.speed.enabled", err) ||
+            !checkFloat(item["thresholdC"], -40.0f, 125.0f,
+                        "fan.temperature.speed.thresholdC", err)) return false;
+      }
+    }
+  }
 
   if (!doc["wifi"]["pass"].isNull() && doc["wifi"]["pass"].is<const char*>() &&
       strlen(doc["wifi"]["pass"].as<const char*>()) > 0 &&
@@ -440,6 +497,21 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
         out.fan.speedGpio[i++] = v.as<int8_t>();
       }
     }
+    JsonObjectConst automatic = f["temperature"];
+    if (!automatic.isNull()) {
+      out.fan.temperature.enabled = automatic["enabled"] | out.fan.temperature.enabled;
+      out.fan.temperature.hysteresisC = automatic["hysteresisC"] | out.fan.temperature.hysteresisC;
+      JsonArrayConst speeds = automatic["speeds"];
+      if (!speeds.isNull()) {
+        uint8_t i = 0;
+        for (JsonObjectConst speed : speeds) {
+          if (i >= FAN_MAX_SPEEDS) break;
+          out.fan.temperature.speedEnabled[i] = speed["enabled"] | out.fan.temperature.speedEnabled[i];
+          out.fan.temperature.thresholdC[i] = speed["thresholdC"] | out.fan.temperature.thresholdC[i];
+          ++i;
+        }
+      }
+    }
   }
 
   JsonObjectConst s = doc["sensor"];
@@ -465,6 +537,25 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
   }
   if (out.itagEnabled && out.itagAddr[0] == '\\0') {
     err = "itag.addr is required when iTag is enabled";
+    return false;
+  }
+
+  TemperatureFanLogic::Config temperatureLogic;
+  temperatureLogic.maxSpeed = out.fan.maxSpeed;
+  temperatureLogic.hysteresisC = out.fan.temperature.hysteresisC;
+  bool hasAutomaticSpeed = false;
+  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; ++i) {
+    temperatureLogic.enabled[i] = out.fan.temperature.speedEnabled[i];
+    temperatureLogic.thresholdC[i] = out.fan.temperature.thresholdC[i];
+    hasAutomaticSpeed = hasAutomaticSpeed || out.fan.temperature.speedEnabled[i];
+  }
+  if (!TemperatureFanLogic::validConfig(temperatureLogic)) {
+    err = "fan temperature thresholds must be valid and strictly increase by speed";
+    return false;
+  }
+  if (out.fan.temperature.enabled &&
+      (!out.fan.enabled || out.sensor.type == SensorType::None || !hasAutomaticSpeed)) {
+    err = "temperature automation requires an enabled fan, a configured sensor and at least one enabled speed";
     return false;
   }
 
