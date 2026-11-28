@@ -554,8 +554,9 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     return false;
   }
   if (out.fan.temperature.enabled &&
-      (!out.fan.enabled || out.sensor.type == SensorType::None || !hasAutomaticSpeed)) {
-    err = "temperature automation requires an enabled fan, a configured sensor and at least one enabled speed";
+      (!out.fan.enabled || out.sensor.type == SensorType::None ||
+       out.sensor.gpio < 0 || !hasAutomaticSpeed)) {
+    err = "temperature automation requires an enabled fan, a configured sensor GPIO and at least one enabled speed";
     return false;
   }
 
