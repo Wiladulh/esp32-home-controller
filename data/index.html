@@ -1270,8 +1270,8 @@ pre {
       automaticSpeeds.push({ enabled, thresholdC: enabled ? threshold : 0 });
     }
     if (ck("tempFanAutoEn") &&
-        (!ck("fanEn") || num("sensType") === 0 || !hasAutomaticSpeed)) {
-      return fail("Temperature automation requires an enabled fan, a configured temperature sensor and at least one enabled speed.");
+        (!ck("fanEn") || num("sensType") === 0 || num("sensGpio") < 0 || !hasAutomaticSpeed)) {
+      return fail("Temperature automation requires an enabled fan, a configured sensor GPIO and at least one enabled speed.");
     }
 
     const addr = v("itagAddr");
