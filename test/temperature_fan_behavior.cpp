@@ -34,7 +34,8 @@ int main() {
 
   check(TemperatureFanLogic::validConfig(cfg), "valid three-speed temperature configuration");
   check(TemperatureFanLogic::evaluate(0, 26.9f, cfg) == 0, "fan stays OFF below first threshold");
-  check(TemperatureFanLogic::evaluate(0, 27.0f, cfg) == 3, "initial high temperature selects highest eligible tier");
+  check(TemperatureFanLogic::evaluate(0, 27.0f, cfg) == 1, "first threshold selects Speed 1");
+  check(TemperatureFanLogic::evaluate(0, 33.0f, cfg) == 3, "initial high temperature selects highest eligible tier");
   check(TemperatureFanLogic::evaluate(1, 29.9f, cfg) == 1, "hysteresis prevents premature increase");
   check(TemperatureFanLogic::evaluate(1, 30.0f, cfg) == 2, "second threshold selects Speed 2");
   check(TemperatureFanLogic::evaluate(2, 27.0f, cfg) == 2, "three-degree hysteresis holds Speed 2 at lower boundary");
