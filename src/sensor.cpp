@@ -13,6 +13,7 @@ int8_t pin = -1;
 uint32_t intervalMs = 30000;
 uint32_t lastReadMs = 0;
 uint32_t lastSuccessMs = 0;
+bool lastReadOk = false;
 bool haveReading = false;
 float tempC = 0;
 float hum = 0;
@@ -37,6 +38,7 @@ void begin() {
   haveReading = false;
   lastReadMs = 0;
   lastSuccessMs = 0;
+  lastReadOk = false;
 
   if ((type == SensorType::Dht22 || type == SensorType::Dht11) && pin >= 0) {
     const uint8_t dhtType = type == SensorType::Dht11 ? DHT11 : DHT22;
@@ -55,6 +57,9 @@ void tick() {
   if (haveReading && now - lastReadMs < intervalMs) return;
   if (!haveReading && lastReadMs != 0 && now - lastReadMs < 2000) return;
   lastReadMs = now;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  lastReadOk = false;
+  xSemaphoreGive(stateMutex);
 
   float nextTemp = 0;
   float nextHumidity = 0;
@@ -78,6 +83,7 @@ void tick() {
   hum = nextHumidity;
   humOk = nextHasHumidity;
   lastSuccessMs = now;
+  lastReadOk = true;
   haveReading = true;
   cb = readingCb;
   xSemaphoreGive(stateMutex);
@@ -95,7 +101,8 @@ bool isFresh() {
   if (!stateMutex) return false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const uint32_t maxAgeMs = std::max<uint32_t>(intervalMs * 2UL, 10000UL);
-  const bool value = haveReading && millis() - lastSuccessMs <= maxAgeMs;
+  const bool value = haveReading && lastReadOk &&
+                     millis() - lastSuccessMs <= maxAgeMs;
   xSemaphoreGive(stateMutex);
   return value;
 }
