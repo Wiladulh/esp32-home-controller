@@ -5,15 +5,17 @@
 #include "sensor.h"
 #include "temperature_fan_logic.h"
 
+#include <atomic>
+
 namespace {
-uint8_t selectedSpeed = 0;
+std::atomic<uint8_t> selectedSpeed{0};
 bool initialized = false;
 }
 
 namespace TemperatureFan {
 
 void begin() {
-  selectedSpeed = 0;
+  selectedSpeed.store(0, std::memory_order_release);
   initialized = true;
 }
 
@@ -22,7 +24,7 @@ void tick() {
   const AppConfig cfg = Config::get();
   const TemperatureFanCfg& automatic = cfg.fan.temperature;
   if (!automatic.enabled || !cfg.fan.enabled || !Fan::isEnabled()) {
-    selectedSpeed = 0;
+    selectedSpeed.store(0, std::memory_order_release);
     return;
   }
   if (Fan::manualOverride() || !Sensor::isFresh()) return;
@@ -37,11 +39,13 @@ void tick() {
   if (!TemperatureFanLogic::validConfig(logic) ||
       !TemperatureFanLogic::hasEnabledSpeed(logic)) return;
 
-  selectedSpeed = TemperatureFanLogic::evaluate(selectedSpeed, Sensor::lastTemp(), logic);
+  const uint8_t selected = TemperatureFanLogic::evaluate(
+      selectedSpeed.load(std::memory_order_acquire), Sensor::lastTemp(), logic);
+  selectedSpeed.store(selected, std::memory_order_release);
   if (Fan::isTransitioning()) return;
 
   const uint8_t current = Fan::getCommandedSpeed();
-  const uint8_t next = TemperatureFanLogic::nextStep(current, selectedSpeed);
+  const uint8_t next = TemperatureFanLogic::nextStep(current, selected);
   if (next != current) Fan::setAutoSpeedStep(next);
 }
 
@@ -52,7 +56,7 @@ bool active() {
 }
 
 uint8_t targetSpeed() {
-  return selectedSpeed;
+  return selectedSpeed.load(std::memory_order_acquire);
 }
 
 }  // namespace TemperatureFan
