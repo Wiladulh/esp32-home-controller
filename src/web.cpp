@@ -13,6 +13,7 @@
 #include "relay.h"
 #include "fan.h"
 #include "sensor.h"
+#include "temperature_fan.h"
 #include "presence.h"
 #include "itag.h"
 #include "mqtt.h"
@@ -271,6 +272,10 @@ String statusJson() {
     f["name"] = cfg.fan.name;
     f["speed"] = Fan::getSpeed();
     f["maxSpeed"] = Fan::maxSpeed();
+    f["temperatureAutoEnabled"] = cfg.fan.temperature.enabled;
+    f["temperatureAutoActive"] = TemperatureFan::active();
+    f["temperatureAutoTarget"] = TemperatureFan::targetSpeed();
+    f["manualOverride"] = Fan::manualOverride();
   }
 
   if (cfg.sensor.type != SensorType::None) {

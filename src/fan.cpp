@@ -11,6 +11,7 @@ uint8_t speed = 0;
 uint8_t maxSpd = 3;
 int8_t pins[FAN_MAX_SPEEDS] = {-1, -1, -1};
 bool activeHigh = true;
+bool manualOverrideActive = false;
 
 bool pendingActive = false;
 uint8_t pendingSpeed = 0;
@@ -64,6 +65,8 @@ void begin() {
   }
   speed = 0;
   pendingActive = false;
+  pendingSpeed = 0;
+  manualOverrideActive = false;
   xSemaphoreGive(stateMutex);
 }
 
@@ -91,6 +94,7 @@ bool setSpeed(uint8_t target) {
   bool notify = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const bool accepted = scheduleSpeedLocked(target, cb, notify);
+  if (accepted) manualOverrideActive = true;
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
   return accepted;
@@ -104,6 +108,7 @@ bool setSpeedIfCurrent(uint8_t expectedSpeed, uint8_t targetSpeed) {
   const uint8_t current = pendingActive ? pendingSpeed : speed;
   const bool accepted = current == expectedSpeed &&
                         scheduleSpeedLocked(targetSpeed, cb, notify);
+  if (accepted) manualOverrideActive = true;
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
   return accepted;
@@ -115,6 +120,41 @@ uint8_t getSpeed() {
   const uint8_t value = speed;
   xSemaphoreGive(stateMutex);
   return value;
+}
+uint8_t getCommandedSpeed() {
+  if (!stateMutex) return 0;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const uint8_t value = pendingActive ? pendingSpeed : speed;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
+bool isTransitioning() {
+  if (!stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const bool value = pendingActive;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
+bool manualOverride() {
+  if (!stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const bool value = manualOverrideActive;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
+bool setAutoSpeedStep(uint8_t target) {
+  if (!stateMutex) return false;
+  ChangeCb cb;
+  bool notify = false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const bool adjacent = target <= maxSpd &&
+                        (target > speed ? target - speed == 1 :
+                         speed > target ? speed - target == 1 : true);
+  const bool accepted = enabled && !manualOverrideActive && !pendingActive && adjacent &&
+                        scheduleSpeedLocked(target, cb, notify);
+  xSemaphoreGive(stateMutex);
+  if (notify && cb) cb(0);
+  return accepted;
 }
 uint8_t maxSpeed() {
   if (!stateMutex) return 0;
@@ -154,7 +194,9 @@ void handleClicks(uint8_t clicks) {
       shouldChange = true;
     }
   }
-  if (shouldChange) scheduleSpeedLocked(target, cb, notify);
+  if (shouldChange && scheduleSpeedLocked(target, cb, notify)) {
+    manualOverrideActive = true;
+  }
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
 }

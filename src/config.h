@@ -32,12 +32,20 @@ struct RelayCfg {
   HumanDetectorCfg humanDetector;
 };
 
+struct TemperatureFanCfg {
+  bool enabled = false;
+  bool speedEnabled[FAN_MAX_SPEEDS] = {false, false, false};
+  float thresholdC[FAN_MAX_SPEEDS] = {0.0f, 0.0f, 0.0f};
+  float hysteresisC = 3.0f;
+};
+
 struct FanCfg {
   bool enabled = false;
   char name[NAME_LEN] = "Fan 1";
   uint8_t maxSpeed = 3;      // 2 or 3
   int8_t speedGpio[FAN_MAX_SPEEDS] = {-1, -1, -1};  // speed 1..3 relay pins
   bool activeHigh = true;
+  TemperatureFanCfg temperature;
 };
 
 struct SensorCfg {

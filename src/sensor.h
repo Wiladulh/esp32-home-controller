@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <functional>
 
-// One temperature sensor per device: DHT22 or DS18B20 on the GPIO map.
+// One temperature sensor per device: DHT11, DHT22 or DS18B20 on the GPIO map.
 namespace Sensor {
 
 using ReadingCb = std::function<void(float celsius, float humidity, bool hasHumidity)>;
@@ -10,6 +10,7 @@ using ReadingCb = std::function<void(float celsius, float humidity, bool hasHumi
 void begin();          // reads config, initialises the selected sensor
 void tick();           // reads at configured interval (blocking only during the read itself)
 bool valid();          // at least one successful reading
+bool isFresh();        // latest successful reading is within two configured intervals
 float lastTemp();
 float lastHumidity();
 bool hasHumidity();

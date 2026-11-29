@@ -626,6 +626,36 @@ pre {
           </div>
 
           <div class="card">
+            <div class="card-header"><h2>Temperature-based fan automation</h2></div>
+            <label class="check"><input type="checkbox" id="tempFanAutoEn"> Enable automatic fan control by temperature</label>
+            <p class="muted">Manual WebUI, MQTT and iTag commands always take priority. Automatic changes move one physical speed level at a time.</p>
+            <div class="row2">
+              <div>
+                <label for="tempFanHyst">Hysteresis (°C)</label>
+                <input id="tempFanHyst" type="number" min="0" max="20" step="0.5" value="3">
+              </div>
+            </div>
+            <div class="row3">
+              <div class="feat-box">
+                <label class="check"><input type="checkbox" id="tempFanS1En"> Automatic Speed 1</label>
+                <label for="tempFanS1Temp">Temperature (°C)</label>
+                <input id="tempFanS1Temp" type="number" min="-40" max="125" step="0.5" placeholder="Set threshold">
+              </div>
+              <div class="feat-box">
+                <label class="check"><input type="checkbox" id="tempFanS2En"> Automatic Speed 2</label>
+                <label for="tempFanS2Temp">Temperature (°C)</label>
+                <input id="tempFanS2Temp" type="number" min="-40" max="125" step="0.5" placeholder="Set threshold">
+              </div>
+              <div class="feat-box">
+                <label class="check"><input type="checkbox" id="tempFanS3En"> Automatic Speed 3</label>
+                <label for="tempFanS3Temp">Temperature (°C)</label>
+                <input id="tempFanS3Temp" type="number" min="-40" max="125" step="0.5" placeholder="Set threshold">
+              </div>
+            </div>
+            <p class="muted">Only enabled speeds can be selected as automatic targets. Disabled physical speeds may still be used as brief intermediate steps to prevent skipping a fan speed.</p>
+          </div>
+
+          <div class="card">
             <div class="card-header"><h2>Temperature / humidity sensor</h2></div>
             <div class="row3">
               <div>
@@ -1028,7 +1058,20 @@ pre {
     return cb ? cb.checked : true;
   }
 
+  function refreshTemperatureControls() {
+    const maxSpeed = Number($("#fanMax").value) || 3;
+    for (let speed = 1; speed <= 3; speed++) {
+      const enabled = $("#tempFanS" + speed + "En");
+      const threshold = $("#tempFanS" + speed + "Temp");
+      const available = speed <= maxSpeed;
+      enabled.disabled = !available;
+      if (!available) enabled.checked = false;
+      threshold.disabled = !available || !enabled.checked;
+    }
+  }
+
   function refreshPinOptions() {
+    refreshTemperatureControls();
     for (let n = 1; n <= 8; n++) {
       const card = $("#rcard" + n);
       const en = $("#r" + n + "en").checked;
@@ -1132,6 +1175,17 @@ pre {
     setSel("fanS3", c.fan.speedGpio[2]);
     setChk("fanAh", c.fan.activeHigh);
 
+    const temperature = c.fan.temperature || {};
+    const automaticSpeeds = temperature.speeds || [];
+    setChk("tempFanAutoEn", temperature.enabled);
+    setVal("tempFanHyst", temperature.hysteresisC ?? 3);
+    for (let speed = 1; speed <= 3; speed++) {
+      const item = automaticSpeeds[speed - 1] || {};
+      setChk("tempFanS" + speed + "En", item.enabled);
+      setVal("tempFanS" + speed + "Temp",
+        item.thresholdC == null || Number(item.thresholdC) === 0 ? "" : item.thresholdC);
+    }
+
     setVal("sensType", c.sensor.type);
     setSel("sensGpio", c.sensor.gpio);
     setVal("sensInt", c.sensor.intervalSec);
@@ -1190,6 +1244,36 @@ pre {
     const interval = num("sensInt");
     if (!(interval >= 5 && interval <= 3600)) return fail("Sensor interval must be 5 to 3600 seconds.");
 
+    const maxFanSpeed = num("fanMax");
+    const hysteresis = num("tempFanHyst");
+    if (!Number.isFinite(hysteresis) || hysteresis < 0 || hysteresis > 20) {
+      return fail("Temperature hysteresis must be between 0 and 20°C.");
+    }
+    const automaticSpeeds = [];
+    let previousThreshold = -Infinity;
+    let hasAutomaticSpeed = false;
+    for (let speed = 1; speed <= 3; speed++) {
+      const enabled = ck("tempFanS" + speed + "En");
+      const rawThreshold = raw("tempFanS" + speed + "Temp");
+      const threshold = Number(rawThreshold);
+      if (enabled) {
+        if (speed > maxFanSpeed) return fail("Automatic Speed " + speed + " exceeds the configured fan maximum speed.");
+        if (rawThreshold === "" || !Number.isFinite(threshold) || threshold < -40 || threshold > 125) {
+          return fail("Set a valid temperature threshold for automatic Speed " + speed + ".");
+        }
+        if (threshold <= previousThreshold) {
+          return fail("Enabled speed temperature thresholds must increase from Speed 1 to Speed 3.");
+        }
+        previousThreshold = threshold;
+        hasAutomaticSpeed = true;
+      }
+      automaticSpeeds.push({ enabled, thresholdC: enabled ? threshold : 0 });
+    }
+    if (ck("tempFanAutoEn") &&
+        (!ck("fanEn") || num("sensType") === 0 || num("sensGpio") < 0 || !hasAutomaticSpeed)) {
+      return fail("Temperature automation requires an enabled fan, a configured sensor GPIO and at least one enabled speed.");
+    }
+
     const addr = v("itagAddr");
     if (addr && !/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(addr)) return fail("iTag address must look like AA:BB:CC:DD:EE:FF.");
 
@@ -1214,7 +1298,12 @@ pre {
         maxSpeed: num("fanMax"),
         activeHigh: ck("fanAh"),
         // pins above the chosen max speed are not used, so send -1 for them
-        speedGpio: [0, 1, 2].map((i) => (i < num("fanMax") ? num("fanS" + (i + 1)) : -1))
+        speedGpio: [0, 1, 2].map((i) => (i < num("fanMax") ? num("fanS" + (i + 1)) : -1)),
+        temperature: {
+          enabled: ck("tempFanAutoEn"),
+          hysteresisC: hysteresis,
+          speeds: automaticSpeeds
+        }
       },
       sensor: {
         type: num("sensType"),

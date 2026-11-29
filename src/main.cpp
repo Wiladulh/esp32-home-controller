@@ -12,6 +12,7 @@
 #include "relay.h"
 #include "fan.h"
 #include "sensor.h"
+#include "temperature_fan.h"
 #include "presence.h"
 #include "schedule.h"
 #include "itag.h"
@@ -170,6 +171,7 @@ void setup() {
     Relay::begin();
     Fan::begin();
     Sensor::begin();
+    TemperatureFan::begin();
     Presence::begin();
     Schedule::begin();
     ITag::begin(onClicks);
@@ -198,9 +200,10 @@ void loop() {
     Relay::tick();
     Fan::tick();
     Sensor::tick();
+    ITag::tick();
+    TemperatureFan::tick();
     Presence::tick();
     Schedule::tick();
-    ITag::tick();
   }
   Web::tick();
   delay(5);

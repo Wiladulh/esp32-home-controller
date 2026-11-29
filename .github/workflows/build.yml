@@ -23,6 +23,13 @@ jobs:
             -o /tmp/schedule-behavior
           /tmp/schedule-behavior
 
+      - name: Test temperature fan behavior (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/temperature_fan_behavior.cpp \
+            -o /tmp/temperature-fan-behavior
+          /tmp/temperature-fan-behavior
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
