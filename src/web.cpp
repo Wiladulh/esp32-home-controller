@@ -479,9 +479,9 @@ void registerRoutes(bool filesystemReady) {
   } else {
     auto sendFallback = [](AsyncWebServerRequest* req) {
       req->send(503, "text/html",
-                "<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\">"
-                "<meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\">"
-                "<title>WebUI unavailable</title><body style=\\"font-family:sans-serif;padding:20px\\">"
+                "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                "<title>WebUI unavailable</title><body style=\"font-family:sans-serif;padding:20px\">"
                 "<h2>WebUI unavailable</h2>"
                 "<p>LittleFS could not be mounted or <code>/index.html</code> is missing.</p>"
                 "<p>Build and flash the LittleFS image, then restart the device.</p>"
