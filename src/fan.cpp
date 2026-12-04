@@ -26,6 +26,7 @@ bool statePrefsReady = false;
 void persistSpeed(uint8_t target) {
   if (!statePrefsReady) return;
   statePrefs.putUChar("speed", target);
+  statePrefs.putBool("manual", manualOverrideActive);
   statePrefs.putUChar("max", maxSpd);
   for (uint8_t i = 0; i < FAN_MAX_SPEEDS; ++i) {
     char key[4];
@@ -91,7 +92,7 @@ void begin() {
   pendingActive = savedSpeed > 0 && savedSpeed <= maxSpd;
   pendingSpeed = pendingActive ? savedSpeed : 0;
   pendingAtMs = millis();
-  manualOverrideActive = false;
+  manualOverrideActive = pendingActive && statePrefsReady && statePrefs.getBool("manual", false);
   if (pendingActive) {
     Serial.printf("[fan] restoring speed %u after %u ms break-before-make delay\n",
                   pendingSpeed, TRANSITION_MS);
@@ -123,7 +124,10 @@ bool setSpeed(uint8_t target) {
   bool notify = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const bool accepted = scheduleSpeedLocked(target, cb, notify);
-  if (accepted) manualOverrideActive = true;
+  if (accepted) {
+    manualOverrideActive = true;
+    persistSpeed(pendingActive ? pendingSpeed : speed);
+  }
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
   return accepted;
@@ -137,7 +141,10 @@ bool setSpeedIfCurrent(uint8_t expectedSpeed, uint8_t targetSpeed) {
   const uint8_t current = pendingActive ? pendingSpeed : speed;
   const bool accepted = current == expectedSpeed &&
                         scheduleSpeedLocked(targetSpeed, cb, notify);
-  if (accepted) manualOverrideActive = true;
+  if (accepted) {
+    manualOverrideActive = true;
+    persistSpeed(pendingActive ? pendingSpeed : speed);
+  }
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
   return accepted;
@@ -225,6 +232,7 @@ void handleClicks(uint8_t clicks) {
   }
   if (shouldChange && scheduleSpeedLocked(target, cb, notify)) {
     manualOverrideActive = true;
+    persistSpeed(pendingActive ? pendingSpeed : speed);
   }
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
