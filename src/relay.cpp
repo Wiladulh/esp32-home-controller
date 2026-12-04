@@ -34,8 +34,11 @@ void persistState(uint8_t index, const State& state) {
   char gpioKey[4];
   snprintf(stateKey, sizeof(stateKey), "s%u", index);
   snprintf(gpioKey, sizeof(gpioKey), "g%u", index);
+  char manualKey[4];
+  snprintf(manualKey, sizeof(manualKey), "m%u", index);
   statePrefs.putChar(gpioKey, state.gpio);
   statePrefs.putBool(stateKey, state.on);
+  statePrefs.putBool(manualKey, state.manualOverride);
 }
 
 void drive(uint8_t index, State& s, bool on) {
@@ -69,10 +72,15 @@ void begin() {
     if (statePrefsReady && s.gpio >= 0) {
       char stateKey[4];
       char gpioKey[4];
+      char manualKey[4];
       snprintf(stateKey, sizeof(stateKey), "s%u", i);
       snprintf(gpioKey, sizeof(gpioKey), "g%u", i);
-      restoreOn = statePrefs.getChar(gpioKey, -2) == s.gpio &&
-                  statePrefs.getBool(stateKey, false);
+      snprintf(manualKey, sizeof(manualKey), "m%u", i);
+      const bool mappingMatches = statePrefs.getChar(gpioKey, -2) == s.gpio;
+      if (mappingMatches) {
+        restoreOn = statePrefs.getBool(stateKey, false);
+        s.manualOverride = statePrefs.getBool(manualKey, false);
+      }
     }
     if (s.gpio >= 0) {
       const bool level = (restoreOn == s.activeHigh);
@@ -134,6 +142,8 @@ bool set(uint8_t index, bool on) {
     if (changed) {
       drive(index, st[index], on);
       cb = changeCb;
+    } else {
+      persistState(index, st[index]);
     }
   }
   const bool enabled = st[index].enabled;
@@ -171,6 +181,7 @@ void clearManualOverrideAtBoundary(uint8_t index, time_t boundary) {
                                              state.manualOverrideAt, boundary)) {
     state.manualOverride = false;
     state.manualOverrideAt = 0;
+    persistState(index, state);
   }
   xSemaphoreGive(stateMutex);
 }
