@@ -36,7 +36,15 @@ void tick() {
       Relay::clearManualOverrideAtBoundary(i, result.boundaryAt);
     }
     if (result.shouldApply) {
+      const bool before = Relay::get(i);
       Relay::setAutomatic(i, result.automaticOn);
+      const bool after = Relay::get(i);
+      if (before != after) {
+        Serial.printf("[schedule] relay %u -> %s (schedule=%s, presence=%s)\n",
+                      i + 1, after ? "ON" : "OFF",
+                      result.scheduled ? "active" : "inactive",
+                      result.presence ? "active" : "inactive");
+      }
     }
   }
 }

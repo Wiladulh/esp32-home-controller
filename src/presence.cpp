@@ -57,9 +57,14 @@ void tick() {
     }
     const bool active = high || (state.hasMotion &&
                                   now - state.lastMotionMs < (uint32_t)state.holdSec * 1000UL);
+    const bool changed = state.active != active;
     portENTER_CRITICAL(&presenceMux);
     state.active = active;
     portEXIT_CRITICAL(&presenceMux);
+    if (changed) {
+      Serial.printf("[presence] relay %u detector %s (hold=%u s)\n",
+                    i + 1, active ? "ACTIVE" : "INACTIVE", state.holdSec);
+    }
   }
 }
 

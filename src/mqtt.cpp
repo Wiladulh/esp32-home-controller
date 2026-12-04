@@ -4,6 +4,8 @@
 #include <string.h>
 #include <strings.h>
 #include <atomic>
+#include <errno.h>
+#include <esp_err.h>
 #include "config.h"
 #include "fan.h"
 #include "relay.h"
@@ -23,16 +25,24 @@ String topic(const char* suffix) {
   return base + "/" + leaf;
 }
 
+void subscribeTopic(const String& name) {
+  String t = topic(name.c_str());
+  const int messageId = esp_mqtt_client_subscribe(client, t.c_str(), 1);
+  if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
+}
+
 void subscribeAll() {
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     if (!Relay::isEnabled(i)) continue;
-    String t = topic(("relay" + String(i + 1)).c_str());
-    esp_mqtt_client_subscribe(client, t.c_str(), 1);
+    const String n = String(i + 1);
+    subscribeTopic("r" + n);
+    subscribeTopic("relay" + n);
   }
   if (Fan::isEnabled()) {
     for (uint8_t speed = 1; speed <= Fan::maxSpeed(); speed++) {
-      String t = topic(("fan" + String(speed)).c_str());
-      esp_mqtt_client_subscribe(client, t.c_str(), 1);
+      const String n = String(speed);
+      subscribeTopic("f" + n);
+      subscribeTopic("fan" + n);
     }
   }
 }
@@ -69,36 +79,75 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   if (!sTopic.startsWith(topicRoot)) return;
   String rest = sTopic.substring(topicRoot.length());
 
-  if (rest.startsWith("relay") && rest.length() == 6 && rest[5] >= '1' && rest[5] <= '8') {
-    const uint8_t index = rest[5] - '1';
+  const bool relayTopic = rest.length() == 2 && rest[0] == 'r' &&
+                          rest[1] >= '1' && rest[1] <= '8';
+  const bool legacyRelayTopic = rest.length() == 6 && rest.startsWith("relay") &&
+                                rest[5] >= '1' && rest[5] <= '8';
+  if (relayTopic || legacyRelayTopic) {
+    const uint8_t index = (relayTopic ? rest[1] : rest[5]) - '1';
     if (!Relay::isEnabled(index)) return;
     const int value = parseOnOff(d, dlen);
-    if (value >= 0) Relay::set(index, value == 1);
+    if (value >= 0 && Relay::get(index) != (value == 1)) {
+      Serial.printf("[mqtt] command relay %u -> %s on topic %s\n",
+                    index + 1, value ? "ON" : "OFF", tb);
+      Relay::set(index, value == 1);
+    }
     return;
   }
 
-  if (rest.startsWith("fan") && rest.length() == 4 && rest[3] >= '1' && rest[3] <= '3') {
-    const uint8_t speed = rest[3] - '0';
+  const bool fanTopic = rest.length() == 2 && rest[0] == 'f' &&
+                        rest[1] >= '1' && rest[1] <= '3';
+  const bool legacyFanTopic = rest.length() == 4 && rest.startsWith("fan") &&
+                              rest[3] >= '1' && rest[3] <= '3';
+  if (fanTopic || legacyFanTopic) {
+    const uint8_t speed = (fanTopic ? rest[1] : rest[3]) - '0';
     if (!Fan::isEnabled() || speed > Fan::maxSpeed()) return;
     const int value = parseOnOff(d, dlen);
-    if (value == 1) Fan::setSpeed(speed);
-    else if (value == 0) Fan::setSpeedIfCurrent(speed, 0);
+    if (value == 1 && Fan::getCommandedSpeed() != speed) Fan::setSpeed(speed);
+    else if (value == 0 && Fan::getCommandedSpeed() == speed) Fan::setSpeedIfCurrent(speed, 0);
   }
+}
+
+void logMqttError(const esp_mqtt_error_codes_t* error) {
+  if (!error) {
+    Serial.println("[mqtt] error event without error details");
+    return;
+  }
+  Serial.printf("[mqtt] error type=%d", (int)error->error_type);
+  if (error->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+    Serial.printf(" esp_err=%s tls_stack=%d cert_flags=0x%x socket_errno=%d (%s)",
+                  esp_err_to_name(error->esp_tls_last_esp_err),
+                  error->esp_tls_stack_err,
+                  error->esp_tls_cert_verify_flags,
+                  error->esp_transport_sock_errno,
+                  strerror(error->esp_transport_sock_errno));
+  } else if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+    Serial.printf(" broker_return_code=%d", (int)error->connect_return_code);
+  }
+  Serial.println();
 }
 
 void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
   esp_mqtt_event_handle_t e = (esp_mqtt_event_handle_t)data;
   switch (id) {
     case MQTT_EVENT_CONNECTED: {
+      Serial.println("[mqtt] connected");
       isConnected = true;
       String st = topic("status");
-      esp_mqtt_client_enqueue(client, st.c_str(), "online", 0, 1, 1, true);
-      subscribeAll();
+      const int statusId = esp_mqtt_client_enqueue(client, st.c_str(), "online", 0, 1, 1, true);
+      if (statusId < 0) Serial.printf("[mqtt] status enqueue failed: result=%d\n", statusId);
+      // Publish state before subscribing to the same command topics. This prevents
+      // the initial state snapshot from being reflected back as a live command.
       publishAllStates();
+      subscribeAll();
       break;
     }
     case MQTT_EVENT_DISCONNECTED:
+      Serial.println("[mqtt] disconnected; ESP-MQTT reconnect is enabled");
       isConnected = false;
+      break;
+    case MQTT_EVENT_ERROR:
+      logMqttError(e->error_handle);
       break;
     case MQTT_EVENT_DATA:
       handleCommand(e->topic, e->topic_len, e->data, e->data_len, e->retain);
@@ -120,9 +169,14 @@ String buildUri(const MqttCfg& m) {
 
 namespace Mqtt {
 
-void begin() {
-  const AppConfig& cfg = Config::get();
-  if (!cfg.mqtt.enabled || cfg.mqtt.host[0] == '\0') return;
+bool begin() {
+  const AppConfig cfg = Config::get();
+  if (!cfg.mqtt.enabled) return true;
+  if (cfg.mqtt.host[0] == '\0') {
+    Serial.println("[mqtt] enabled but broker host is empty");
+    return false;
+  }
+  if (client) return true;
 
   prefix = cfg.mqtt.topicPrefix;
   String uri = buildUri(cfg.mqtt);
@@ -146,10 +200,30 @@ void begin() {
   mc.session.keepalive = 30;
   mc.network.reconnect_timeout_ms = 5000;
 
+  Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\n",
+                cfg.mqtt.scheme, cfg.mqtt.host, cfg.mqtt.port,
+                cfg.mqtt.path, cfg.mqtt.topicPrefix);
   client = esp_mqtt_client_init(&mc);
-  if (!client) return;
-  esp_mqtt_client_register_event(client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, eventHandler, nullptr);
-  esp_mqtt_client_start(client);
+  if (!client) {
+    Serial.println("[mqtt] esp_mqtt_client_init failed");
+    return false;
+  }
+  const esp_err_t registerResult = esp_mqtt_client_register_event(
+      client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, eventHandler, nullptr);
+  if (registerResult != ESP_OK) {
+    Serial.printf("[mqtt] event registration failed: %s\n", esp_err_to_name(registerResult));
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+    return false;
+  }
+  const esp_err_t startResult = esp_mqtt_client_start(client);
+  if (startResult != ESP_OK) {
+    Serial.printf("[mqtt] client start failed: %s\n", esp_err_to_name(startResult));
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+    return false;
+  }
+  return true;
 }
 
 void stop() {
@@ -165,17 +239,19 @@ bool connected() { return isConnected.load(std::memory_order_acquire); }
 
 void publishRelay(uint8_t index, bool on) {
   if (!client || !isConnected) return;
-  String t = topic(("relay" + String(index + 1)).c_str());
+  String t = topic(("r" + String(index + 1)).c_str());
   const char* v = on ? "on" : "off";
-  esp_mqtt_client_enqueue(client, t.c_str(), v, 0, 1, 0, true);
+  const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), v, 0, 1, 1, true);
+  if (messageId < 0) Serial.printf("[mqtt] relay state enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
 void publishFan(uint8_t speed) {
   if (!client || !isConnected) return;
   for (uint8_t index = 1; index <= Fan::maxSpeed(); index++) {
-    String t = topic(("fan" + String(index)).c_str());
+    String t = topic(("f" + String(index)).c_str());
     const char* value = speed == index ? "on" : "off";
-    esp_mqtt_client_enqueue(client, t.c_str(), value, 0, 1, 0, true);
+    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), value, 0, 1, 1, true);
+    if (messageId < 0) Serial.printf("[mqtt] fan state enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
   }
 }
 
