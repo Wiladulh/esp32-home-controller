@@ -31,6 +31,8 @@ uint32_t wifiStartMs = 0;
 uint32_t timeWaitStartMs = 0;
 bool timeSynced = false;
 bool mqttStarted = false;
+uint32_t mqttRetryAtMs = 0;
+constexpr uint32_t MQTT_RETRY_MS = 5000;
 bool safeMode = false;
 uint32_t resetHoldStart = 0;
 
@@ -127,13 +129,18 @@ void tickNetwork() {
   // Start MQTT once the clock is valid. TLS certificate validity needs correct time.
   if (net == NetState::Online && !mqttStarted) {
     time_t now = time(nullptr);
-    if (now > 1700000000) {  // after Nov 2023
+    if (now > 1700000000) {
       if (!timeSynced) {
         timeSynced = true;
         Serial.println("NTP synced.");
       }
-      Mqtt::begin();
-      mqttStarted = true;
+      if (static_cast<int32_t>(millis() - mqttRetryAtMs) >= 0) {
+        mqttStarted = Mqtt::begin();
+        if (!mqttStarted) {
+          mqttRetryAtMs = millis() + MQTT_RETRY_MS;
+          Serial.printf("[mqtt] initialization retry scheduled in %u ms\n", MQTT_RETRY_MS);
+        }
+      }
     } else if (millis() - timeWaitStartMs > NTP_TIMEOUT_MS) {
       // keep waiting, but do not block forever; retry NTP
       configTzTime("WIB-7", "pool.ntp.org", "time.google.com");
