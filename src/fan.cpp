@@ -1,6 +1,7 @@
 #include "fan.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <Preferences.h>
 #include "config.h"
 
 namespace {
@@ -19,6 +20,19 @@ uint32_t pendingAtMs = 0;
 
 Fan::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
+Preferences statePrefs;
+bool statePrefsReady = false;
+
+void persistSpeed(uint8_t target) {
+  if (!statePrefsReady) return;
+  statePrefs.putUChar("speed", target);
+  statePrefs.putUChar("max", maxSpd);
+  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; ++i) {
+    char key[4];
+    snprintf(key, sizeof(key), "g%u", i + 1);
+    statePrefs.putChar(key, pins[i]);
+  }
+}
 
 void writeRelay(uint8_t s, bool on) {  // s = 1..maxSpd
   int8_t p = pins[s - 1];
@@ -38,6 +52,7 @@ bool scheduleSpeedLocked(uint8_t target, Fan::ChangeCb& cb, bool& notify) {
   pendingSpeed = target;
   pendingActive = target != 0;
   pendingAtMs = millis();
+  persistSpeed(target);
   if (target == 0) {
     cb = changeCb;
     notify = true;
@@ -51,22 +66,36 @@ namespace Fan {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
+  statePrefsReady = statePrefs.begin("fanstate", false);
+  if (!statePrefsReady) Serial.println("[fan] NVS state namespace unavailable; fan state will not persist");
   xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const FanCfg& f = Config::get().fan;
+  const AppConfig cfg = Config::get();
+  const FanCfg& f = cfg.fan;
   enabled = f.enabled;
   maxSpd = f.maxSpeed;
   activeHigh = f.activeHigh;
+  bool mappingMatches = statePrefsReady && enabled &&
+                        statePrefs.getUChar("max", 0) == maxSpd;
   for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) {
     pins[i] = enabled ? f.speedGpio[i] : -1;
+    char key[4];
+    snprintf(key, sizeof(key), "g%u", i + 1);
+    if (mappingMatches && statePrefs.getChar(key, -2) != pins[i]) mappingMatches = false;
     if (pins[i] >= 0) {
-      pinMode(pins[i], OUTPUT);
       digitalWrite(pins[i], activeHigh ? LOW : HIGH);
+      pinMode(pins[i], OUTPUT);
     }
   }
+  const uint8_t savedSpeed = mappingMatches ? statePrefs.getUChar("speed", 0) : 0;
   speed = 0;
-  pendingActive = false;
-  pendingSpeed = 0;
+  pendingActive = savedSpeed > 0 && savedSpeed <= maxSpd;
+  pendingSpeed = pendingActive ? savedSpeed : 0;
+  pendingAtMs = millis();
   manualOverrideActive = false;
+  if (pendingActive) {
+    Serial.printf("[fan] restoring speed %u after %u ms break-before-make delay\n",
+                  pendingSpeed, TRANSITION_MS);
+  }
   xSemaphoreGive(stateMutex);
 }
 
