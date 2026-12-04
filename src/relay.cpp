@@ -1,6 +1,7 @@
 #include "relay.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <Preferences.h>
 #include "config.h"
 #include "relay_policy.h"
 #include <time.h>
@@ -24,12 +25,26 @@ struct State {
 State st[MAX_RELAYS];
 Relay::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
+Preferences statePrefs;
+bool statePrefsReady = false;
 
-void drive(State& s, bool on) {
+void persistState(uint8_t index, const State& state) {
+  if (!statePrefsReady || index >= MAX_RELAYS || state.gpio < 0) return;
+  char stateKey[4];
+  char gpioKey[4];
+  snprintf(stateKey, sizeof(stateKey), "s%u", index);
+  snprintf(gpioKey, sizeof(gpioKey), "g%u", index);
+  statePrefs.putChar(gpioKey, state.gpio);
+  statePrefs.putBool(stateKey, state.on);
+}
+
+void drive(uint8_t index, State& s, bool on) {
+  const bool changed = s.on != on;
   s.on = on;
   if (s.gpio < 0) return;
   const bool level = (on == s.activeHigh);
   digitalWrite(s.gpio, level ? HIGH : LOW);
+  if (changed) persistState(index, s);
 }
 }  // namespace
 
@@ -38,8 +53,10 @@ namespace Relay {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
+  statePrefsReady = statePrefs.begin("relaystate", false);
+  if (!statePrefsReady) Serial.println("[relay] NVS state namespace unavailable; relay state will not persist");
   xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const AppConfig& cfg = Config::get();
+  const AppConfig cfg = Config::get();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     State& s = st[i];
     const RelayCfg& r = cfg.relays[i];
@@ -48,10 +65,21 @@ void begin() {
     s.gpio = r.enabled ? r.gpio : -1;
     s.button = r.enabled ? r.buttonGpio : -1;
     s.activeHigh = r.activeHigh;
+    bool restoreOn = false;
+    if (statePrefsReady && s.gpio >= 0) {
+      char stateKey[4];
+      char gpioKey[4];
+      snprintf(stateKey, sizeof(stateKey), "s%u", i);
+      snprintf(gpioKey, sizeof(gpioKey), "g%u", i);
+      restoreOn = statePrefs.getChar(gpioKey, -2) == s.gpio &&
+                  statePrefs.getBool(stateKey, false);
+    }
     if (s.gpio >= 0) {
+      const bool level = (restoreOn == s.activeHigh);
+      digitalWrite(s.gpio, level ? HIGH : LOW);
       pinMode(s.gpio, OUTPUT);
-      digitalWrite(s.gpio, s.activeHigh ? LOW : HIGH);
-      s.on = false;
+      s.on = restoreOn;
+      if (restoreOn) Serial.printf("[relay] restored relay %u ON on GPIO %d\n", i + 1, s.gpio);
     }
     if (s.button >= 0) {
       pinMode(s.button, INPUT_PULLUP);
@@ -83,7 +111,7 @@ void tick() {
           newState = !state.on;
           state.manualOverride = true;
           state.manualOverrideAt = time(nullptr);
-          drive(state, newState);
+          drive(i, state, newState);
           cb = changeCb;
           changed = true;
         }
@@ -104,7 +132,7 @@ bool set(uint8_t index, bool on) {
     st[index].manualOverrideAt = time(nullptr);
     changed = st[index].on != on;
     if (changed) {
-      drive(st[index], on);
+      drive(index, st[index], on);
       cb = changeCb;
     }
   }
@@ -119,14 +147,17 @@ bool setAutomatic(uint8_t index, bool on) {
   ChangeCb cb;
   bool changed = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
-  changed = RelayPolicy::shouldApplyAutomatic(st[index].enabled,
-                                             st[index].manualOverride,
-                                             st[index].on, on);
-  if (changed) {
-    drive(st[index], on);
-    cb = changeCb;
-  }
   const bool enabled = st[index].enabled;
+  const bool current = st[index].on;
+  const bool overridden = st[index].manualOverride;
+  changed = RelayPolicy::shouldApplyAutomatic(enabled, overridden, current, on);
+  if (changed) {
+    drive(index, st[index], on);
+    cb = changeCb;
+  } else if (enabled && overridden && current != on) {
+    Serial.printf("[relay] automatic %s blocked for relay %u; manual override is active\n",
+                  on ? "ON" : "OFF", index + 1);
+  }
   xSemaphoreGive(stateMutex);
   if (changed && cb) cb(index, on);
   return enabled;
