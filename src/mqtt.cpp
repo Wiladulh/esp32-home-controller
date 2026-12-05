@@ -266,14 +266,14 @@ void publishSensor(float tempC, float humidity, bool hasHumidity) {
   snprintf(buf, sizeof(buf), "%.1f", tempC);
   int messageId = esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 1, 1, true);
   if (messageId < 0) {
-    Serial.printf("[mqtt] sensor temperature enqueue failed: topic=%s result=%d\\n", t.c_str(), messageId);
+    Serial.printf("[mqtt] sensor temperature enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
   }
   if (hasHumidity) {
     t = topic("sensor/humidity");
     snprintf(buf, sizeof(buf), "%.1f", humidity);
     messageId = esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 1, 1, true);
     if (messageId < 0) {
-      Serial.printf("[mqtt] sensor humidity enqueue failed: topic=%s result=%d\\n", t.c_str(), messageId);
+      Serial.printf("[mqtt] sensor humidity enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
     }
   }
 }
