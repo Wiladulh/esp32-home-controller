@@ -2,6 +2,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <Preferences.h>
+#include <driver/gpio.h>
 #include "config.h"
 
 namespace {
@@ -83,7 +84,9 @@ void begin() {
     snprintf(key, sizeof(key), "g%u", i + 1);
     if (mappingMatches && statePrefs.getChar(key, -2) != pins[i]) mappingMatches = false;
     if (pins[i] >= 0) {
-      digitalWrite(pins[i], activeHigh ? LOW : HIGH);
+      // Preload the OFF level before enabling output mode to avoid a startup
+      // pulse, especially for active-low fan relay boards.
+      gpio_set_level(static_cast<gpio_num_t>(pins[i]), activeHigh ? 0 : 1);
       pinMode(pins[i], OUTPUT);
     }
   }
