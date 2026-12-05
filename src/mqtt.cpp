@@ -95,7 +95,6 @@ void publishAllStates() {
     if (Relay::isEnabled(i)) Mqtt::publishRelay(i, Relay::get(i));
   }
   if (Fan::isEnabled()) Mqtt::publishFan(Fan::getSpeed());
-  flushPendingStates();
 }
 
 // Payload parsing: on/1 -> true, off/0 -> false, anything else -> -1
@@ -183,6 +182,7 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
       // Publish state before subscribing to the same command topics. This prevents
       // the initial state snapshot from being reflected back as a live command.
       publishAllStates();
+      flushPendingStates();
       subscribeAll();
       break;
     }
