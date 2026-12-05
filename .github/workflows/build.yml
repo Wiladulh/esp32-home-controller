@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache PlatformIO packages
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
+
       - name: Test schedule behavior (host)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
@@ -48,7 +51,7 @@ jobs:
 
       - name: Pin pioarduino Core for custom_sdkconfig
         run: |
-          printf 'pioarduino==6.2.0\n' > "$RUNNER_TEMP/uv-constraints.txt"
+          printf 'pioarduino==6.2.0\\n' > "$RUNNER_TEMP/uv-constraints.txt"
           echo "UV_CONSTRAINT=$RUNNER_TEMP/uv-constraints.txt" >> "$GITHUB_ENV"
 
       - name: Build firmware
@@ -77,12 +80,12 @@ jobs:
           html = Path("data/index.html").read_text(encoding="utf-8")
           scripts = [
               match.group(1)
-              for match in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.IGNORECASE)
+              for match in re.finditer(r"<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", html, re.IGNORECASE)
               if match.group(1).strip()
           ]
           if not scripts:
               raise SystemExit("No inline JavaScript found in data/index.html")
-          Path("/tmp/webui-inline-check.mjs").write_text("\n".join(scripts), encoding="utf-8")
+          Path("/tmp/webui-inline-check.mjs").write_text("\\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/webui-inline-check.mjs
 
