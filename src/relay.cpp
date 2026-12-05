@@ -5,6 +5,7 @@
 #include "config.h"
 #include "relay_policy.h"
 #include <time.h>
+#include <driver/gpio.h>
 
 namespace {
 constexpr uint32_t DEBOUNCE_MS = 40;
@@ -84,7 +85,10 @@ void begin() {
     }
     if (s.gpio >= 0) {
       const bool level = (restoreOn == s.activeHigh);
-      digitalWrite(s.gpio, level ? HIGH : LOW);
+      // Preload the GPIO output latch before enabling output mode. This avoids
+      // both Arduino's digitalWrite-before-pinMode warning and an active-low
+      // relay pulse while the pin changes from input to output.
+      gpio_set_level(static_cast<gpio_num_t>(s.gpio), level ? 1 : 0);
       pinMode(s.gpio, OUTPUT);
       s.on = restoreOn;
       if (restoreOn) Serial.printf("[relay] restored relay %u ON on GPIO %d\n", i + 1, s.gpio);
