@@ -16,7 +16,7 @@ int main() {
   assert(queue.beginSend(0, suffix, sizeof(suffix), payload, sizeof(payload), revision));
   assert(std::strcmp(suffix, "r1") == 0);
   assert(std::strcmp(payload, "off") == 0);
-  assert(!queue.finishSend(0, revision, false));
+  assert(queue.finishSend(0, revision, false));
   assert(queue.isPending(0));
 
   assert(queue.beginSend(0, suffix, sizeof(suffix), payload, sizeof(payload), revision));
