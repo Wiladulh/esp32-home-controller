@@ -8,9 +8,9 @@
 //   fan command + state:   {prefix}/f1 .. {prefix}/f3, payload on | off; ON selects that speed
 //   Legacy command aliases relay1..relay8 and fan1..fan3 remain accepted; state is published on rN/fN.
 //   Device status:         {prefix}/status, retained online | offline (LWT)
-//   Sensor values:         {prefix}/sensor/temp and /sensor/humidity, retained
-//   sensor:   {prefix}/sensor/temp                retained, degrees C
-//   sensor:   {prefix}/sensor/humidity            retained, % (DHT22 only)
+//   Sensor values:         {prefix}/sensor/temp and /sensor/humidity, QoS 1, retained
+//   sensor/temp:            temperature in degrees C (DHT11/DHT22/DS18B20)
+//   sensor/humidity:        relative humidity in percent (DHT11/DHT22 only)
 //   status:   {prefix}/status                     retained, online | offline (LWT)
 // One separator slash is inserted automatically after the configured prefix.
 namespace Mqtt {
