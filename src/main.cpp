@@ -203,6 +203,7 @@ void setup() {
 void loop() {
   checkFactoryReset();
   tickNetwork();
+  Mqtt::tick();
 
   if (!safeMode) {
     Relay::tick();
