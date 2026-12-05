@@ -9,6 +9,7 @@
 #include "config.h"
 #include "fan.h"
 #include "relay.h"
+#include "sensor.h"
 
 namespace {
 esp_mqtt_client_handle_t client = nullptr;
@@ -52,6 +53,9 @@ void publishAllStates() {
     if (Relay::isEnabled(i)) Mqtt::publishRelay(i, Relay::get(i));
   }
   if (Fan::isEnabled()) Mqtt::publishFan(Fan::getSpeed());
+  if (Sensor::isFresh()) {
+    Mqtt::publishSensor(Sensor::lastTemp(), Sensor::lastHumidity(), Sensor::hasHumidity());
+  }
 }
 
 // Payload parsing: on/1 -> true, off/0 -> false, anything else -> -1
@@ -260,11 +264,17 @@ void publishSensor(float tempC, float humidity, bool hasHumidity) {
   char buf[16];
   String t = topic("sensor/temp");
   snprintf(buf, sizeof(buf), "%.1f", tempC);
-  esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 0, 1, true);
+  int messageId = esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 1, 1, true);
+  if (messageId < 0) {
+    Serial.printf("[mqtt] sensor temperature enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
+  }
   if (hasHumidity) {
     t = topic("sensor/humidity");
     snprintf(buf, sizeof(buf), "%.1f", humidity);
-    esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 0, 1, true);
+    messageId = esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 1, 1, true);
+    if (messageId < 0) {
+      Serial.printf("[mqtt] sensor humidity enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
+    }
   }
 }
 
