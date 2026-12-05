@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache PlatformIO packages
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
+
       - name: Test schedule behavior (host)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
