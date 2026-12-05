@@ -29,7 +29,7 @@ String topic(const char* suffix) {
 void subscribeTopic(const String& name) {
   String t = topic(name.c_str());
   const int messageId = esp_mqtt_client_subscribe(client, t.c_str(), 1);
-  if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\\n", t.c_str(), messageId);
+  if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
 void subscribeAll() {
@@ -74,7 +74,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   char tb[128];
   if (tlen <= 0 || tlen >= (int)sizeof(tb)) return;
   memcpy(tb, t, tlen);
-  tb[tlen] = '\\0';
+  tb[tlen] = '\0';
 
   String root = prefix;
   while (root.endsWith("/")) root.remove(root.length() - 1);
@@ -92,7 +92,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
     if (!Relay::isEnabled(index)) return;
     const int value = parseOnOff(d, dlen);
     if (value >= 0 && Relay::get(index) != (value == 1)) {
-      Serial.printf("[mqtt] command relay %u -> %s on topic %s\\n",
+      Serial.printf("[mqtt] command relay %u -> %s on topic %s\n",
                     index + 1, value ? "ON" : "OFF", tb);
       Relay::set(index, value == 1);
     }
@@ -139,7 +139,7 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
       isConnected = true;
       String st = topic("status");
       const int statusId = esp_mqtt_client_enqueue(client, st.c_str(), "online", 0, 1, 1, true);
-      if (statusId < 0) Serial.printf("[mqtt] status enqueue failed: result=%d\\n", statusId);
+      if (statusId < 0) Serial.printf("[mqtt] status enqueue failed: result=%d\n", statusId);
       // Publish state before subscribing to the same command topics. This prevents
       // the initial state snapshot from being reflected back as a live command.
       publishAllStates();
@@ -176,7 +176,7 @@ namespace Mqtt {
 bool begin() {
   const AppConfig cfg = Config::get();
   if (!cfg.mqtt.enabled) return true;
-  if (cfg.mqtt.host[0] == '\\0') {
+  if (cfg.mqtt.host[0] == '\0') {
     Serial.println("[mqtt] enabled but broker host is empty");
     return false;
   }
@@ -191,7 +191,7 @@ bool begin() {
   if (uri.startsWith("wss://") || uri.startsWith("mqtts://")) {
     mc.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
   }
-  if (cfg.mqtt.user[0] != '\\0') {
+  if (cfg.mqtt.user[0] != '\0') {
     mc.credentials.username = cfg.mqtt.user;
     mc.credentials.authentication.password = cfg.mqtt.pass;
   }
@@ -204,7 +204,7 @@ bool begin() {
   mc.session.keepalive = 30;
   mc.network.reconnect_timeout_ms = 5000;
 
-  Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\\n",
+  Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\n",
                 cfg.mqtt.scheme, cfg.mqtt.host, cfg.mqtt.port,
                 cfg.mqtt.path, cfg.mqtt.topicPrefix);
   client = esp_mqtt_client_init(&mc);
@@ -215,14 +215,14 @@ bool begin() {
   const esp_err_t registerResult = esp_mqtt_client_register_event(
       client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, eventHandler, nullptr);
   if (registerResult != ESP_OK) {
-    Serial.printf("[mqtt] event registration failed: %s\\n", esp_err_to_name(registerResult));
+    Serial.printf("[mqtt] event registration failed: %s\n", esp_err_to_name(registerResult));
     esp_mqtt_client_destroy(client);
     client = nullptr;
     return false;
   }
   const esp_err_t startResult = esp_mqtt_client_start(client);
   if (startResult != ESP_OK) {
-    Serial.printf("[mqtt] client start failed: %s\\n", esp_err_to_name(startResult));
+    Serial.printf("[mqtt] client start failed: %s\n", esp_err_to_name(startResult));
     esp_mqtt_client_destroy(client);
     client = nullptr;
     return false;
@@ -246,7 +246,7 @@ void publishRelay(uint8_t index, bool on) {
   String t = topic(("r" + String(index + 1)).c_str());
   const char* v = on ? "on" : "off";
   const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), v, 0, 1, 1, true);
-  if (messageId < 0) Serial.printf("[mqtt] relay state enqueue failed: topic=%s result=%d\\n", t.c_str(), messageId);
+  if (messageId < 0) Serial.printf("[mqtt] relay state enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
 void publishFan(uint8_t speed) {
@@ -255,7 +255,7 @@ void publishFan(uint8_t speed) {
     String t = topic(("f" + String(index)).c_str());
     const char* value = speed == index ? "on" : "off";
     const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), value, 0, 1, 1, true);
-    if (messageId < 0) Serial.printf("[mqtt] fan state enqueue failed: topic=%s result=%d\\n", t.c_str(), messageId);
+    if (messageId < 0) Serial.printf("[mqtt] fan state enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
   }
 }
 
@@ -266,14 +266,14 @@ void publishSensor(float tempC, float humidity, bool hasHumidity) {
   snprintf(buf, sizeof(buf), "%.1f", tempC);
   int messageId = esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 1, 1, true);
   if (messageId < 0) {
-    Serial.printf("[mqtt] sensor temperature enqueue failed: topic=%s result=%d\\n", t.c_str(), messageId);
+    Serial.printf("[mqtt] sensor temperature enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
   }
   if (hasHumidity) {
     t = topic("sensor/humidity");
     snprintf(buf, sizeof(buf), "%.1f", humidity);
     messageId = esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 1, 1, true);
     if (messageId < 0) {
-      Serial.printf("[mqtt] sensor humidity enqueue failed: topic=%s result=%d\\n", t.c_str(), messageId);
+      Serial.printf("[mqtt] sensor humidity enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
     }
   }
 }
