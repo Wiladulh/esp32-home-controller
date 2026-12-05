@@ -32,8 +32,8 @@ jobs:
 
       - name: Test bounded MQTT state queue (host)
         run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \\
-            test/mqtt_state_queue.cpp \\
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/mqtt_state_queue.cpp \
             -o /tmp/mqtt-state-queue
           /tmp/mqtt-state-queue
 
