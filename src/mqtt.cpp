@@ -5,6 +5,8 @@
 #include <strings.h>
 #include <atomic>
 #include <errno.h>
+#include <freertos/FreeRTOS.h>
+#include "mqtt_state_queue.h"
 #include <esp_err.h>
 #include "config.h"
 #include "fan.h"
@@ -14,6 +16,10 @@ namespace {
 esp_mqtt_client_handle_t client = nullptr;
 std::atomic<bool> isConnected{false};
 String prefix;
+constexpr std::size_t PENDING_STATE_COUNT = MAX_RELAYS + FAN_MAX_SPEEDS;
+MqttPendingStateQueue<PENDING_STATE_COUNT> pendingStates;
+portMUX_TYPE pendingStatesMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t lastPendingRetryMs = 0;
 
 String topic(const char* suffix) {
   String base = prefix;
@@ -23,6 +29,43 @@ String topic(const char* suffix) {
   if (base.length() == 0) return leaf;
   if (leaf.length() == 0) return base;
   return base + "/" + leaf;
+}
+
+void flushPendingState(std::size_t index) {
+  if (!client || !isConnected.load(std::memory_order_acquire)) return;
+  while (true) {
+    char suffix[4] = {};
+    char payload[4] = {};
+    std::uint32_t revision = 0;
+    portENTER_CRITICAL(&pendingStatesMux);
+    const bool ready = pendingStates.beginSend(index, suffix, sizeof(suffix),
+                                                payload, sizeof(payload), revision);
+    portEXIT_CRITICAL(&pendingStatesMux);
+    if (!ready) return;
+
+    const String t = topic(suffix);
+    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), payload, 0, 1, 1, true);
+    portENTER_CRITICAL(&pendingStatesMux);
+    const bool stillPending = pendingStates.finishSend(index, revision, messageId >= 0);
+    portEXIT_CRITICAL(&pendingStatesMux);
+
+    if (messageId < 0) {
+      Serial.printf("[mqtt] state enqueue deferred: topic=%s result=%d\n", t.c_str(), messageId);
+      return;
+    }
+    if (!stillPending) return;
+  }
+}
+
+void flushPendingStates() {
+  for (std::size_t i = 0; i < PENDING_STATE_COUNT; ++i) flushPendingState(i);
+}
+
+void queueState(std::size_t index, const char* suffix, const char* payload) {
+  portENTER_CRITICAL(&pendingStatesMux);
+  const bool updated = pendingStates.update(index, suffix, payload);
+  portEXIT_CRITICAL(&pendingStatesMux);
+  if (updated) flushPendingState(index);
 }
 
 void subscribeTopic(const String& name) {
@@ -139,6 +182,7 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
       // Publish state before subscribing to the same command topics. This prevents
       // the initial state snapshot from being reflected back as a live command.
       publishAllStates();
+      flushPendingStates();
       subscribeAll();
       break;
     }
@@ -238,21 +282,27 @@ void stop() {
 bool connected() { return isConnected.load(std::memory_order_acquire); }
 
 void publishRelay(uint8_t index, bool on) {
-  if (!client || !isConnected) return;
-  String t = topic(("r" + String(index + 1)).c_str());
-  const char* v = on ? "on" : "off";
-  const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), v, 0, 1, 1, true);
-  if (messageId < 0) Serial.printf("[mqtt] relay state enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
+  if (index >= MAX_RELAYS) return;
+  char suffix[4];
+  snprintf(suffix, sizeof(suffix), "r%u", index + 1);
+  queueState(index, suffix, on ? "on" : "off");
 }
 
 void publishFan(uint8_t speed) {
-  if (!client || !isConnected) return;
-  for (uint8_t index = 1; index <= Fan::maxSpeed(); index++) {
-    String t = topic(("f" + String(index)).c_str());
-    const char* value = speed == index ? "on" : "off";
-    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), value, 0, 1, 1, true);
-    if (messageId < 0) Serial.printf("[mqtt] fan state enqueue failed: topic=%s result=%d\n", t.c_str(), messageId);
+  const uint8_t maximum = Fan::maxSpeed();
+  for (uint8_t index = 1; index <= maximum && index <= FAN_MAX_SPEEDS; ++index) {
+    char suffix[4];
+    snprintf(suffix, sizeof(suffix), "f%u", index);
+    queueState(MAX_RELAYS + index - 1, suffix, speed == index ? "on" : "off");
   }
+}
+
+void tick() {
+  if (!client || !isConnected.load(std::memory_order_acquire)) return;
+  const uint32_t now = millis();
+  if (now - lastPendingRetryMs < 1000) return;
+  lastPendingRetryMs = now;
+  flushPendingStates();
 }
 
 void publishSensor(float tempC, float humidity, bool hasHumidity) {

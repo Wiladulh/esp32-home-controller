@@ -18,6 +18,7 @@ namespace Mqtt {
 bool begin();                // true when initialized/started or intentionally disabled; false when startup must be retried
 void stop();
 bool connected();
+void tick();  // retries pending state publications when the MQTT outbox has room
 void publishRelay(uint8_t index, bool on);
 void publishFan(uint8_t speed);
 void publishSensor(float tempC, float humidity, bool hasHumidity);
