@@ -70,6 +70,15 @@ struct WifiCfg {
   char pass[SECRET_LEN] = "";
 };
 
+struct OledCfg {
+  bool enabled = true;
+  int8_t sda = -1;
+  int8_t scl = -1;
+  uint8_t width = 128;
+  uint8_t height = 64;
+  uint8_t address = 0x3C;
+};
+
 struct AppConfig {
   char pin[7] = "123456";    // WebUI PIN (default per user request)
   char hostname[NAME_LEN] = "esp32-home";
@@ -79,6 +88,7 @@ struct AppConfig {
   RelayCfg relays[MAX_RELAYS];
   FanCfg fan;
   SensorCfg sensor;
+  OledCfg oled;
   bool itagEnabled = false;
   char itagAddr[18] = "";    // "AA:BB:CC:DD:EE:FF"
   bool caEnabled = false;    // reserved: always false in v1 (bundle TLS by default)
