@@ -779,7 +779,6 @@ pre {
 
   let token = null;
   let board = [];
-  let reservedOledPins = [];
   let relaySig = "";
   let fanSig = "";
   let statusRefreshing = false;
@@ -1136,7 +1135,6 @@ pre {
 
     const pinSels = Array.from(document.querySelectorAll("select[data-pin]"));
     const usedBy = new Map();
-    const reservedPins = new Set(reservedOledPins);
     let conflict = false;
     pinSels.forEach((sel) => {
       if (!isActive(sel)) return;
@@ -1153,11 +1151,6 @@ pre {
       Array.from(sel.options).forEach((opt) => {
         const v = Number(opt.value);
         if (v < 0) { opt.disabled = false; return; }
-        if (reservedPins.has(v) && sel.dataset.owner !== "oledEn") {
-          opt.disabled = true;
-          if (isActive(sel) && Number(sel.value) === v) conflict = true;
-          return;
-        }
         const others = (usedBy.get(v) || []).filter((s) => s !== sel);
         if (others.length === 0) {
           opt.disabled = false;
@@ -1174,9 +1167,6 @@ pre {
   }
 
   function fillForm(c) {
-    reservedOledPins = c.oled && c.oled.enabled
-      ? [Number(c.oled.sda), Number(c.oled.scl)].filter((pin) => Number.isInteger(pin) && pin >= 0)
-      : [];
     setText("boardName", c.board ? c.board.name : "-");
     board = (c.board && c.board.pins) || [];
     populatePins();
