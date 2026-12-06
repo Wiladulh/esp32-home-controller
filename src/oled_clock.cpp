@@ -121,7 +121,7 @@ bool begin(int8_t sda, int8_t scl, uint8_t address, uint8_t width, uint8_t heigh
   }
 
   display.reset(new (std::nothrow) Adafruit_SSD1306(width, height, &Wire, -1));
-  if (!display || !display->begin(SSD1306_SWITCHCAPVCC, address, true, true)) {
+  if (!display || !display->begin(SSD1306_SWITCHCAPVCC, address, true, false)) {
     Serial.println("[oled] SSD1306-compatible display initialization failed");
     display.reset();
     return false;
@@ -157,10 +157,15 @@ void tick() {
     display->clearDisplay();
     display->setTextColor(SSD1306_WHITE);
     display->setTextSize(1);
+    char timeText[6];
+    char dateText[11];
+    snprintf(timeText, sizeof(timeText), "%02d:%02d", local.tm_hour, local.tm_min);
+    snprintf(dateText, sizeof(dateText), "%02d/%02d/%04d",
+             local.tm_mday, local.tm_mon + 1, local.tm_year + 1900);
     display->setCursor(0, 0);
-    display->printf("%02d:%02d", local.tm_hour, local.tm_min);
+    display->print(timeText);
     display->setCursor(0, 16);
-    display->printf("%02d/%02d/%04d", local.tm_mday, local.tm_mon + 1, local.tm_year + 1900);
+    display->print(dateText);
     display->display();
   }
 }
