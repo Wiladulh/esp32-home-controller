@@ -262,6 +262,14 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   s["gpio"] = cfg.sensor.gpio;
   s["intervalSec"] = cfg.sensor.intervalSec;
 
+  JsonObject oled = doc["oled"].to<JsonObject>();
+  oled["enabled"] = cfg.oled.enabled;
+  oled["sda"] = cfg.oled.sda;
+  oled["scl"] = cfg.oled.scl;
+  oled["width"] = cfg.oled.width;
+  oled["height"] = cfg.oled.height;
+  oled["address"] = cfg.oled.address;
+
   JsonObject it = doc["itag"].to<JsonObject>();
   it["enabled"] = cfg.itagEnabled;
   it["addr"] = cfg.itagAddr;
@@ -299,6 +307,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkObject(doc["fan"], "fan", err) ||
       !checkObject(doc["fan"]["temperature"], "fan.temperature", err) ||
       !checkObject(doc["sensor"], "sensor", err) ||
+      !checkObject(doc["oled"], "oled", err) ||
       !checkObject(doc["itag"], "itag", err)) return false;
 
   if (!checkString(doc["wifi"]["ssid"], 33, "wifi.ssid", err) ||
@@ -318,6 +327,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["sensor"]["type"], 0, 3, "sensor.type", err) ||
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
+      !checkBool(doc["oled"]["enabled"], "oled.enabled", err) ||
+      !checkInt(doc["oled"]["sda"], -1, 39, "oled.sda", err) ||
+      !checkInt(doc["oled"]["scl"], -1, 39, "oled.scl", err) ||
+      !checkInt(doc["oled"]["width"], 128, 128, "oled.width", err) ||
+      !checkInt(doc["oled"]["height"], 32, 64, "oled.height", err) ||
+      !checkInt(doc["oled"]["address"], 8, 119, "oled.address", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -519,6 +534,16 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.sensor.type = (SensorType)(s["type"] | (uint8_t)out.sensor.type);
     out.sensor.gpio = s["gpio"] | out.sensor.gpio;
     out.sensor.intervalSec = s["intervalSec"] | out.sensor.intervalSec;
+  }
+
+  JsonObjectConst oled = doc["oled"];
+  if (!oled.isNull()) {
+    out.oled.enabled = oled["enabled"] | out.oled.enabled;
+    out.oled.sda = oled["sda"] | out.oled.sda;
+    out.oled.scl = oled["scl"] | out.oled.scl;
+    out.oled.width = oled["width"] | out.oled.width;
+    out.oled.height = oled["height"] | out.oled.height;
+    out.oled.address = oled["address"] | out.oled.address;
   }
 
   JsonObjectConst it = doc["itag"];
