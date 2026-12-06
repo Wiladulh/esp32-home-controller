@@ -176,29 +176,10 @@ void setup() {
   }
 
   if (!safeMode && bootConfig.oled.enabled) {
-    if (bootConfig.oled.sda < 0 && bootConfig.oled.scl < 0) {
-      int8_t sda = -1;
-      int8_t scl = -1;
-      if (GpioMap::findFreeI2cPins(bootConfig, sda, scl)) {
-        bootConfig.oled.sda = sda;
-        bootConfig.oled.scl = scl;
-        String oledErr;
-        std::vector<String> oledWarnings;
-        if (GpioMap::validate(bootConfig, oledErr, oledWarnings) && Config::save(bootConfig)) {
-          Serial.printf("[oled] assigned and saved free GPIOs: SDA=%d SCL=%d\n", sda, scl);
-        } else {
-          Serial.printf("[oled] could not reserve I2C GPIOs: %s\n", oledErr.c_str());
-          bootConfig.oled.enabled = false;
-        }
-      } else {
-        Serial.println("[oled] no two free exposed GPIOs; OLED disabled without changing other pin assignments");
-        bootConfig.oled.enabled = false;
-      }
-    }
-    if (bootConfig.oled.enabled) {
-      OledClock::begin(bootConfig.oled.sda, bootConfig.oled.scl,
-                       bootConfig.oled.address, bootConfig.oled.width,
-                       bootConfig.oled.height);
+    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
+                          bootConfig.oled.scl, bootConfig.oled.address,
+                          bootConfig.oled.width, bootConfig.oled.height)) {
+      Serial.println("[oled] initialization failed; continuing without OLED");
     }
   }
 
