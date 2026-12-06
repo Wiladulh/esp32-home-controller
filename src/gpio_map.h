@@ -12,7 +12,6 @@ const char* boardName();
 size_t allowedCount();
 int8_t allowedPin(size_t index);
 bool isAllowed(int8_t gpio);
-bool findFreeI2cPins(const AppConfig& cfg, int8_t& sda, int8_t& scl);
 
 // Validate configured GPIO roles. Shared PIR inputs are allowed; conflicting roles are rejected.
 // `warnings` is kept for future soft checks.
