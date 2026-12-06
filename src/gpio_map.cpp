@@ -26,6 +26,20 @@ bool claim(std::vector<std::pair<int8_t, String>>& used, int8_t gpio, const Stri
   used.push_back({gpio, who});
   return true;
 }
+bool configuredPin(const AppConfig& cfg, int8_t pin) {
+  if (pin < 0) return false;
+  for (const RelayCfg& relay : cfg.relays) {
+    if (!relay.enabled) continue;
+    if (relay.gpio == pin || relay.buttonGpio == pin ||
+        (relay.humanDetector.enabled && relay.humanDetector.gpio == pin)) return true;
+  }
+  if (cfg.fan.enabled) {
+    for (uint8_t i = 0; i < cfg.fan.maxSpeed && i < FAN_MAX_SPEEDS; ++i) {
+      if (cfg.fan.speedGpio[i] == pin) return true;
+    }
+  }
+  return cfg.sensor.type != SensorType::None && cfg.sensor.gpio == pin;
+}
 bool validTime(const char* value) {
   if (strlen(value) != 5 || value[2] != ':') return false;
   if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
@@ -40,6 +54,22 @@ const char* boardName() { return BOARD_NAME; }
 size_t allowedCount() { return BOARD_PIN_COUNT; }
 int8_t allowedPin(size_t index) { return index < BOARD_PIN_COUNT ? BOARD_PINS[index] : -1; }
 bool isAllowed(int8_t gpio) { return onBoard(gpio); }
+
+bool findFreeI2cPins(const AppConfig& cfg, int8_t& sda, int8_t& scl) {
+  // Prefer conventional ESP32 I2C pins, then other exposed GPIOs. GPIOs
+  // already used by configured functions or reserved by the board profile
+  // are never selected.
+  constexpr int8_t CANDIDATES[] = {21, 22, 19, 23, 25, 26, 27, 32, 4};
+  sda = -1;
+  scl = -1;
+  for (int8_t pin : CANDIDATES) {
+    if (!onBoard(pin) || configuredPin(cfg, pin)) continue;
+    if (sda < 0) sda = pin;
+    else if (pin != sda) { scl = pin; break; }
+  }
+  if (sda < 0 || scl < 0) { sda = -1; scl = -1; return false; }
+  return true;
+}
 
 bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) {
   warnings.clear();
