@@ -18,6 +18,7 @@
 #include "itag.h"
 #include "mqtt.h"
 #include "web.h"
+#include "oled_clock.h"
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -168,10 +169,20 @@ void setup() {
   // Safety: validate the GPIO map before touching any pin.
   String err;
   std::vector<String> warnings;
-  if (!GpioMap::validate(Config::get(), err, warnings)) {
+  AppConfig bootConfig = Config::get();
+  if (!GpioMap::validate(bootConfig, err, warnings)) {
     Serial.printf("GPIO config invalid, running in safe mode: %s\n", err.c_str());
     safeMode = true;
   }
+
+  if (!safeMode && bootConfig.oled.enabled) {
+    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
+                          bootConfig.oled.scl, bootConfig.oled.address,
+                          bootConfig.oled.width, bootConfig.oled.height)) {
+      Serial.println("[oled] initialization failed; continuing without OLED");
+    }
+  }
+
   for (auto& w : warnings) Serial.printf("GPIO warning: %s\n", w.c_str());
 
   // Outputs go OFF before anything else. Relay::begin drives every relay to OFF first.
@@ -215,5 +226,6 @@ void loop() {
     Schedule::tick();
   }
   Web::tick();
+  OledClock::tick();
   delay(5);
 }

@@ -503,7 +503,7 @@ pre {
 
     <div id="cfgArea" class="hidden">
       <div class="msg warn show" id="defaultPinWarn">The default PIN 123456 is still in use. Change it under System.</div>
-      <div class="msg warn show hidden" id="pinWarn">Two functions use the same GPIO. Pick a different pin where it is marked as used.</div>
+      <div class="msg warn show hidden" id="pinWarn">A GPIO is reserved by the OLED or already used. Pick a different pin where it is marked as unavailable.</div>
 
       <div class="subtabs" role="tablist">
         <button type="button" class="subtab active" data-sub="sub-relays">Relays (1–8)</button>
@@ -676,6 +676,46 @@ pre {
                 <input id="sensInt" type="number" min="5" max="3600">
               </div>
             </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h2>OLED clock display</h2></div>
+            <label class="check"><input type="checkbox" id="oledEn"> Enable OLED clock</label>
+            <div class="row3">
+              <div>
+                <label for="oledDriver">Driver</label>
+                <select id="oledDriver">
+                  <option value="0">SSD1306</option>
+                  <option value="1">SSD1315</option>
+                  <option value="2">SH1106</option>
+                </select>
+              </div>
+              <div>
+                <label for="oledHeight">Resolution</label>
+                <select id="oledHeight">
+                  <option value="64">128 × 64</option>
+                  <option value="32">128 × 32</option>
+                </select>
+              </div>
+              <div>
+                <label for="oledAddress">I2C address</label>
+                <select id="oledAddress">
+                  <option value="60">0x3C</option>
+                  <option value="61">0x3D</option>
+                </select>
+              </div>
+            </div>
+            <div class="row2-inline">
+              <div>
+                <label for="oledSda">SDA GPIO</label>
+                <select id="oledSda" data-pin data-owner="oledEn"></select>
+              </div>
+              <div>
+                <label for="oledScl">SCL GPIO</label>
+                <select id="oledScl" data-pin data-owner="oledEn"></select>
+              </div>
+            </div>
+            <p class="muted">Select the exact controller, pixel resolution, I2C address and two unused GPIOs. No I2C address scan or automatic pin assignment is performed at startup. SSD1315 uses the SSD1306-compatible driver.</p>
           </div>
 
           <div class="card">
@@ -1093,8 +1133,9 @@ pre {
       $("#r" + n + "pirBadge").classList.toggle("hidden", !(en && pirEn));
     }
 
-    const pinSels = $$("select[data-pin]");
+    const pinSels = Array.from(document.querySelectorAll("select[data-pin]"));
     const usedBy = new Map();
+    let conflict = false;
     pinSels.forEach((sel) => {
       if (!isActive(sel)) return;
       const v = Number(sel.value);
@@ -1119,7 +1160,6 @@ pre {
       });
     });
 
-    let conflict = false;
     usedBy.forEach((list) => {
       if (list.length > 1 && !isPirOnly(list)) conflict = true;
     });
@@ -1190,6 +1230,14 @@ pre {
     setSel("sensGpio", c.sensor.gpio);
     setVal("sensInt", c.sensor.intervalSec);
 
+    const oled = c.oled || {};
+    setChk("oledEn", oled.enabled);
+    setVal("oledDriver", oled.driver ?? 1);
+    setVal("oledHeight", oled.height ?? 64);
+    setVal("oledAddress", oled.address ?? 60);
+    setSel("oledSda", oled.sda ?? -1);
+    setSel("oledScl", oled.scl ?? -1);
+
     setChk("itagEn", c.itag.enabled);
     setVal("itagAddr", c.itag.addr);
 
@@ -1224,6 +1272,9 @@ pre {
     const raw = (id) => $("#" + id).value;
 
     if (!v("hostname")) return fail("Hostname is required.");
+    if (ck("oledEn") && (num("oledSda") < 0 || num("oledScl") < 0 || num("oledSda") === num("oledScl"))) {
+      return fail("OLED requires two different, available SDA and SCL GPIO pins.");
+    }
     if (!$("#pinWarn").classList.contains("hidden")) return fail("A GPIO is used twice. Fix the marked dropdowns.");
 
     const ap = raw("apPass");
@@ -1309,6 +1360,15 @@ pre {
         type: num("sensType"),
         gpio: num("sensGpio"),
         intervalSec: interval
+      },
+      oled: {
+        enabled: ck("oledEn"),
+        driver: num("oledDriver"),
+        width: 128,
+        height: num("oledHeight"),
+        address: num("oledAddress"),
+        sda: num("oledSda"),
+        scl: num("oledScl")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
