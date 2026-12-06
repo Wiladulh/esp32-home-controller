@@ -1094,7 +1094,7 @@ pre {
       $("#r" + n + "pirBadge").classList.toggle("hidden", !(en && pirEn));
     }
 
-    const pinSels = $("select[data-pin]");
+    const pinSels = Array.from(document.querySelectorAll("select[data-pin]"));
     const usedBy = new Map();
     const reservedPins = new Set(reservedOledPins);
     let conflict = false;
