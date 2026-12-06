@@ -679,6 +679,46 @@ pre {
           </div>
 
           <div class="card">
+            <div class="card-header"><h2>OLED clock display</h2></div>
+            <label class="check"><input type="checkbox" id="oledEn"> Enable OLED clock</label>
+            <div class="row3">
+              <div>
+                <label for="oledDriver">Driver</label>
+                <select id="oledDriver">
+                  <option value="0">SSD1306</option>
+                  <option value="1">SSD1315</option>
+                  <option value="2">SH1106</option>
+                </select>
+              </div>
+              <div>
+                <label for="oledHeight">Resolution</label>
+                <select id="oledHeight">
+                  <option value="64">128 × 64</option>
+                  <option value="32">128 × 32</option>
+                </select>
+              </div>
+              <div>
+                <label for="oledAddress">I2C address</label>
+                <select id="oledAddress">
+                  <option value="60">0x3C</option>
+                  <option value="61">0x3D</option>
+                </select>
+              </div>
+            </div>
+            <div class="row2-inline">
+              <div>
+                <label for="oledSda">SDA GPIO</label>
+                <select id="oledSda" data-pin data-owner="oledEn"></select>
+              </div>
+              <div>
+                <label for="oledScl">SCL GPIO</label>
+                <select id="oledScl" data-pin data-owner="oledEn"></select>
+              </div>
+            </div>
+            <p class="muted">Select the exact controller, pixel resolution, I2C address and two unused GPIOs. No I2C address scan or automatic pin assignment is performed at startup. SSD1315 uses the SSD1306-compatible driver.</p>
+          </div>
+
+          <div class="card">
             <div class="card-header"><h2>iTag remote</h2></div>
             <label class="check"><input type="checkbox" id="itagEn"> iTag enabled</label>
             <label for="itagAddr">iTag address</label>
@@ -1113,7 +1153,7 @@ pre {
       Array.from(sel.options).forEach((opt) => {
         const v = Number(opt.value);
         if (v < 0) { opt.disabled = false; return; }
-        if (reservedPins.has(v)) {
+        if (reservedPins.has(v) && sel.dataset.owner !== "oledEn") {
           opt.disabled = true;
           if (isActive(sel) && Number(sel.value) === v) conflict = true;
           return;
@@ -1200,6 +1240,14 @@ pre {
     setSel("sensGpio", c.sensor.gpio);
     setVal("sensInt", c.sensor.intervalSec);
 
+    const oled = c.oled || {};
+    setChk("oledEn", oled.enabled);
+    setVal("oledDriver", oled.driver ?? 1);
+    setVal("oledHeight", oled.height ?? 64);
+    setVal("oledAddress", oled.address ?? 60);
+    setSel("oledSda", oled.sda ?? -1);
+    setSel("oledScl", oled.scl ?? -1);
+
     setChk("itagEn", c.itag.enabled);
     setVal("itagAddr", c.itag.addr);
 
@@ -1234,6 +1282,9 @@ pre {
     const raw = (id) => $("#" + id).value;
 
     if (!v("hostname")) return fail("Hostname is required.");
+    if (ck("oledEn") && (num("oledSda") < 0 || num("oledScl") < 0 || num("oledSda") === num("oledScl"))) {
+      return fail("OLED requires two different, available SDA and SCL GPIO pins.");
+    }
     if (!$("#pinWarn").classList.contains("hidden")) return fail("A GPIO is used twice. Fix the marked dropdowns.");
 
     const ap = raw("apPass");
@@ -1319,6 +1370,15 @@ pre {
         type: num("sensType"),
         gpio: num("sensGpio"),
         intervalSec: interval
+      },
+      oled: {
+        enabled: ck("oledEn"),
+        driver: num("oledDriver"),
+        width: 128,
+        height: num("oledHeight"),
+        address: num("oledAddress"),
+        sda: num("oledSda"),
+        scl: num("oledScl")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
