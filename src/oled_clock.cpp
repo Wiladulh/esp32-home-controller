@@ -176,7 +176,7 @@ bool begin(OledDriver driver, int8_t sda, int8_t scl, uint8_t address,
 
   const char* driverName = driver == OledDriver::Sh1106 ? "SH1106" :
                            driver == OledDriver::Ssd1315 ? "SSD1315-compatible" : "SSD1306";
-  Serial.printf("[oled] ready: %s, %ux%u, I2C=0x%02X, SDA=%d, SCL=%d\\n",
+  Serial.printf("[oled] ready: %s, %ux%u, I2C=0x%02X, SDA=%d, SCL=%d\n",
                 driverName, width, height, address, sda, scl);
   return true;
 }
