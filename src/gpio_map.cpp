@@ -114,6 +114,14 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
     }
     if (!claim(used, cfg.sensor.gpio, "Temperature sensor", err)) return false;
   }
+  if (cfg.oled.enabled && (cfg.oled.sda >= 0 || cfg.oled.scl >= 0)) {
+    if (cfg.oled.sda < 0 || cfg.oled.scl < 0 || cfg.oled.sda == cfg.oled.scl) {
+      err = "OLED: SDA and SCL must be two different GPIOs";
+      return false;
+    }
+    if (!claim(used, cfg.oled.sda, "OLED I2C SDA", err) ||
+        !claim(used, cfg.oled.scl, "OLED I2C SCL", err)) return false;
+  }
   return true;
 }
 
