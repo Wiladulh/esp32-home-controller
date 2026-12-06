@@ -365,6 +365,14 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     }
   }
 
+  if (!doc["oled"]["height"].isNull()) {
+    const int oledHeight = doc["oled"]["height"].as<int>();
+    if (oledHeight != 32 && oledHeight != 64) {
+      err = "oled.height must be 32 or 64";
+      return false;
+    }
+  }
+
   if (!doc["wifi"]["pass"].isNull() && doc["wifi"]["pass"].is<const char*>() &&
       strlen(doc["wifi"]["pass"].as<const char*>()) > 0 &&
       strlen(doc["wifi"]["pass"].as<const char*>()) < 8) {
