@@ -264,6 +264,7 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
 
   JsonObject oled = doc["oled"].to<JsonObject>();
   oled["enabled"] = cfg.oled.enabled;
+  oled["driver"] = (uint8_t)cfg.oled.driver;
   oled["sda"] = cfg.oled.sda;
   oled["scl"] = cfg.oled.scl;
   oled["width"] = cfg.oled.width;
@@ -328,11 +329,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
       !checkBool(doc["oled"]["enabled"], "oled.enabled", err) ||
+      !checkInt(doc["oled"]["driver"], 0, 2, "oled.driver", err) ||
       !checkInt(doc["oled"]["sda"], -1, 39, "oled.sda", err) ||
       !checkInt(doc["oled"]["scl"], -1, 39, "oled.scl", err) ||
       !checkInt(doc["oled"]["width"], 128, 128, "oled.width", err) ||
       !checkInt(doc["oled"]["height"], 32, 64, "oled.height", err) ||
-      !checkInt(doc["oled"]["address"], 8, 119, "oled.address", err) ||
+      !checkInt(doc["oled"]["address"], 0x3C, 0x3D, "oled.address", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -547,6 +549,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
   JsonObjectConst oled = doc["oled"];
   if (!oled.isNull()) {
     out.oled.enabled = oled["enabled"] | out.oled.enabled;
+    out.oled.driver = (OledDriver)(oled["driver"] | (uint8_t)out.oled.driver);
     out.oled.sda = oled["sda"] | out.oled.sda;
     out.oled.scl = oled["scl"] | out.oled.scl;
     out.oled.width = oled["width"] | out.oled.width;
