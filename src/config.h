@@ -56,7 +56,7 @@ struct SensorCfg {
 
 struct MqttCfg {
   char scheme[8] = "wss";    // wss (default, via Cloudflare), ws, mqtts, mqtt
-  char host[HOST_LEN] = "mqtt.giebux.my.id";
+  char host[HOST_LEN] = "";
   uint16_t port = 443;
   char path[HOST_LEN] = "/";
   char user[SECRET_LEN] = "";
@@ -82,6 +82,45 @@ struct OledCfg {
   uint8_t address = 0x3C;
 };
 
+enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
+enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1, Weather = 2 };
+enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
+enum class LedWeatherStyle : uint8_t { Icon = 0, Numeric = 1, Both = 2 };
+
+struct LedClockCfg {
+  bool enabled = false;
+  int8_t gpio = -1;
+  uint8_t columns = 8;
+  uint8_t rows = 15;
+  LedOrientation orientation = LedOrientation::Portrait;
+  uint16_t clockDurationSec = 15;
+  uint16_t dateDurationSec = 15;
+  uint16_t weatherDurationSec = 15;
+  bool weatherEnabled = false;
+  LedWeatherStyle weatherStyle = LedWeatherStyle::Icon;
+  float latitude = 0.0f;
+  float longitude = 0.0f;
+  uint16_t weatherRefreshSec = 3600;
+  LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
+  char scheduleStart[6] = "18:00";
+  char scheduleEnd[6] = "06:00";
+  LedColorMode colorMode = LedColorMode::Manual;
+  uint32_t manualColor = 0xFFFFFF;
+  uint8_t brightness = 32;
+  uint16_t autoColorIntervalSec = 30;
+  float coldBelowC = 18.0f;
+  float coolBelowC = 23.0f;
+  float hotAboveC = 30.0f;
+  float veryHotAboveC = 35.0f;
+  uint32_t colorVeryHot = 0xFF2400;
+  uint32_t colorHot = 0xFF0000;
+  uint32_t colorNormal = 0x00FF40;
+  uint32_t colorCool = 0x00A5FF;
+  uint32_t colorCold = 0x00FFFF;
+  uint32_t colorRain = 0x0080FF;
+  uint32_t colorStorm = 0xA000FF;
+};
+
 struct AppConfig {
   char pin[7] = "123456";    // WebUI PIN (default per user request)
   char hostname[NAME_LEN] = "esp32-home";
@@ -92,6 +131,7 @@ struct AppConfig {
   FanCfg fan;
   SensorCfg sensor;
   OledCfg oled;
+  LedClockCfg ledClock;
   bool itagEnabled = false;
   char itagAddr[18] = "";    // "AA:BB:CC:DD:EE:FF"
   bool caEnabled = false;    // reserved: always false in v1 (bundle TLS by default)
