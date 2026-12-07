@@ -184,7 +184,10 @@ uint32_t currentColor() {
   const WeatherSnapshot w = weatherCopy();
   if (!w.valid) return activeCfg.colorNormal;
   if (w.todayCode >= 95) return activeCfg.colorStorm;
-  if (w.todayCode >= 51 && w.todayCode <= 82) return activeCfg.colorRain;
+  if ((w.todayCode >= 71 && w.todayCode <= 77) || w.todayCode == 85 || w.todayCode == 86)
+    return activeCfg.colorCold;
+  if ((w.todayCode >= 51 && w.todayCode <= 67) ||
+      (w.todayCode >= 80 && w.todayCode <= 82)) return activeCfg.colorRain;
   if (w.todayMax >= activeCfg.veryHotAboveC) return activeCfg.colorVeryHot;
   if (w.todayMax >= activeCfg.hotAboveC) return activeCfg.colorHot;
   if (w.todayMax < activeCfg.coldBelowC) return activeCfg.colorCold;
