@@ -19,6 +19,7 @@
 #include "mqtt.h"
 #include "web.h"
 #include "oled_clock.h"
+#include "led_clock.h"
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -182,6 +183,11 @@ void setup() {
       Serial.println("[oled] initialization failed; continuing without OLED");
     }
   }
+  if (!safeMode && bootConfig.ledClock.enabled) {
+    if (!LedClock::begin(bootConfig.ledClock)) {
+      Serial.println("[led-clock] initialization failed; continuing without LED Clock");
+    }
+  }
 
   for (auto& w : warnings) Serial.printf("GPIO warning: %s\n", w.c_str());
 
@@ -227,5 +233,6 @@ void loop() {
   }
   Web::tick();
   OledClock::tick();
+  LedClock::tick();
   delay(5);
 }
