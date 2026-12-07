@@ -945,6 +945,7 @@ pre {
   let relaySig = "";
   let fanSig = "";
   let statusRefreshing = false;
+  let ledBrightnessTimer = null;
 
   const root = document.documentElement;
   $("#themeBtn").addEventListener("click", () => {
@@ -1704,7 +1705,11 @@ pre {
   $("#ledDashColor").addEventListener("change", () => sendLedControl({ color: parseInt($("#ledDashColor").value.slice(1), 16) }));
   $("#ledDashBrightness").addEventListener("input", () => {
     setText("ledDashBrightnessValue", $("#ledDashBrightness").value);
-    sendLedControl({ brightness: Number($("#ledDashBrightness").value) });
+    if (ledBrightnessTimer) clearTimeout(ledBrightnessTimer);
+    ledBrightnessTimer = setTimeout(() => {
+      sendLedControl({ brightness: Number($("#ledDashBrightness").value) });
+      ledBrightnessTimer = null;
+    }, 120);
   });
   $("[data-led-color]").forEach((button) => button.addEventListener("click", () => {
     const color = button.dataset.ledColor;
