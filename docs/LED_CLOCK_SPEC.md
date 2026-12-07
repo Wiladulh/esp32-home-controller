@@ -120,7 +120,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. Brightness is capped at 64/255 in the first implementation.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
 - The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
-- Pixel indexing is deterministic row-serpentine; Landscape applies a coordinate transform without changing the physical dimensions.
+- Pixel indexing assumes the first LED is at the top-left and wiring runs row-by-row in a serpentine/zig-zag pattern. Landscape applies a coordinate transform without changing the physical dimensions. If the physical strip starts elsewhere or snakes by columns, the first hardware test may require a mapping adjustment; no topology selector is exposed in this first UI.
 - Weather is fetched in a background FreeRTOS task using HTTPS with the ESP32 built-in CA bundle. Responses larger than 4 KB, unknown-length responses, invalid JSON, or invalid forecast values are rejected. A failed fetch preserves the last successful snapshot and retries after five minutes.
 - Dashboard controls update mode, manual RGB color, and brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config.
 
