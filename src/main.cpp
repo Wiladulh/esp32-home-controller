@@ -171,9 +171,20 @@ void setup() {
   String err;
   std::vector<String> warnings;
   AppConfig bootConfig = Config::get();
-  if (!GpioMap::validate(bootConfig, err, warnings)) {
+  AppConfig coreConfig = bootConfig;
+  coreConfig.ledClock.enabled = false;
+  if (!GpioMap::validate(coreConfig, err, warnings)) {
     Serial.printf("GPIO config invalid, running in safe mode: %s\n", err.c_str());
     safeMode = true;
+  }
+  if (!safeMode && bootConfig.ledClock.enabled) {
+    String ledError;
+    std::vector<String> ledWarnings;
+    if (!GpioMap::validate(bootConfig, ledError, ledWarnings)) {
+      Serial.printf("[led-clock] invalid LED GPIO configuration; disabling LED Clock only: %s\n",
+                    ledError.c_str());
+      bootConfig.ledClock.enabled = false;
+    }
   }
 
   if (!safeMode && bootConfig.oled.enabled) {
