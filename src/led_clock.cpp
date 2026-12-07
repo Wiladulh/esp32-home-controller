@@ -1,10 +1,10 @@
 #include "led_clock.h"
+#include "gpio_map.h"
 
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
-#include <esp_heap_caps.h>
 #include <memory>
 #include <time.h>
 #include <math.h>
@@ -22,14 +22,12 @@ LedClockCfg activeCfg;
 bool ready = false;
 uint32_t lastFrameMs = 0;
 uint32_t pageStartedMs = 0;
-uint32_t lastAutoColorMs = 0;
 int lastSecond = -1;
 int lastPage = -1;
 uint32_t appliedColor = 0;
 uint8_t runtimeMode = 0;
 uint32_t runtimeColor = 0xFFFFFF;
 uint8_t runtimeBrightness = 32;
-bool runtimeOverride = false;
 portMUX_TYPE controlMux = portMUX_INITIALIZER_UNLOCKED;
 
 enum class Page : uint8_t { Clock, Date, Weather };
@@ -394,7 +392,6 @@ bool begin(const LedClockCfg& cfg) {
   runtimeMode = static_cast<uint8_t>(cfg.colorMode);
   runtimeColor = cfg.manualColor;
   runtimeBrightness = cfg.brightness > BRIGHTNESS_LIMIT ? BRIGHTNESS_LIMIT : cfg.brightness;
-  runtimeOverride = false;
 
   pixels.reset(new (std::nothrow) Adafruit_NeoPixel(
       count, static_cast<uint8_t>(cfg.gpio), NEO_GRB + NEO_KHZ800));
@@ -410,7 +407,6 @@ bool begin(const LedClockCfg& cfg) {
   ready = true;
   currentPage = Page::Clock;
   pageStartedMs = millis();
-  lastAutoColorMs = millis();
   lastSecond = -1;
   lastPage = -1;
   render();
@@ -515,7 +511,6 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
   if (hasMode) runtimeMode = static_cast<uint8_t>(mode);
   if (hasColor) runtimeColor = color;
   if (hasBrightness) runtimeBrightness = static_cast<uint8_t>(brightnessValue);
-  runtimeOverride = true;
   portEXIT_CRITICAL(&controlMux);
   return true;
 }
