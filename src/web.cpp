@@ -416,7 +416,7 @@ void registerRoutes(bool filesystemReady) {
           hasMode, hasColor, hasBrightness, error)) {
       return sendError(req, 409, error.c_str());
     }
-    sendJson(req, 200, "{\\"ok\\":true}");
+    sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
   // ---- PIN protected: config, factory reset, iTag tools
