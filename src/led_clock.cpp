@@ -75,8 +75,8 @@ bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
   http.setConnectTimeout(3500);
   http.setTimeout(4500);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(String(url))) return false;
   http.useBuiltinCACertBundle();
+  if (!http.begin(String(url))) return false;
 
   const int status = http.GET();
   if (status != HTTP_CODE_OK) {
