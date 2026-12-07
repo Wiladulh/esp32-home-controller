@@ -7,6 +7,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <memory>
+#include <new>
 #include <time.h>
 #include <math.h>
 #include <stdio.h>
