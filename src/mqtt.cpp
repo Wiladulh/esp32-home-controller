@@ -217,8 +217,8 @@ bool begin() {
   const AppConfig cfg = Config::get();
   if (!cfg.mqtt.enabled) return true;
   if (cfg.mqtt.host[0] == '\0') {
-    Serial.println("[mqtt] enabled but broker host is empty");
-    return false;
+    Serial.println("[mqtt] broker host is empty; MQTT remains inactive");
+    return true;
   }
   if (client) return true;
 
