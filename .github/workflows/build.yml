@@ -40,6 +40,13 @@ jobs:
             -o /tmp/mqtt-state-queue
           /tmp/mqtt-state-queue
 
+      - name: Test LED Clock matrix mapping and schedule (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/led_clock_logic.cpp \
+            -o /tmp/led-clock-logic
+          /tmp/led-clock-logic
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
