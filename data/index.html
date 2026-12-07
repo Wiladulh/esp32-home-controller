@@ -763,11 +763,11 @@ pre {
                 </div>
                 <div>
                   <label for="ledColumns">Columns</label>
-                  <input id="ledColumns" type="number" min="1" max="32" value="8">
+                  <input id="ledColumns" type="number" min="3" max="32" value="8">
                 </div>
                 <div>
                   <label for="ledRows">Rows</label>
-                  <input id="ledRows" type="number" min="1" max="32" value="15">
+                  <input id="ledRows" type="number" min="3" max="32" value="15">
                 </div>
               </div>
               <p class="muted">Total LEDs: <strong id="ledCount">120</strong>. Firmware limit: 256 LEDs (buffer + driver memory is bounded for ESP32 without PSRAM).</p>
@@ -1499,9 +1499,10 @@ pre {
       const ledCount = num("ledColumns") * num("ledRows");
       if (num("ledGpio") < 0) return fail("LED Clock requires an available data GPIO.");
       if (!Number.isInteger(num("ledColumns")) || !Number.isInteger(num("ledRows")) ||
-          num("ledColumns") < 1 || num("ledColumns") > 32 ||
-          num("ledRows") < 1 || num("ledRows") > 32 || ledCount > 256) {
-        return fail("LED matrix dimensions must be 1–32 per side and no more than 256 LEDs total.");
+          num("ledColumns") < 3 || num("ledColumns") > 32 ||
+          num("ledRows") < 3 || num("ledRows") > 32 ||
+          (num("ledColumns") < 5 && num("ledRows") < 5) || ledCount > 256) {
+        return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
       }
       for (const id of ["ledClockDuration", "ledDateDuration", "ledWeatherDuration"]) {
         if (!Number.isInteger(num(id)) || num(id) < 1 || num(id) > 3600) return fail("LED page durations must be 1–3600 whole seconds.");
@@ -1702,7 +1703,11 @@ pre {
     }
   }
   $("#ledDashMode").addEventListener("change", () => sendLedControl({ mode: Number($("#ledDashMode").value) }));
-  $("#ledDashColor").addEventListener("change", () => sendLedControl({ color: parseInt($("#ledDashColor").value.slice(1), 16) }));
+  function applyManualLedColor(color) {
+    $("#ledDashMode").value = "0";
+    sendLedControl({ mode: 0, color: parseInt(color.slice(1), 16) });
+  }
+  $("#ledDashColor").addEventListener("change", () => applyManualLedColor($("#ledDashColor").value));
   $("#ledDashBrightness").addEventListener("input", () => {
     setText("ledDashBrightnessValue", $("#ledDashBrightness").value);
     if (ledBrightnessTimer) clearTimeout(ledBrightnessTimer);
@@ -1714,7 +1719,7 @@ pre {
   $("[data-led-color]").forEach((button) => button.addEventListener("click", () => {
     const color = button.dataset.ledColor;
     $("#ledDashColor").value = color;
-    sendLedControl({ color: parseInt(color.slice(1), 16) });
+    applyManualLedColor(color);
   }));
 
   $("#cfgForm").addEventListener("submit", async (e) => {
