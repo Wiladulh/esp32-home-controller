@@ -9,8 +9,12 @@ int main() {
 
   assert(validDimensions(8, 15));
   assert(validDimensions(32, 8));
+  assert(validDimensions(3, 5));
+  assert(validDimensions(5, 3));
   assert(!validDimensions(32, 9));
   assert(!validDimensions(0, 15));
+  assert(!validDimensions(3, 3));
+  assert(!validDimensions(2, 15));
 
   assert(pixelIndex(8, 15, 0, 0, false) == 0);
   assert(pixelIndex(8, 15, 7, 0, false) == 7);
