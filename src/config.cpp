@@ -271,6 +271,39 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   oled["height"] = cfg.oled.height;
   oled["address"] = cfg.oled.address;
 
+  JsonObject led = doc["ledClock"].to<JsonObject>();
+  led["enabled"] = cfg.ledClock.enabled;
+  led["gpio"] = cfg.ledClock.gpio;
+  led["columns"] = cfg.ledClock.columns;
+  led["rows"] = cfg.ledClock.rows;
+  led["orientation"] = (uint8_t)cfg.ledClock.orientation;
+  led["clockDurationSec"] = cfg.ledClock.clockDurationSec;
+  led["dateDurationSec"] = cfg.ledClock.dateDurationSec;
+  led["weatherDurationSec"] = cfg.ledClock.weatherDurationSec;
+  led["weatherEnabled"] = cfg.ledClock.weatherEnabled;
+  led["weatherStyle"] = (uint8_t)cfg.ledClock.weatherStyle;
+  led["latitude"] = cfg.ledClock.latitude;
+  led["longitude"] = cfg.ledClock.longitude;
+  led["weatherRefreshSec"] = cfg.ledClock.weatherRefreshSec;
+  led["scheduleMode"] = (uint8_t)cfg.ledClock.scheduleMode;
+  led["scheduleStart"] = cfg.ledClock.scheduleStart;
+  led["scheduleEnd"] = cfg.ledClock.scheduleEnd;
+  led["colorMode"] = (uint8_t)cfg.ledClock.colorMode;
+  led["manualColor"] = cfg.ledClock.manualColor;
+  led["brightness"] = cfg.ledClock.brightness;
+  led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
+  led["coldBelowC"] = cfg.ledClock.coldBelowC;
+  led["coolBelowC"] = cfg.ledClock.coolBelowC;
+  led["hotAboveC"] = cfg.ledClock.hotAboveC;
+  led["veryHotAboveC"] = cfg.ledClock.veryHotAboveC;
+  led["colorVeryHot"] = cfg.ledClock.colorVeryHot;
+  led["colorHot"] = cfg.ledClock.colorHot;
+  led["colorNormal"] = cfg.ledClock.colorNormal;
+  led["colorCool"] = cfg.ledClock.colorCool;
+  led["colorCold"] = cfg.ledClock.colorCold;
+  led["colorRain"] = cfg.ledClock.colorRain;
+  led["colorStorm"] = cfg.ledClock.colorStorm;
+
   JsonObject it = doc["itag"].to<JsonObject>();
   it["enabled"] = cfg.itagEnabled;
   it["addr"] = cfg.itagAddr;
@@ -309,6 +342,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkObject(doc["fan"]["temperature"], "fan.temperature", err) ||
       !checkObject(doc["sensor"], "sensor", err) ||
       !checkObject(doc["oled"], "oled", err) ||
+      !checkObject(doc["ledClock"], "ledClock", err) ||
       !checkObject(doc["itag"], "itag", err)) return false;
 
   if (!checkString(doc["wifi"]["ssid"], 33, "wifi.ssid", err) ||
@@ -335,6 +369,37 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["oled"]["width"], 128, 128, "oled.width", err) ||
       !checkInt(doc["oled"]["height"], 32, 64, "oled.height", err) ||
       !checkInt(doc["oled"]["address"], 0x3C, 0x3D, "oled.address", err) ||
+      !checkBool(doc["ledClock"]["enabled"], "ledClock.enabled", err) ||
+      !checkInt(doc["ledClock"]["gpio"], -1, 39, "ledClock.gpio", err) ||
+      !checkInt(doc["ledClock"]["columns"], 1, 32, "ledClock.columns", err) ||
+      !checkInt(doc["ledClock"]["rows"], 1, 32, "ledClock.rows", err) ||
+      !checkInt(doc["ledClock"]["orientation"], 0, 1, "ledClock.orientation", err) ||
+      !checkInt(doc["ledClock"]["clockDurationSec"], 1, 3600, "ledClock.clockDurationSec", err) ||
+      !checkInt(doc["ledClock"]["dateDurationSec"], 1, 3600, "ledClock.dateDurationSec", err) ||
+      !checkInt(doc["ledClock"]["weatherDurationSec"], 1, 3600, "ledClock.weatherDurationSec", err) ||
+      !checkBool(doc["ledClock"]["weatherEnabled"], "ledClock.weatherEnabled", err) ||
+      !checkInt(doc["ledClock"]["weatherStyle"], 0, 2, "ledClock.weatherStyle", err) ||
+      !checkFloat(doc["ledClock"]["latitude"], -90.0f, 90.0f, "ledClock.latitude", err) ||
+      !checkFloat(doc["ledClock"]["longitude"], -180.0f, 180.0f, "ledClock.longitude", err) ||
+      !checkInt(doc["ledClock"]["weatherRefreshSec"], 300, 86400, "ledClock.weatherRefreshSec", err) ||
+      !checkInt(doc["ledClock"]["scheduleMode"], 0, 2, "ledClock.scheduleMode", err) ||
+      !checkString(doc["ledClock"]["scheduleStart"], 6, "ledClock.scheduleStart", err) ||
+      !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
+      !checkInt(doc["ledClock"]["colorMode"], 0, 2, "ledClock.colorMode", err) ||
+      !checkInt(doc["ledClock"]["manualColor"], 0, 0xFFFFFF, "ledClock.manualColor", err) ||
+      !checkInt(doc["ledClock"]["brightness"], 1, 64, "ledClock.brightness", err) ||
+      !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
+      !checkFloat(doc["ledClock"]["coldBelowC"], -40.0f, 60.0f, "ledClock.coldBelowC", err) ||
+      !checkFloat(doc["ledClock"]["coolBelowC"], -40.0f, 60.0f, "ledClock.coolBelowC", err) ||
+      !checkFloat(doc["ledClock"]["hotAboveC"], -40.0f, 80.0f, "ledClock.hotAboveC", err) ||
+      !checkFloat(doc["ledClock"]["veryHotAboveC"], -40.0f, 80.0f, "ledClock.veryHotAboveC", err) ||
+      !checkInt(doc["ledClock"]["colorVeryHot"], 0, 0xFFFFFF, "ledClock.colorVeryHot", err) ||
+      !checkInt(doc["ledClock"]["colorHot"], 0, 0xFFFFFF, "ledClock.colorHot", err) ||
+      !checkInt(doc["ledClock"]["colorNormal"], 0, 0xFFFFFF, "ledClock.colorNormal", err) ||
+      !checkInt(doc["ledClock"]["colorCool"], 0, 0xFFFFFF, "ledClock.colorCool", err) ||
+      !checkInt(doc["ledClock"]["colorCold"], 0, 0xFFFFFF, "ledClock.colorCold", err) ||
+      !checkInt(doc["ledClock"]["colorRain"], 0, 0xFFFFFF, "ledClock.colorRain", err) ||
+      !checkInt(doc["ledClock"]["colorStorm"], 0, 0xFFFFFF, "ledClock.colorStorm", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -364,6 +429,44 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
             !checkFloat(item["thresholdC"], -40.0f, 125.0f,
                         "fan.temperature.speed.thresholdC", err)) return false;
       }
+    }
+  }
+
+  JsonObjectConst ledInput = doc["ledClock"];
+  if (!ledInput.isNull()) {
+    const int columns = ledInput["columns"] | out.ledClock.columns;
+    const int rows = ledInput["rows"] | out.ledClock.rows;
+    if (columns * rows > 256) {
+      err = "ledClock matrix is limited to 256 LEDs (columns x rows)";
+      return false;
+    }
+    const int scheduleMode = ledInput["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode;
+    const char* start = ledInput["scheduleStart"] | out.ledClock.scheduleStart;
+    const char* end = ledInput["scheduleEnd"] | out.ledClock.scheduleEnd;
+    auto validClockTime = [](const char* value) {
+      if (!value || strlen(value) != 5 || value[2] != ':') return false;
+      if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
+          value[3] < '0' || value[3] > '5' || value[4] < '0' || value[4] > '9') return false;
+      return ((value[0] - '0') * 10 + value[1] - '0') < 24;
+    };
+    if (!validClockTime(start) || !validClockTime(end) ||
+        (scheduleMode == 1 && strcmp(start, end) == 0)) {
+      err = "ledClock schedule requires valid, different HH:MM times";
+      return false;
+    }
+    const float cold = ledInput["coldBelowC"] | out.ledClock.coldBelowC;
+    const float cool = ledInput["coolBelowC"] | out.ledClock.coolBelowC;
+    const float hot = ledInput["hotAboveC"] | out.ledClock.hotAboveC;
+    const float veryHot = ledInput["veryHotAboveC"] | out.ledClock.veryHotAboveC;
+    if (!(cold < cool && cool < hot && hot < veryHot)) {
+      err = "LED weather thresholds must increase: cold < cool < hot < very hot";
+      return false;
+    }
+    const int ledGpio = ledInput["gpio"] | out.ledClock.gpio;
+    const bool enabled = ledInput["enabled"] | out.ledClock.enabled;
+    if (enabled && ledGpio < 0) {
+      err = "LED Clock requires a data GPIO";
+      return false;
     }
   }
 
@@ -555,6 +658,41 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.oled.width = oled["width"] | out.oled.width;
     out.oled.height = oled["height"] | out.oled.height;
     out.oled.address = oled["address"] | out.oled.address;
+  }
+
+  JsonObjectConst led = doc["ledClock"];
+  if (!led.isNull()) {
+    out.ledClock.enabled = led["enabled"] | out.ledClock.enabled;
+    out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
+    out.ledClock.columns = led["columns"] | out.ledClock.columns;
+    out.ledClock.rows = led["rows"] | out.ledClock.rows;
+    out.ledClock.orientation = (LedOrientation)(led["orientation"] | (uint8_t)out.ledClock.orientation);
+    out.ledClock.clockDurationSec = led["clockDurationSec"] | out.ledClock.clockDurationSec;
+    out.ledClock.dateDurationSec = led["dateDurationSec"] | out.ledClock.dateDurationSec;
+    out.ledClock.weatherDurationSec = led["weatherDurationSec"] | out.ledClock.weatherDurationSec;
+    out.ledClock.weatherEnabled = led["weatherEnabled"] | out.ledClock.weatherEnabled;
+    out.ledClock.weatherStyle = (LedWeatherStyle)(led["weatherStyle"] | (uint8_t)out.ledClock.weatherStyle);
+    out.ledClock.latitude = led["latitude"] | out.ledClock.latitude;
+    out.ledClock.longitude = led["longitude"] | out.ledClock.longitude;
+    out.ledClock.weatherRefreshSec = led["weatherRefreshSec"] | out.ledClock.weatherRefreshSec;
+    out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
+    if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);
+    if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
+    out.ledClock.colorMode = (LedColorMode)(led["colorMode"] | (uint8_t)out.ledClock.colorMode);
+    out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
+    out.ledClock.brightness = led["brightness"] | out.ledClock.brightness;
+    out.ledClock.autoColorIntervalSec = led["autoColorIntervalSec"] | out.ledClock.autoColorIntervalSec;
+    out.ledClock.coldBelowC = led["coldBelowC"] | out.ledClock.coldBelowC;
+    out.ledClock.coolBelowC = led["coolBelowC"] | out.ledClock.coolBelowC;
+    out.ledClock.hotAboveC = led["hotAboveC"] | out.ledClock.hotAboveC;
+    out.ledClock.veryHotAboveC = led["veryHotAboveC"] | out.ledClock.veryHotAboveC;
+    out.ledClock.colorVeryHot = led["colorVeryHot"] | out.ledClock.colorVeryHot;
+    out.ledClock.colorHot = led["colorHot"] | out.ledClock.colorHot;
+    out.ledClock.colorNormal = led["colorNormal"] | out.ledClock.colorNormal;
+    out.ledClock.colorCool = led["colorCool"] | out.ledClock.colorCool;
+    out.ledClock.colorCold = led["colorCold"] | out.ledClock.colorCold;
+    out.ledClock.colorRain = led["colorRain"] | out.ledClock.colorRain;
+    out.ledClock.colorStorm = led["colorStorm"] | out.ledClock.colorStorm;
   }
 
   JsonObjectConst it = doc["itag"];
