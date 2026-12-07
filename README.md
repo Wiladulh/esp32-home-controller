@@ -137,7 +137,7 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 
 ## MQTT
 
-Host broker MQTT kosong secara default. Isi host, scheme, port, dan path milik Anda sendiri di Config sebelum MQTT digunakan. Firmware tidak mencoba menghubungkan MQTT jika host kosong. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash.
+Host broker MQTT kosong secara default. Isi host, scheme, port, dan path milik Anda sendiri di Config sebelum MQTT digunakan. Firmware tidak mencoba menghubungkan MQTT jika host kosong. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash. Perubahan default ini tidak menghapus konfigurasi broker yang sudah tersimpan di NVS pada perangkat yang pernah dikonfigurasi.
 
 | Topik | Arah | Payload |
 |---|---|---|

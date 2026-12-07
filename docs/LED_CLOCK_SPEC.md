@@ -12,7 +12,7 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Reuse the controller's existing NTP/local clock. Do not add an RTC or a second time-sync mechanism.
 - Weather must not require an API key.
 - No hardware auto-detection.
-- This document is the agreed design, not evidence that firmware implementation is complete.
+- This specification records the approved behavior; implementation-specific constraints and hardware acceptance notes are documented below.
 
 ## Matrix
 
