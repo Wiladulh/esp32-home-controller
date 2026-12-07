@@ -877,7 +877,7 @@ pre {
             </div>
             <div class="row2">
               <div><label for="ledColorStorm">Storm color</label><input id="ledColorStorm" type="color" value="#a000ff"></div>
-              <div><label for="ledManualColor">Saved manual color</label><input id="ledManualColor" type="color" value="#ffffff"></div>
+              
             </div>
           </div>
 
@@ -1435,8 +1435,8 @@ pre {
     setVal("ledWeatherDuration", led.weatherDurationSec ?? 15);
     setChk("ledWeatherEnabled", led.weatherEnabled);
     setVal("ledWeatherStyle", led.weatherStyle ?? 0);
-    setVal("ledLatitude", led.latitude ?? 0);
-    setVal("ledLongitude", led.longitude ?? 0);
+    setVal("ledLatitude", led.latitude === 0 && led.longitude === 0 ? "" : (led.latitude ?? ""));
+    setVal("ledLongitude", led.latitude === 0 && led.longitude === 0 ? "" : (led.longitude ?? ""));
     setVal("ledWeatherRefresh", led.weatherRefreshSec ?? 3600);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
@@ -1455,7 +1455,6 @@ pre {
     setVal("ledColorVeryHot", toHex(led.colorVeryHot, 0xff2400));
     setVal("ledColorRain", toHex(led.colorRain, 0x0080ff));
     setVal("ledColorStorm", toHex(led.colorStorm, 0xa000ff));
-    setVal("ledManualColor", toHex(led.manualColor, 0xffffff));
     refreshLedConfigFields();
 
     setChk("itagEn", c.itag.enabled);
@@ -1514,7 +1513,8 @@ pre {
       }
       if (!Number.isInteger(num("ledWeatherRefresh")) || num("ledWeatherRefresh") < 300 || num("ledWeatherRefresh") > 86400) return fail("Weather refresh must be 300–86400 seconds.");
       if (ck("ledWeatherEnabled") &&
-          (!Number.isFinite(num("ledLatitude")) || num("ledLatitude") < -90 || num("ledLatitude") > 90 ||
+          (!raw("ledLatitude").trim() || !raw("ledLongitude").trim() ||
+           !Number.isFinite(num("ledLatitude")) || num("ledLatitude") < -90 || num("ledLatitude") > 90 ||
            !Number.isFinite(num("ledLongitude")) || num("ledLongitude") < -180 || num("ledLongitude") > 180)) {
         return fail("Weather coordinates are outside the valid latitude/longitude range.");
       }
@@ -1637,7 +1637,6 @@ pre {
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),
         colorMode: num("ledColorMode"),
-        manualColor: parseInt(v("ledManualColor").slice(1), 16),
         brightness: 32,
         autoColorIntervalSec: num("ledAutoInterval"),
         coldBelowC: num("ledColdBelow"),
