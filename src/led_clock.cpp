@@ -5,6 +5,8 @@
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <NetworkClientSecure.h>
+#include <esp_crt_bundle.h>
 #include <WiFi.h>
 #include <memory>
 #include <new>
@@ -14,6 +16,15 @@
 #include <string.h>
 
 namespace {
+
+class BuiltinCaBundleClient final : public NetworkClientSecure {
+ public:
+  void useBuiltinCaBundle() {
+    sslclient->bundle_attach_cb = &esp_crt_bundle_attach;
+    _use_ca_bundle = true;
+    _use_insecure = false;
+  }
+};
 constexpr uint32_t WEATHER_MAX_RESPONSE = 4096;
 constexpr uint32_t WEATHER_RETRY_MIN_MS = 300000;
 constexpr uint8_t BRIGHTNESS_LIMIT = 64;
@@ -72,12 +83,15 @@ bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
       cfg.latitude, cfg.longitude);
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(url)) return false;
 
+  BuiltinCaBundleClient tlsClient;
+  tlsClient.setHandshakeTimeout(5);
+  tlsClient.useBuiltinCaBundle();
+
   HTTPClient http;
   http.setConnectTimeout(3500);
   http.setTimeout(4500);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  http.useBuiltinCACertBundle();
-  if (!http.begin(String(url))) return false;
+  if (!http.begin(tlsClient, String(url))) return false;
 
   const int status = http.GET();
   if (status != HTTP_CODE_OK) {
