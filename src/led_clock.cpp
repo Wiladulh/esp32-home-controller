@@ -25,6 +25,7 @@ uint32_t pageStartedMs = 0;
 int lastSecond = -1;
 int lastPage = -1;
 uint32_t appliedColor = 0;
+uint8_t appliedBrightness = 0;
 uint8_t runtimeMode = 0;
 uint32_t runtimeColor = 0xFFFFFF;
 uint8_t runtimeBrightness = 32;
@@ -166,13 +167,10 @@ bool scheduleAllows(const LedClockCfg& cfg) {
 uint32_t currentColor() {
   LedColorMode mode;
   uint32_t manual;
-  uint8_t brightnessValue;
   portENTER_CRITICAL(&controlMux);
   mode = static_cast<LedColorMode>(runtimeMode);
   manual = runtimeColor;
-  brightnessValue = runtimeBrightness;
   portEXIT_CRITICAL(&controlMux);
-  (void)brightnessValue;
 
   if (mode == LedColorMode::Manual) return manual;
   if (mode == LedColorMode::Automatic) {
@@ -354,7 +352,7 @@ Page currentPage = Page::Clock;
 void render() {
   if (!pixels) return;
   const uint32_t color = currentColor();
-  const uint8_t brightnessValue = runtimeBrightness;
+  const uint8_t brightnessValue = LedClock::brightness();
   pixels->setBrightness(brightnessValue);
   const time_t now = time(nullptr);
   tm local{};
@@ -368,6 +366,7 @@ void render() {
   }
   pixels->show();
   appliedColor = color;
+  appliedBrightness = brightnessValue;
   lastFrameMs = millis();
 }
 
@@ -451,10 +450,11 @@ void tick() {
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
   const uint32_t color = currentColor();
-  const uint8_t brightnessValue = runtimeBrightness;
+  const uint8_t brightnessValue = brightness();
   const bool colorChanged = color != appliedColor;
+  const bool brightnessChanged = brightnessValue != appliedBrightness;
   const bool pageChanged = static_cast<int>(currentPage) != lastPage;
-  if (pageChanged || second != lastSecond || colorChanged ||
+  if (pageChanged || second != lastSecond || colorChanged || brightnessChanged ||
       nowMs - lastFrameMs >= 1000U) {
     render();
     lastSecond = second;
