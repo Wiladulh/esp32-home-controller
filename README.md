@@ -2,7 +2,7 @@
 
 Firmware untuk **Wemos D1 mini ESP32** (ESP-WROOM-32, USB micro, flash 4 MB, tanpa PSRAM).
 Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), membaca 1 sensor (DHT22 atau DS18B20),
-dan terhubung ke MQTT lewat WSS (Cloudflare Tunnel).
+dan mendukung OLED serta matriks WS2812B opsional, selain MQTT lewat WSS.
 
 Firmware ini dibuat khusus untuk board tersebut. Jika board diganti, daftar pin di `src/gpio_map.cpp` harus diubah lalu dibuild ulang.
 
@@ -131,12 +131,13 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 
 ## Dashboard dan Config
 
-- **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan. Bisa dipakai siapa saja di rumah, misalnya saat tombol fisik rusak atau MQTT mati.
+- **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan, serta kontrol warna/kecerahan LED Clock jika modul aktif.
+- **LED Clock** (opsional, default OFF): matriks WS2812B dengan ukuran dan GPIO yang dapat diatur, tampilan HH/MM/SS → DD/MM/YY → cuaca hari ini/besok, durasi per halaman, mode warna Manual/Automatic/Weather-based, dan jadwal aktif. Batas awal 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32. Detail: `docs/LED_CLOCK_SPEC.md`.
 - **Config** (PIN 6 digit): semua pengaturan, termasuk mapping GPIO, WiFi, password AP, MQTT, iTag, sensor, PIN, dan factory reset.
 
 ## MQTT
 
-Broker default: `wss://mqtt.giebux.my.id:443/`. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash.
+Host broker MQTT kosong secara default. Isi host, scheme, port, dan path milik Anda sendiri di Config sebelum MQTT digunakan. Firmware tidak mencoba menghubungkan MQTT jika host kosong. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash.
 
 | Topik | Arah | Payload |
 |---|---|---|
@@ -181,6 +182,8 @@ src/presence.*    shared PIR input and per-relay hold state
 src/schedule.*    daily schedule engine (WIB) and override arbitration
 src/mqtt.*        esp_mqtt (WSS/WS/TCP)
 src/web.*         AsyncWebServer + JSON API + auth PIN
+src/led_clock.*   WS2812B clock, date, weather, color and schedule
+src/led_clock_logic.h pure matrix mapping and schedule helpers
 src/main.cpp      boot, WiFi STA/AP, NTP, factory reset, loop
 data/index.html   WebUI (Inggris): Dashboard + Config
 ```
