@@ -277,7 +277,15 @@ void drawWeatherIcon(int x, int y, int w, int h, int code, uint32_t color) {
     setPixel(x + w / 2, y + h / 2 + 1, color);
     setPixel(x + w / 2 - 1, y + h / 2 + 2, color);
     setPixel(x + w / 2, y + h / 2 + 2, color);
-  } else if (code >= 51 && code <= 82) {
+  } else if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
+    const int cx = x + w / 2;
+    const int cy = y + h / 2;
+    setPixel(cx, cy, color);
+    setPixel(cx - 1, cy - 1, color);
+    setPixel(cx + 1, cy - 1, color);
+    setPixel(cx - 1, cy + 1, color);
+    setPixel(cx + 1, cy + 1, color);
+  } else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
     for (int i = 1; i < w; i += 3) {
       setPixel(x + i, y + h / 2 + 1, color);
       setPixel(x + i - 1, y + h / 2 + 2, color);
@@ -391,6 +399,11 @@ bool begin(const LedClockCfg& cfg) {
     return false;
   }
   pixels->begin();
+  if (!pixels->getPixels()) {
+    Serial.println("[led-clock] NeoPixel framebuffer allocation failed");
+    pixels.reset();
+    return false;
+  }
   pixels->setBrightness(runtimeBrightness);
   pixels->clear();
   pixels->show();
