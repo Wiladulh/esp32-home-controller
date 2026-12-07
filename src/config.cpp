@@ -468,6 +468,10 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       err = "LED Clock requires a data GPIO";
       return false;
     }
+    if (enabled && (columns < 3 || rows < 3 || (columns < 5 && rows < 5))) {
+      err = "LED Clock needs at least 3 columns, 3 rows, and 5 pixels on one side";
+      return false;
+    }
   }
 
   if (!doc["oled"]["height"].isNull()) {
@@ -710,10 +714,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
 
   if (isBlank(out.hostname)) {
     err = "hostname must not be empty";
-    return false;
-  }
-  if (out.mqtt.enabled && isBlank(out.mqtt.host)) {
-    err = "mqtt.host is required when MQTT is enabled";
     return false;
   }
   if (out.itagEnabled && isBlank(out.itagAddr)) {
