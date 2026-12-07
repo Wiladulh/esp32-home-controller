@@ -716,6 +716,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     err = "hostname must not be empty";
     return false;
   }
+  if (isBlank(out.mqtt.host)) out.mqtt.host[0] = '\0';
   if (out.itagEnabled && isBlank(out.itagAddr)) {
     err = "itag.addr is required when iTag is enabled";
     return false;
