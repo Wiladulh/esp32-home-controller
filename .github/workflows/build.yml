@@ -8,16 +8,19 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      build_firmware:
+        description: "Build firmware after running host-side checks"
+        required: true
+        default: true
+        type: boolean
 
 jobs:
-  build:
+  host-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@v1
 
       - name: Test schedule behavior (host)
         run: |
@@ -39,6 +42,46 @@ jobs:
             test/mqtt_state_queue.cpp \
             -o /tmp/mqtt-state-queue
           /tmp/mqtt-state-queue
+
+      - name: Test LED Clock matrix mapping and schedule (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/led_clock_logic.cpp \
+            -o /tmp/led-clock-logic
+          /tmp/led-clock-logic
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check inline WebUI JavaScript syntax
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html = Path("data/index.html").read_text(encoding="utf-8")
+          scripts = [
+              match.group(1)
+              for match in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.IGNORECASE)
+              if match.group(1).strip()
+          ]
+          if not scripts:
+              raise SystemExit("No inline JavaScript found in data/index.html")
+          Path("/tmp/webui-inline-check.mjs").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/webui-inline-check.mjs
+
+  firmware-build:
+    needs: host-tests
+    if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache PlatformIO packages
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
 
       - uses: actions/setup-python@v5
         with:
@@ -70,24 +113,6 @@ jobs:
 
       - name: Build LittleFS (WebUI)
         run: pio run -e esp32dev -t buildfs
-
-      - name: Check inline WebUI JavaScript syntax
-        run: |
-          python - <<'PY'
-          import re
-          from pathlib import Path
-
-          html = Path("data/index.html").read_text(encoding="utf-8")
-          scripts = [
-              match.group(1)
-              for match in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.IGNORECASE)
-              if match.group(1).strip()
-          ]
-          if not scripts:
-              raise SystemExit("No inline JavaScript found in data/index.html")
-          Path("/tmp/webui-inline-check.mjs").write_text("\n".join(scripts), encoding="utf-8")
-          PY
-          node --check /tmp/webui-inline-check.mjs
 
       - name: Merge into one flash image (4 MB)
         run: |

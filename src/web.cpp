@@ -17,6 +17,7 @@
 #include "presence.h"
 #include "itag.h"
 #include "mqtt.h"
+#include "led_clock.h"
 
 namespace {
 AsyncWebServer server(80);
@@ -248,6 +249,11 @@ String statusJson() {
   d["mqtt"] = Mqtt::connected();
   d["itag"] = ITag::connected();
   d["itagEnabled"] = cfg.itagEnabled;
+  JsonObject led = d["ledClock"].to<JsonObject>();
+  led["enabled"] = LedClock::enabled();
+  led["mode"] = LedClock::colorMode();
+  led["color"] = LedClock::manualColor();
+  led["brightness"] = LedClock::brightness();
 
   JsonArray rel = d["relays"].to<JsonArray>();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
@@ -386,6 +392,30 @@ void registerRoutes(bool filesystemReady) {
     int sp = in["speed"] | -1;
     if (sp < 0 || sp > 3) return sendError(req, 400, "speed must be 0..3");
     if (!Fan::setSpeed(sp)) return sendError(req, 409, "fan not enabled or speed above max");
+    sendJson(req, 200, "{\"ok\":true}");
+  }, nullptr, bodyChunk);
+
+  // Dashboard-only LED appearance controls; these do not change GPIO or configuration.
+  server.on("/api/led-control", HTTP_POST, [](AsyncWebServerRequest* req) {
+    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    if (!bodyUsable(req, bodyGuard.body)) return;
+    JsonDocument in;
+    if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
+    const bool hasMode = !in["mode"].isNull();
+    const bool hasColor = !in["color"].isNull();
+    const bool hasBrightness = !in["brightness"].isNull();
+    if ((!hasMode && !hasColor && !hasBrightness) ||
+        (hasMode && !in["mode"].is<int>()) ||
+        (hasColor && !in["color"].is<uint32_t>()) ||
+        (hasBrightness && !in["brightness"].is<int>())) {
+      return sendError(req, 400, "invalid LED control fields");
+    }
+    String error;
+    if (!LedClock::setDashboardControls(
+          in["mode"] | 0, in["color"] | 0U, in["brightness"] | 0,
+          hasMode, hasColor, hasBrightness, error)) {
+      return sendError(req, 409, error.c_str());
+    }
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 

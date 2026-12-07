@@ -19,6 +19,7 @@
 #include "mqtt.h"
 #include "web.h"
 #include "oled_clock.h"
+#include "led_clock.h"
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -170,16 +171,35 @@ void setup() {
   String err;
   std::vector<String> warnings;
   AppConfig bootConfig = Config::get();
-  if (!GpioMap::validate(bootConfig, err, warnings)) {
-    Serial.printf("GPIO config invalid, running in safe mode: %s\n", err.c_str());
+  AppConfig coreConfig = bootConfig;
+  coreConfig.oled.enabled = false;
+  coreConfig.ledClock.enabled = false;
+  if (!GpioMap::validate(coreConfig, err, warnings)) {
+    Serial.printf("Core GPIO config invalid, running in safe mode: %s\n", err.c_str());
     safeMode = true;
   }
 
   if (!safeMode && bootConfig.oled.enabled) {
-    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
-                          bootConfig.oled.scl, bootConfig.oled.address,
-                          bootConfig.oled.width, bootConfig.oled.height)) {
-      Serial.println("[oled] initialization failed; continuing without OLED");
+    AppConfig oledConfig = coreConfig;
+    oledConfig.oled = bootConfig.oled;
+    String oledError;
+    std::vector<String> oledWarnings;
+    if (!GpioMap::validate(oledConfig, oledError, oledWarnings)) {
+      Serial.printf("[oled] invalid OLED GPIO configuration; disabling OLED only: %s\n",
+                    oledError.c_str());
+      bootConfig.oled.enabled = false;
+    }
+  }
+  if (!safeMode && bootConfig.ledClock.enabled) {
+    AppConfig ledConfig = coreConfig;
+    ledConfig.oled = bootConfig.oled;
+    ledConfig.ledClock = bootConfig.ledClock;
+    String ledError;
+    std::vector<String> ledWarnings;
+    if (!GpioMap::validate(ledConfig, ledError, ledWarnings)) {
+      Serial.printf("[led-clock] invalid LED GPIO configuration; disabling LED Clock only: %s\n",
+                    ledError.c_str());
+      bootConfig.ledClock.enabled = false;
     }
   }
 
@@ -195,6 +215,21 @@ void setup() {
     Schedule::begin();
     ITag::begin(onClicks);
   }
+
+  // Optional displays start only after core outputs and peripherals are safe.
+  if (!safeMode && bootConfig.oled.enabled) {
+    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
+                          bootConfig.oled.scl, bootConfig.oled.address,
+                          bootConfig.oled.width, bootConfig.oled.height)) {
+      Serial.println("[oled] initialization failed; continuing without OLED");
+    }
+  }
+  if (!safeMode && bootConfig.ledClock.enabled) {
+    if (!LedClock::begin(bootConfig.ledClock)) {
+      Serial.println("[led-clock] initialization failed; continuing without LED Clock");
+    }
+  }
+
   Relay::onChange(onRelayChange);
   Fan::onChange(onFanChange);
   Sensor::onReading(onSensor);
@@ -227,5 +262,6 @@ void loop() {
   }
   Web::tick();
   OledClock::tick();
+  LedClock::tick();
   delay(5);
 }
