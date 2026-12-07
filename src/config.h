@@ -56,7 +56,7 @@ struct SensorCfg {
 
 struct MqttCfg {
   char scheme[8] = "wss";    // wss (default, via Cloudflare), ws, mqtts, mqtt
-  char host[HOST_LEN] = "mqtt.giebux.my.id";
+  char host[HOST_LEN] = "";
   uint16_t port = 443;
   char path[HOST_LEN] = "/";
   char user[SECRET_LEN] = "";
