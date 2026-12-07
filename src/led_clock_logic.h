@@ -7,7 +7,8 @@ namespace LedClockLogic {
 constexpr uint16_t MAX_LED_COUNT = 256;
 
 inline bool validDimensions(uint8_t columns, uint8_t rows) {
-  return columns > 0 && rows > 0 && columns <= 32 && rows <= 32 &&
+  return columns >= 3 && rows >= 3 && columns <= 32 && rows <= 32 &&
+         (columns >= 5 || rows >= 5) &&
          static_cast<uint16_t>(columns) * rows <= MAX_LED_COUNT;
 }
 
