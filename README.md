@@ -136,7 +136,7 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 
 ## MQTT
 
-Broker default: `wss://mqtt.giebux.my.id:443/`. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash.
+Tidak ada broker default. Kolom Host tetap tersedia di Config tetapi kosong pada konfigurasi baru; MQTT tidak memulai koneksi sampai pengguna mengisi host broker. Scheme, port, path, kredensial, dan prefix tetap dapat dikonfigurasi. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash. Perubahan default ini tidak menghapus konfigurasi broker yang sudah tersimpan di NVS pada perangkat yang pernah dikonfigurasi.
 
 | Topik | Arah | Payload |
 |---|---|---|
@@ -167,6 +167,10 @@ Di aplikasi Android (mqtt), aktifkan TLS/SSL dan WebSocket.
 - Semua POST berbody JSON wajib `Content-Type: application/json`. Browser lintas situs dibatasi oleh preflight CORS yang tidak diizinkan; ini bukan autentikasi dan tidak melindungi perangkat dari klien lain pada jaringan lokal.
 - Password AP default 11111111. Ganti jika perangkat dipasang di rumah yang ramai.
 - Setiap perangkat sebaiknya memakai PIN unik saat dipasang di rumah lain.
+
+## LED Clock (rencana fitur)
+
+Spesifikasi desain LED Clock WS2812B yang telah disepakati tersedia di [`docs/LED_CLOCK_SPEC.md`](docs/LED_CLOCK_SPEC.md). Dokumen tersebut adalah acuan implementasi; keberadaan dokumen ini tidak berarti firmware LED Clock sudah tersedia.
 
 ## Struktur
 
