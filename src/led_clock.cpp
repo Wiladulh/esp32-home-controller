@@ -27,6 +27,7 @@ class BuiltinCaBundleClient final : public NetworkClientSecure {
 };
 constexpr uint32_t WEATHER_MAX_RESPONSE = 4096;
 constexpr uint32_t WEATHER_RETRY_MIN_MS = 300000;
+constexpr uint32_t WEATHER_STALE_AFTER_MS = 6UL * 60UL * 60UL * 1000UL;
 constexpr uint8_t BRIGHTNESS_LIMIT = 64;
 
 std::unique_ptr<Adafruit_NeoPixel> pixels;
@@ -71,6 +72,9 @@ WeatherSnapshot weatherCopy() {
   portENTER_CRITICAL(&weatherMux);
   copy = weather;
   portEXIT_CRITICAL(&weatherMux);
+  if (copy.valid && static_cast<uint32_t>(millis() - copy.updatedAtMs) > WEATHER_STALE_AFTER_MS) {
+    copy.valid = false;
+  }
   return copy;
 }
 
@@ -132,11 +136,14 @@ bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
   return true;
 }
 
+bool scheduleAllows(const LedClockCfg& cfg);
+
 void weatherTask(void*) {
   uint32_t nextAttempt = 0;
   for (;;) {
     const LedClockCfg cfg = Config::get().ledClock;
-    if (cfg.enabled && cfg.weatherEnabled && WiFi.status() == WL_CONNECTED &&
+    if (cfg.enabled && cfg.weatherEnabled && scheduleAllows(cfg) &&
+        WiFi.status() == WL_CONNECTED &&
         static_cast<int32_t>(millis() - nextAttempt) >= 0) {
       WeatherSnapshot fresh;
       if (fetchWeather(cfg, fresh)) {
@@ -251,6 +258,34 @@ void drawPair(int y, int value, uint32_t color, int logicalWidth) {
   }
 }
 
+void drawMinus(int x, int y, uint32_t color) {
+  for (int col = 0; col < 3; ++col) setPixel(x + col, y + 2, color);
+}
+
+void drawWeatherTemperature(int y, int value, uint32_t color, int logicalWidth) {
+  value = value < -99 ? -99 : (value > 99 ? 99 : value);
+  if (value >= 0) {
+    drawPair(y, value, color, logicalWidth);
+    return;
+  }
+
+  const int magnitude = -value;
+  const int tens = magnitude / 10;
+  const int ones = magnitude % 10;
+  if (logicalWidth >= 11) {
+    const int x = (logicalWidth - 11) / 2;
+    drawMinus(x, y, color);
+    drawDigit(x + 4, y, tens, color);
+    drawDigit(x + 8, y, ones, color);
+    return;
+  }
+
+  const int x = (logicalWidth - 3) / 2;
+  const uint8_t frame = static_cast<uint8_t>((millis() / 1000U) % 3U);
+  if (frame == 0) drawMinus(x, y, color);
+  else drawDigit(x, y, frame == 1 ? tens : ones, color);
+}
+
 void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   const int width = landscape ? activeCfg.rows : activeCfg.columns;
@@ -327,27 +362,34 @@ void drawWeatherPage(uint32_t color) {
     return;
   }
 
+  // "Icons + temperature" alternates complete frames so the two layers never overlap.
+  const bool showIcons = activeCfg.weatherStyle != LedWeatherStyle::Numeric &&
+      (activeCfg.weatherStyle != LedWeatherStyle::Both || ((millis() / 2000U) % 2U) == 0U);
+  const bool showTemps = activeCfg.weatherStyle != LedWeatherStyle::Icon && !showIcons;
+
   if (!landscape) {
     const int panelHeight = height / 2;
-    const int iconHeight = activeCfg.weatherStyle == LedWeatherStyle::Numeric ? 0 : panelHeight;
-    if (iconHeight > 0) {
+    if (showIcons) {
       drawWeatherIcon(0, 0, width, panelHeight, w.todayCode, color);
       drawWeatherIcon(0, panelHeight, width, height - panelHeight, w.tomorrowCode, color);
     }
-    if (activeCfg.weatherStyle != LedWeatherStyle::Icon && width >= 7 && height >= 10) {
-      drawPair((panelHeight - 5) / 2, static_cast<int>(lroundf(w.todayMax)), color, width);
-      drawPair(panelHeight + (height - panelHeight - 5) / 2,
-               static_cast<int>(lroundf(w.tomorrowMax)), color, width);
+    if (showTemps && panelHeight >= 5) {
+      drawWeatherTemperature((panelHeight - 5) / 2,
+          static_cast<int>(lroundf(w.todayMax)), color, width);
+      drawWeatherTemperature(panelHeight + (height - panelHeight - 5) / 2,
+          static_cast<int>(lroundf(w.tomorrowMax)), color, width);
     }
   } else {
     const int panelWidth = width / 2;
-    if (activeCfg.weatherStyle != LedWeatherStyle::Numeric) {
+    if (showIcons) {
       drawWeatherIcon(0, 0, panelWidth, height, w.todayCode, color);
       drawWeatherIcon(panelWidth, 0, width - panelWidth, height, w.tomorrowCode, color);
     }
-    if (activeCfg.weatherStyle != LedWeatherStyle::Icon && height >= 5) {
-      drawPair((height - 5) / 2, static_cast<int>(lroundf(w.todayMax)), color, panelWidth);
-      drawPair((height - 5) / 2, static_cast<int>(lroundf(w.tomorrowMax)), color, width - panelWidth);
+    if (showTemps && height >= 5) {
+      drawWeatherTemperature((height - 5) / 2,
+          static_cast<int>(lroundf(w.todayMax)), color, panelWidth);
+      drawWeatherTemperature((height - 5) / 2,
+          static_cast<int>(lroundf(w.tomorrowMax)), color, width - panelWidth);
     }
   }
 }
