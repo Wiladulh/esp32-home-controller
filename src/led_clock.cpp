@@ -1,5 +1,6 @@
 #include "led_clock.h"
 #include "gpio_map.h"
+#include "led_clock_logic.h"
 
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
@@ -12,7 +13,6 @@
 #include <string.h>
 
 namespace {
-constexpr uint16_t MAX_LED_COUNT = 256;
 constexpr uint32_t WEATHER_MAX_RESPONSE = 4096;
 constexpr uint32_t WEATHER_RETRY_MIN_MS = 300000;
 constexpr uint8_t BRIGHTNESS_LIMIT = 64;
@@ -160,8 +160,7 @@ bool scheduleAllows(const LedClockCfg& cfg) {
   int start = 0, end = 0;
   if (!parseTime(cfg.scheduleStart, start) || !parseTime(cfg.scheduleEnd, end)) return false;
   const int current = local.tm_hour * 60 + local.tm_min;
-  if (start < end) return current >= start && current < end;
-  return current >= start || current < end;
+  return LedClockLogic::scheduleAllows(current, start, end);
 }
 
 uint32_t currentColor() {
@@ -194,16 +193,8 @@ uint32_t currentColor() {
 
 void setPixel(int x, int y, uint32_t color) {
   if (!pixels) return;
-  const int physicalWidth = activeCfg.columns;
-  const int physicalHeight = activeCfg.rows;
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
-  const int logicalWidth = landscape ? physicalHeight : physicalWidth;
-  const int logicalHeight = landscape ? physicalWidth : physicalHeight;
-  if (x < 0 || y < 0 || x >= logicalWidth || y >= logicalHeight) return;
-
-  int px = landscape ? y : x;
-  int py = landscape ? physicalHeight - 1 - x : y;
-  int index = py * physicalWidth + ((py & 1) ? physicalWidth - 1 - px : px);
+  const int index = LedClockLogic::pixelIndex(activeCfg.columns, activeCfg.rows, x, y, landscape);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
@@ -383,7 +374,7 @@ bool begin(const LedClockCfg& cfg) {
   }
   const uint16_t count = static_cast<uint16_t>(cfg.columns) * cfg.rows;
   if (cfg.gpio < 0 || !GpioMap::isAllowed(cfg.gpio) ||
-      cfg.columns == 0 || cfg.rows == 0 || count > MAX_LED_COUNT) {
+      !LedClockLogic::validDimensions(cfg.columns, cfg.rows) || count > LedClockLogic::MAX_LED_COUNT) {
     Serial.println("[led-clock] invalid GPIO or matrix dimensions; module disabled");
     return false;
   }
