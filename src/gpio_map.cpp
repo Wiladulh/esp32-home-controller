@@ -1,4 +1,5 @@
 #include "gpio_map.h"
+#include "led_clock_logic.h"
 #include <cstring>
 #include <utility>
 
@@ -93,9 +94,9 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
         !claim(used, cfg.oled.scl, "OLED I2C SCL", err)) return false;
   }
   if (cfg.ledClock.enabled) {
-    const uint16_t ledCount = static_cast<uint16_t>(cfg.ledClock.columns) * cfg.ledClock.rows;
-    if (cfg.ledClock.gpio < 0 || ledCount == 0 || ledCount > 256) {
-      err = "LED Clock: data GPIO is required and matrix must contain 1..256 LEDs";
+    if (cfg.ledClock.gpio < 0 || !LedClockLogic::validDimensions(
+            cfg.ledClock.columns, cfg.ledClock.rows)) {
+      err = "LED Clock: data GPIO and usable matrix dimensions are required (minimum 3x5, maximum 256 LEDs)";
       return false;
     }
     if (!claim(used, cfg.ledClock.gpio, "WS2812B data", err)) return false;
