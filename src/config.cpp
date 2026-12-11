@@ -262,6 +262,11 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   s["gpio"] = cfg.sensor.gpio;
   s["intervalSec"] = cfg.sensor.intervalSec;
 
+  JsonObject ledSensor = doc["ledThermalSensor"].to<JsonObject>();
+  ledSensor["type"] = (uint8_t)cfg.ledThermalSensor.type;
+  ledSensor["gpio"] = cfg.ledThermalSensor.gpio;
+  ledSensor["intervalSec"] = cfg.ledThermalSensor.intervalSec;
+
   JsonObject oled = doc["oled"].to<JsonObject>();
   oled["enabled"] = cfg.oled.enabled;
   oled["driver"] = (uint8_t)cfg.oled.driver;
@@ -349,6 +354,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkObject(doc["fan"], "fan", err) ||
       !checkObject(doc["fan"]["temperature"], "fan.temperature", err) ||
       !checkObject(doc["sensor"], "sensor", err) ||
+      !checkObject(doc["ledThermalSensor"], "ledThermalSensor", err) ||
       !checkObject(doc["oled"], "oled", err) ||
       !checkObject(doc["ledClock"], "ledClock", err) ||
       !checkObject(doc["itag"], "itag", err)) return false;
@@ -370,6 +376,9 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["sensor"]["type"], 0, 3, "sensor.type", err) ||
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
+      !checkInt(doc["ledThermalSensor"]["type"], 0, 3, "ledThermalSensor.type", err) ||
+      !checkInt(doc["ledThermalSensor"]["gpio"], -1, 39, "ledThermalSensor.gpio", err) ||
+      !checkInt(doc["ledThermalSensor"]["intervalSec"], 5, 65535, "ledThermalSensor.intervalSec", err) ||
       !checkBool(doc["oled"]["enabled"], "oled.enabled", err) ||
       !checkInt(doc["oled"]["driver"], 0, 2, "oled.driver", err) ||
       !checkInt(doc["oled"]["sda"], -1, 39, "oled.sda", err) ||
@@ -463,7 +472,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     const char* brightnessStart = ledInput["brightnessScheduleStart"] | out.ledClock.brightnessScheduleStart;
     const char* brightnessEnd = ledInput["brightnessScheduleEnd"] | out.ledClock.brightnessScheduleEnd;
     const bool thermalProtectionEnabled = ledInput["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
-    const int sensorType = doc["sensor"]["type"] | (uint8_t)out.sensor.type;
+    const int ledSensorType = doc["ledThermalSensor"]["type"] | (uint8_t)out.ledThermalSensor.type;
     auto validClockTime = [](const char* value) {
       if (!value || strlen(value) != 5 || value[2] != ':') return false;
       if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
@@ -480,8 +489,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       err = "LED brightness schedule requires valid, different HH:MM times";
       return false;
     }
-    if (thermalProtectionEnabled && sensorType != (int)SensorType::Ds18b20) {
-      err = "LED thermal protection requires a configured DS18B20 sensor; DHT11/DHT22 are not accepted for the 75 C cutoff";
+    if (thermalProtectionEnabled && ledSensorType != (int)SensorType::Ds18b20) {
+      err = "LED thermal protection requires the independent LED sensor to be DS18B20; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
     const float cold = ledInput["coldBelowC"] | out.ledClock.coldBelowC;
@@ -681,6 +690,13 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.sensor.type = (SensorType)(s["type"] | (uint8_t)out.sensor.type);
     out.sensor.gpio = s["gpio"] | out.sensor.gpio;
     out.sensor.intervalSec = s["intervalSec"] | out.sensor.intervalSec;
+  }
+
+  JsonObjectConst ledSensor = doc["ledThermalSensor"];
+  if (!ledSensor.isNull()) {
+    out.ledThermalSensor.type = (SensorType)(ledSensor["type"] | (uint8_t)out.ledThermalSensor.type);
+    out.ledThermalSensor.gpio = ledSensor["gpio"] | out.ledThermalSensor.gpio;
+    out.ledThermalSensor.intervalSec = ledSensor["intervalSec"] | out.ledThermalSensor.intervalSec;
   }
 
   JsonObjectConst oled = doc["oled"];
