@@ -1,5 +1,7 @@
 #include "sensor.h"
 #include <algorithm>
+#include <math.h>
+#include <new>
 #include <DHT.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -19,11 +21,40 @@ float tempC = 0;
 float hum = 0;
 bool humOk = false;
 Sensor::ReadingCb readingCb;
-
 DHT* dht = nullptr;
 OneWire* oneWire = nullptr;
 DallasTemperature* ds = nullptr;
 SemaphoreHandle_t stateMutex = nullptr;
+
+SensorType ledType = SensorType::None;
+int8_t ledPin = -1;
+uint32_t ledIntervalMs = 10000;
+uint32_t ledLastReadMs = 0;
+uint32_t ledLastSuccessMs = 0;
+bool ledLastReadOk = false;
+bool ledHaveReading = false;
+float ledTempC = 0;
+DHT* ledDht = nullptr;
+OneWire* ledOneWire = nullptr;
+DallasTemperature* ledDs = nullptr;
+
+bool readSensor(SensorType sensorType, DHT* dhtSensor, DallasTemperature* dsSensor,
+                float& temperature, float& humidity, bool& hasHumidity) {
+  hasHumidity = false;
+  if ((sensorType == SensorType::Dht22 || sensorType == SensorType::Dht11) && dhtSensor) {
+    temperature = dhtSensor->readTemperature();
+    humidity = dhtSensor->readHumidity();
+    if (isnan(temperature) || isnan(humidity)) return false;
+    hasHumidity = true;
+    return true;
+  }
+  if (sensorType == SensorType::Ds18b20 && dsSensor) {
+    dsSensor->requestTemperatures();
+    temperature = dsSensor->getTempCByIndex(0);
+    return temperature != DEVICE_DISCONNECTED_C && isfinite(temperature);
+  }
+  return false;
+}
 }  // namespace
 
 namespace Sensor {
@@ -31,7 +62,8 @@ namespace Sensor {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
-  const SensorCfg& c = Config::get().sensor;
+  const AppConfig cfg = Config::get();
+  const SensorCfg& c = cfg.sensor;
   type = c.type;
   pin = c.gpio;
   intervalMs = (uint32_t)std::max<uint16_t>(c.intervalSec, (uint16_t)5) * 1000UL;
@@ -41,53 +73,78 @@ void begin() {
   lastReadOk = false;
 
   if ((type == SensorType::Dht22 || type == SensorType::Dht11) && pin >= 0) {
-    const uint8_t dhtType = type == SensorType::Dht11 ? DHT11 : DHT22;
-    dht = new DHT(pin, dhtType);
-    dht->begin();
+    dht = new (std::nothrow) DHT(pin, type == SensorType::Dht11 ? DHT11 : DHT22);
+    if (dht) dht->begin();
   } else if (type == SensorType::Ds18b20 && pin >= 0) {
-    oneWire = new OneWire(pin);
-    ds = new DallasTemperature(oneWire);
-    ds->begin();
+    oneWire = new (std::nothrow) OneWire(pin);
+    if (oneWire) {
+      ds = new (std::nothrow) DallasTemperature(oneWire);
+      if (ds) ds->begin();
+    }
+  }
+
+  const SensorCfg& led = cfg.ledThermalSensor;
+  ledType = led.type;
+  ledPin = led.gpio;
+  ledIntervalMs = (uint32_t)std::max<uint16_t>(led.intervalSec, (uint16_t)5) * 1000UL;
+  ledHaveReading = false;
+  ledLastReadMs = 0;
+  ledLastSuccessMs = 0;
+  ledLastReadOk = false;
+
+  if ((ledType == SensorType::Dht22 || ledType == SensorType::Dht11) && ledPin >= 0) {
+    ledDht = new (std::nothrow) DHT(ledPin, ledType == SensorType::Dht11 ? DHT11 : DHT22);
+    if (ledDht) ledDht->begin();
+  } else if (ledType == SensorType::Ds18b20 && ledPin >= 0) {
+    ledOneWire = new (std::nothrow) OneWire(ledPin);
+    if (ledOneWire) {
+      ledDs = new (std::nothrow) DallasTemperature(ledOneWire);
+      if (ledDs) ledDs->begin();
+    }
   }
 }
 
 void tick() {
-  if (type == SensorType::None || pin < 0 || !stateMutex) return;
   const uint32_t now = millis();
-  if (haveReading && now - lastReadMs < intervalMs) return;
-  if (!haveReading && lastReadMs != 0 && now - lastReadMs < 2000) return;
-  lastReadMs = now;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  lastReadOk = false;
-  xSemaphoreGive(stateMutex);
-
-  float nextTemp = 0;
-  float nextHumidity = 0;
-  bool nextHasHumidity = false;
-  if ((type == SensorType::Dht22 || type == SensorType::Dht11) && dht) {
-    nextTemp = dht->readTemperature();
-    nextHumidity = dht->readHumidity();
-    if (isnan(nextTemp) || isnan(nextHumidity)) return;
-    nextHasHumidity = true;
-  } else if (type == SensorType::Ds18b20 && ds) {
-    ds->requestTemperatures();
-    nextTemp = ds->getTempCByIndex(0);
-    if (nextTemp == DEVICE_DISCONNECTED_C) return;
-  } else {
-    return;
+  if (type != SensorType::None && pin >= 0 && stateMutex &&
+      ((!haveReading && (lastReadMs == 0 || now - lastReadMs >= 2000)) ||
+       (haveReading && now - lastReadMs >= intervalMs))) {
+    lastReadMs = now;
+    xSemaphoreTake(stateMutex, portMAX_DELAY);
+    lastReadOk = false;
+    xSemaphoreGive(stateMutex);
+    float nextTemp = 0, nextHumidity = 0;
+    bool nextHasHumidity = false;
+    if (readSensor(type, dht, ds, nextTemp, nextHumidity, nextHasHumidity)) {
+      ReadingCb cb;
+      xSemaphoreTake(stateMutex, portMAX_DELAY);
+      tempC = nextTemp;
+      hum = nextHumidity;
+      humOk = nextHasHumidity;
+      lastSuccessMs = now;
+      lastReadOk = true;
+      haveReading = true;
+      cb = readingCb;
+      xSemaphoreGive(stateMutex);
+      if (cb) cb(nextTemp, nextHumidity, nextHasHumidity);
+    }
   }
 
-  ReadingCb cb;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  tempC = nextTemp;
-  hum = nextHumidity;
-  humOk = nextHasHumidity;
-  lastSuccessMs = now;
-  lastReadOk = true;
-  haveReading = true;
-  cb = readingCb;
-  xSemaphoreGive(stateMutex);
-  if (cb) cb(nextTemp, nextHumidity, nextHasHumidity);
+  if (ledType != SensorType::None && ledPin >= 0 &&
+      ((!ledHaveReading && (ledLastReadMs == 0 || now - ledLastReadMs >= 2000)) ||
+       (ledHaveReading && now - ledLastReadMs >= ledIntervalMs))) {
+    ledLastReadMs = now;
+    float nextTemp = 0, nextHumidity = 0;
+    bool nextHasHumidity = false;
+    if (readSensor(ledType, ledDht, ledDs, nextTemp, nextHumidity, nextHasHumidity)) {
+      ledTempC = nextTemp;
+      ledLastSuccessMs = now;
+      ledLastReadOk = true;
+      ledHaveReading = true;
+    } else {
+      ledLastReadOk = false;
+    }
+  }
 }
 
 bool valid() {
@@ -101,8 +158,7 @@ bool isFresh() {
   if (!stateMutex) return false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const uint32_t maxAgeMs = std::max<uint32_t>(intervalMs * 2UL, 10000UL);
-  const bool value = haveReading && lastReadOk &&
-                     millis() - lastSuccessMs <= maxAgeMs;
+  const bool value = haveReading && lastReadOk && millis() - lastSuccessMs <= maxAgeMs;
   xSemaphoreGive(stateMutex);
   return value;
 }
@@ -133,5 +189,12 @@ void onReading(ReadingCb cb) {
   readingCb = cb;
   xSemaphoreGive(stateMutex);
 }
+bool ledThermalIsFresh() {
+  const uint32_t maxAgeMs = std::max<uint32_t>(ledIntervalMs * 2UL, 10000UL);
+  return ledHaveReading && ledLastReadOk && millis() - ledLastSuccessMs <= maxAgeMs;
+}
+bool ledThermalHasReading() { return ledHaveReading; }
+float ledThermalTemperature() { return ledTempC; }
+SensorType ledThermalType() { return ledType; }
 
 }  // namespace Sensor
