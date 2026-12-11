@@ -5,6 +5,22 @@
 namespace LedClockLogic {
 
 constexpr uint16_t MAX_LED_COUNT = 256;
+constexpr float THERMAL_CUTOFF_C = 75.0f;
+constexpr float THERMAL_RESET_C = 70.0f;
+
+inline uint8_t brightnessPercentToRaw(uint8_t percent) {
+  if (percent < 25) percent = 25;
+  if (percent > 100) percent = 100;
+  return static_cast<uint8_t>((static_cast<uint16_t>(percent) * 255U + 50U) / 100U);
+}
+
+inline bool thermalCutoffReached(float temperatureC) {
+  return temperatureC >= THERMAL_CUTOFF_C;
+}
+
+inline bool thermalResetEligible(float temperatureC) {
+  return temperatureC <= THERMAL_RESET_C;
+}
 
 inline bool validDimensions(uint8_t columns, uint8_t rows) {
   return columns >= 3 && rows >= 3 && columns <= 32 && rows <= 32 &&
