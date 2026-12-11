@@ -54,6 +54,8 @@ struct SensorCfg {
   uint16_t intervalSec = 30;
 };
 
+using LedThermalSensorCfg = SensorCfg;
+
 struct MqttCfg {
   char scheme[8] = "wss";    // wss (default, via Cloudflare), ws, mqtts, mqtt
   char host[HOST_LEN] = "";
@@ -140,6 +142,7 @@ struct AppConfig {
   RelayCfg relays[MAX_RELAYS];
   FanCfg fan;
   SensorCfg sensor;
+  LedThermalSensorCfg ledThermalSensor;
   OledCfg oled;
   LedClockCfg ledClock;
   bool itagEnabled = false;
