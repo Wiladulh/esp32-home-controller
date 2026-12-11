@@ -890,7 +890,7 @@ pre {
             <div class="divider"></div>
             <h3>Thermal protection</h3>
             <label class="check"><input type="checkbox" id="ledThermalEn"> Enable automatic 75°C cutoff</label>
-            <p class="muted">Requires the controller's configured DS18B20 sensor. Place its probe close to the LED matrix's hottest area. At 75°C the LED output is switched off; it resumes only after temperature stays at or below 70°C for 30 seconds. If the sensor is missing, disconnected or stale, LED output remains off. DHT11/DHT22 are not accepted for this 75°C safety cutoff.</p>
+            <p class="muted">Requires the controller's configured DS18B20 sensor. Place its probe close to the LED matrix's hottest area. At 75°C the LED output is switched off; after that thermal trip it resumes only after temperature stays at or below 70°C for 30 seconds. If the sensor is missing, disconnected or stale, LED output remains off until a fresh valid reading returns. DHT11/DHT22 are not accepted for this 75°C safety cutoff.</p>
             <div class="divider"></div>
             <h3>Weather color thresholds (°C)</h3>
             <div class="row2">
