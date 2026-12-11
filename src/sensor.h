@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <functional>
+#include "config.h"
 
 // One temperature sensor per device: DHT11, DHT22 or DS18B20 on the GPIO map.
 namespace Sensor {
