@@ -1396,6 +1396,11 @@ pre {
     });
 
     const isPirOnly = (list) => list.length > 0 && list.every((s) => s.dataset.role === "pir");
+    const isSharedSensorPair = (list) => list.length === 2 &&
+      list.some((s) => s.dataset.owner === "sensor") &&
+      list.some((s) => s.dataset.owner === "ledThermalSensor") &&
+      Number($("#sensType").value) !== 0 &&
+      Number($("#sensType").value) === Number($("#ledThermalSensorType").value);
 
     pinSels.forEach((sel) => {
       const selIsPir = sel.dataset.role === "pir";
@@ -1406,13 +1411,14 @@ pre {
         if (others.length === 0) {
           opt.disabled = false;
         } else {
-          opt.disabled = !(selIsPir && isPirOnly(others));
+          opt.disabled = !((selIsPir && isPirOnly(others)) ||
+            (others.length === 1 && isSharedSensorPair([sel, others[0]])));
         }
       });
     });
 
     usedBy.forEach((list) => {
-      if (list.length > 1 && !isPirOnly(list)) conflict = true;
+      if (list.length > 1 && !isPirOnly(list) && !isSharedSensorPair(list)) conflict = true;
     });
     $("#pinWarn").classList.toggle("hidden", !conflict);
   }
