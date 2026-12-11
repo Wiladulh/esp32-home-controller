@@ -472,7 +472,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     const char* brightnessStart = ledInput["brightnessScheduleStart"] | out.ledClock.brightnessScheduleStart;
     const char* brightnessEnd = ledInput["brightnessScheduleEnd"] | out.ledClock.brightnessScheduleEnd;
     const bool thermalProtectionEnabled = ledInput["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
-    const int ledSensorType = doc["ledThermalSensor"]["type"] | (uint8_t)out.ledThermalSensor.type;
+    const int ledSensorType = doc["ledThermalSensor"]["type"] | (thermalProtectionEnabled ? (uint8_t)out.sensor.type : (uint8_t)out.ledThermalSensor.type);
     auto validClockTime = [](const char* value) {
       if (!value || strlen(value) != 5 || value[2] != ':') return false;
       if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
@@ -754,6 +754,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.colorCold = led["colorCold"] | out.ledClock.colorCold;
     out.ledClock.colorRain = led["colorRain"] | out.ledClock.colorRain;
     out.ledClock.colorStorm = led["colorStorm"] | out.ledClock.colorStorm;
+  }
+
+  // Migrate legacy configurations that used the room DS18B20 for LED cutoff.
+  // New configurations keep the two sensor roles fully independent.
+  if (doc["ledThermalSensor"].isNull() && out.ledClock.thermalProtectionEnabled) {
+    out.ledThermalSensor = out.sensor;
   }
 
   JsonObjectConst it = doc["itag"];
