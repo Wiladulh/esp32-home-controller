@@ -1175,9 +1175,13 @@ pre {
         setText("ledDashBrightnessValue", led.brightness ?? 50);
       }
       const thermalStatus = !led.thermalEnabled
-        ? "Thermal protection: disabled"
+        ? (led.ledSensorReady
+            ? "LED sensor monitoring: " + Number(led.ledSensorTemperatureC).toFixed(1) + "°C; safety cutoff disabled"
+            : led.thermalSensorType
+              ? "LED sensor: waiting for a valid reading; safety cutoff disabled"
+              : "Thermal protection: disabled; LED sensor not configured")
         : !led.thermalSensorReady
-          ? "THERMAL FAIL-SAFE: DS18B20 unavailable/stale; LED output blocked"
+          ? "THERMAL FAIL-SAFE: dedicated DS18B20 unavailable/stale; LED output blocked"
           : led.thermalTripped
             ? "THERMAL CUTOFF: " + Number(led.temperatureC).toFixed(1) + "°C; waiting for ≤70°C for 30 seconds"
             : "Thermal monitoring: " + Number(led.temperatureC).toFixed(1) + "°C; effective brightness " + led.effectiveBrightness + "%";
