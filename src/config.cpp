@@ -294,6 +294,11 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   led["colorMode"] = (uint8_t)cfg.ledClock.colorMode;
   led["manualColor"] = cfg.ledClock.manualColor;
   led["brightness"] = cfg.ledClock.brightness;
+  led["brightnessScheduleEnabled"] = cfg.ledClock.brightnessScheduleEnabled;
+  led["brightnessScheduleStart"] = cfg.ledClock.brightnessScheduleStart;
+  led["brightnessScheduleEnd"] = cfg.ledClock.brightnessScheduleEnd;
+  led["scheduledBrightnessPercent"] = cfg.ledClock.scheduledBrightnessPercent;
+  led["thermalProtectionEnabled"] = cfg.ledClock.thermalProtectionEnabled;
   led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
   led["coldBelowC"] = cfg.ledClock.coldBelowC;
   led["coolBelowC"] = cfg.ledClock.coolBelowC;
@@ -393,7 +398,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
       !checkInt(doc["ledClock"]["colorMode"], 0, 2, "ledClock.colorMode", err) ||
       !checkInt(doc["ledClock"]["manualColor"], 0, 0xFFFFFF, "ledClock.manualColor", err) ||
-      !checkInt(doc["ledClock"]["brightness"], 1, 64, "ledClock.brightness", err) ||
+      !checkInt(doc["ledClock"]["brightness"], 1, 100, "ledClock.brightness", err) ||
+      !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
+      !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
+      !checkString(doc["ledClock"]["brightnessScheduleEnd"], 6, "ledClock.brightnessScheduleEnd", err) ||
+      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 25, 100, "ledClock.scheduledBrightnessPercent", err) ||
+      !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
       !checkFloat(doc["ledClock"]["coldBelowC"], -40.0f, 60.0f, "ledClock.coldBelowC", err) ||
       !checkFloat(doc["ledClock"]["coolBelowC"], -40.0f, 60.0f, "ledClock.coolBelowC", err) ||
@@ -449,6 +459,11 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     const int scheduleMode = ledInput["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode;
     const char* start = ledInput["scheduleStart"] | out.ledClock.scheduleStart;
     const char* end = ledInput["scheduleEnd"] | out.ledClock.scheduleEnd;
+    const bool brightnessScheduleEnabled = ledInput["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;
+    const char* brightnessStart = ledInput["brightnessScheduleStart"] | out.ledClock.brightnessScheduleStart;
+    const char* brightnessEnd = ledInput["brightnessScheduleEnd"] | out.ledClock.brightnessScheduleEnd;
+    const bool thermalProtectionEnabled = ledInput["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
+    const int sensorType = doc["sensor"]["type"] | (uint8_t)out.sensor.type;
     auto validClockTime = [](const char* value) {
       if (!value || strlen(value) != 5 || value[2] != ':') return false;
       if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
@@ -458,6 +473,15 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if (!validClockTime(start) || !validClockTime(end) ||
         (scheduleMode == 1 && strcmp(start, end) == 0)) {
       err = "ledClock schedule requires valid, different HH:MM times";
+      return false;
+    }
+    if (!validClockTime(brightnessStart) || !validClockTime(brightnessEnd) ||
+        (brightnessScheduleEnabled && strcmp(brightnessStart, brightnessEnd) == 0)) {
+      err = "LED brightness schedule requires valid, different HH:MM times";
+      return false;
+    }
+    if (thermalProtectionEnabled && sensorType != (int)SensorType::Ds18b20) {
+      err = "LED thermal protection requires a configured DS18B20 sensor; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
     const float cold = ledInput["coldBelowC"] | out.ledClock.coldBelowC;
@@ -693,7 +717,15 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
     out.ledClock.colorMode = (LedColorMode)(led["colorMode"] | (uint8_t)out.ledClock.colorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
-    out.ledClock.brightness = led["brightness"] | out.ledClock.brightness;
+    int brightnessPercent = led["brightness"] | out.ledClock.brightness;
+    if (brightnessPercent < 25) brightnessPercent = 25;
+    if (brightnessPercent > 100) brightnessPercent = 100;
+    out.ledClock.brightness = static_cast<uint8_t>(brightnessPercent);
+    out.ledClock.brightnessScheduleEnabled = led["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;
+    if (led["brightnessScheduleStart"].is<const char*>()) copyStr(out.ledClock.brightnessScheduleStart, sizeof(out.ledClock.brightnessScheduleStart), led["brightnessScheduleStart"]);
+    if (led["brightnessScheduleEnd"].is<const char*>()) copyStr(out.ledClock.brightnessScheduleEnd, sizeof(out.ledClock.brightnessScheduleEnd), led["brightnessScheduleEnd"]);
+    out.ledClock.scheduledBrightnessPercent = led["scheduledBrightnessPercent"] | out.ledClock.scheduledBrightnessPercent;
+    out.ledClock.thermalProtectionEnabled = led["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
     out.ledClock.autoColorIntervalSec = led["autoColorIntervalSec"] | out.ledClock.autoColorIntervalSec;
     out.ledClock.coldBelowC = led["coldBelowC"] | out.ledClock.coldBelowC;
     out.ledClock.coolBelowC = led["coolBelowC"] | out.ledClock.coolBelowC;
