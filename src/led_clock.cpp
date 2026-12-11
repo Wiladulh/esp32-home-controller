@@ -47,6 +47,7 @@ uint32_t runtimeColor = 0xFFFFFF;
 uint8_t runtimeBrightness = 50;
 bool thermalCutoffLatched = false;
 uint32_t thermalCoolSinceMs = 0;
+portMUX_TYPE thermalMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE controlMux = portMUX_INITIALIZER_UNLOCKED;
 
 enum class Page : uint8_t { Clock, Date, Weather };
@@ -198,6 +199,20 @@ bool brightnessScheduleAllows() {
          timeRangeAllows(activeCfg.brightnessScheduleStart, activeCfg.brightnessScheduleEnd);
 }
 
+bool isThermalCutoffLatched() {
+  bool value;
+  portENTER_CRITICAL(&thermalMux);
+  value = thermalCutoffLatched;
+  portEXIT_CRITICAL(&thermalMux);
+  return value;
+}
+
+void setThermalCutoffLatched(bool value) {
+  portENTER_CRITICAL(&thermalMux);
+  thermalCutoffLatched = value;
+  portEXIT_CRITICAL(&thermalMux);
+}
+
 bool thermalSensorReadyInternal() {
   const AppConfig cfg = Config::get();
   if (cfg.sensor.type != SensorType::Ds18b20 || !Sensor::isFresh()) return false;
@@ -207,26 +222,26 @@ bool thermalSensorReadyInternal() {
 
 void updateThermalProtection() {
   if (!activeCfg.thermalProtectionEnabled) {
-    thermalCutoffLatched = false;
+    setThermalCutoffLatched(false);
     thermalCoolSinceMs = 0;
     return;
   }
   if (!thermalSensorReadyInternal()) {
-    thermalCutoffLatched = true;
+    setThermalCutoffLatched(true);
     thermalCoolSinceMs = 0;
     return;
   }
   const float temperature = Sensor::lastTemp();
   if (LedClockLogic::thermalCutoffReached(temperature)) {
-    thermalCutoffLatched = true;
+    setThermalCutoffLatched(true);
     thermalCoolSinceMs = 0;
     return;
   }
-  if (!thermalCutoffLatched) return;
+  if (!isThermalCutoffLatched()) return;
   if (LedClockLogic::thermalResetEligible(temperature)) {
     if (thermalCoolSinceMs == 0) thermalCoolSinceMs = millis();
     else if (millis() - thermalCoolSinceMs >= THERMAL_RESET_HOLD_MS) {
-      thermalCutoffLatched = false;
+      setThermalCutoffLatched(false);
       thermalCoolSinceMs = 0;
     }
   } else {
@@ -477,7 +492,7 @@ void render() {
   updateThermalProtection();
   const uint32_t color = currentColor();
   const bool thermalOutputAllowed = !activeCfg.thermalProtectionEnabled ||
-                                    (!thermalCutoffLatched && thermalSensorReadyInternal());
+                                    (!isThermalCutoffLatched() && thermalSensorReadyInternal());
   const uint8_t brightnessPercent = thermalOutputAllowed ? targetBrightnessPercent() : 0;
   const uint8_t brightnessValue = brightnessPercent == 0 ? 0 : percentToNeoPixelBrightness(brightnessPercent);
   pixels->setBrightness(brightnessValue);
@@ -501,7 +516,7 @@ void render() {
   }
   pixels->show();
   appliedColor = color;
-  appliedBrightness = brightnessValue;
+  appliedBrightness = brightnessPercent;
   lastFrameMs = millis();
 }
 
@@ -527,7 +542,7 @@ bool begin(const LedClockCfg& cfg) {
   runtimeColor = cfg.manualColor;
   runtimeBrightness = cfg.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
                       (cfg.brightness > MAX_BRIGHTNESS_PERCENT ? MAX_BRIGHTNESS_PERCENT : cfg.brightness);
-  thermalCutoffLatched = cfg.thermalProtectionEnabled;
+  setThermalCutoffLatched(cfg.thermalProtectionEnabled);
   thermalCoolSinceMs = 0;
 
   pixels.reset(new (std::nothrow) Adafruit_NeoPixel(
@@ -634,14 +649,14 @@ uint8_t brightness() {
 
 uint8_t effectiveBrightness() {
   if (activeCfg.thermalProtectionEnabled &&
-      (thermalCutoffLatched || !thermalSensorReadyInternal())) return 0;
+      (isThermalCutoffLatched() || !thermalSensorReadyInternal())) return 0;
   return targetBrightnessPercent();
 }
 
 bool thermalProtectionEnabled() { return ready && activeCfg.thermalProtectionEnabled; }
 bool thermalSensorReady() { return thermalProtectionEnabled() && thermalSensorReadyInternal(); }
 bool thermalTripped() {
-  return thermalProtectionEnabled() && (thermalCutoffLatched || !thermalSensorReadyInternal());
+  return thermalProtectionEnabled() && (isThermalCutoffLatched() || !thermalSensorReadyInternal());
 }
 float thermalTemperature() { return Sensor::lastTemp(); }
 
