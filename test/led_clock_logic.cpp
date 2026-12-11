@@ -1,6 +1,5 @@
 #include "led_clock_logic.h"
 
-#include <array>
 #include <cassert>
 #include <set>
 
@@ -16,24 +15,50 @@ int main() {
   assert(!validDimensions(3, 3));
   assert(!validDimensions(2, 15));
 
+  // Preserve the original top-left, row-serpentine mapping by default.
   assert(pixelIndex(8, 15, 0, 0, false) == 0);
   assert(pixelIndex(8, 15, 7, 0, false) == 7);
   assert(pixelIndex(8, 15, 0, 1, false) == 15);
   assert(pixelIndex(8, 15, 7, 1, false) == 8);
   assert(pixelIndex(8, 15, -1, 0, false) == -1);
 
-  std::set<int> portrait;
-  std::set<int> landscape;
-  for (int y = 0; y < 15; ++y) {
-    for (int x = 0; x < 8; ++x) {
-      portrait.insert(pixelIndex(8, 15, x, y, false));
-      landscape.insert(pixelIndex(8, 15, y, 7 - x, true));
+  // Starting corner changes the physical origin without changing wiring.
+  assert(pixelIndex(8, 15, 0, 0, false, 0, 0, false) == 0);
+  assert(pixelIndex(8, 15, 0, 0, false, 1, 0, false) == 7);
+  assert(pixelIndex(8, 15, 0, 0, false, 2, 0, false) == 112);
+  assert(pixelIndex(8, 15, 0, 0, false, 3, 0, false) == 119);
+
+  // Progressive rows do not reverse every other row.
+  assert(pixelIndex(8, 15, 0, 1, false, 0, 0, false) == 15);
+  assert(pixelIndex(8, 15, 0, 1, false, 0, 1, false) == 8);
+
+  // Reverse order is a final whole-chain reversal.
+  assert(pixelIndex(8, 15, 0, 0, false, 0, 0, true) == 119);
+  assert(pixelIndex(8, 15, 7, 14, false, 0, 0, true) == 0);
+  assert(pixelIndex(8, 15, 0, 0, false, 4, 0, false) == -1);
+  assert(pixelIndex(8, 15, 0, 0, false, 0, 2, false) == -1);
+
+  // Every supported mapping must produce a unique in-range index in both orientations.
+  for (bool landscape : {false, true}) {
+    const int width = landscape ? 15 : 8;
+    const int height = landscape ? 8 : 15;
+    for (uint8_t corner = 0; corner < 4; ++corner) {
+      for (uint8_t pattern = 0; pattern < 2; ++pattern) {
+        for (bool reverse : {false, true}) {
+          std::set<int> indices;
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              const int index = pixelIndex(8, 15, x, y, landscape, corner, pattern, reverse);
+              assert(index >= 0 && index < 120);
+              indices.insert(index);
+            }
+          }
+          assert(indices.size() == 120);
+          assert(*indices.begin() == 0 && *indices.rbegin() == 119);
+        }
+      }
     }
   }
-  assert(portrait.size() == 120);
-  assert(landscape.size() == 120);
-  assert(*portrait.begin() == 0 && *portrait.rbegin() == 119);
-  assert(*landscape.begin() == 0 && *landscape.rbegin() == 119);
 
   assert(!scheduleAllows(1079, 1080, 360));
   assert(scheduleAllows(1080, 1080, 360));
