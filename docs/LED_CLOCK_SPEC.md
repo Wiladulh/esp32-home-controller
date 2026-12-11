@@ -81,7 +81,11 @@ Three modes:
 
 Weather-based colors should support very hot, hot, normal, cool, cold, rain, and storm categories. Thresholds and category colors are configurable; hot weather must be able to use red. Do not hardcode unexplained temperature thresholds.
 
-Brightness is adjustable and constrained to a safe range. Instant color controls belong on the main Dashboard, not Config:
+Brightness is adjustable from 25% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
+
+Optional thermal protection uses the existing global DS18B20 sensor. DHT11 is not suitable for a 75°C cutoff, and DHT22 is not accepted because its measurement range leaves inadequate headroom. Place the DS18B20 probe close to the hottest area of the LED matrix. At or above 75°C, firmware clears and switches off the LED output. It only resumes after the reading remains at or below 70°C for 30 seconds. If the DS18B20 is absent, disconnected, invalid, or stale, firmware fails safe by keeping LED output off while thermal protection is enabled. This is a software output cutoff, not electrical isolation of the LED supply. The 75°C threshold is a design cutoff, not a guarantee of LED junction temperature.
+
+Instant color controls belong on the main Dashboard, not Config:
 - Direct RGB/HEX color selection
 - Quick color choices
 - Color mode selection (Manual / Automatic / Weather-based)
@@ -115,14 +119,16 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Instant manual color picker and quick colors
 - Active color mode selector
-- Brightness
+- Manual brightness slider: 25–100%.
+- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (25–100%); outside the range, return to the manual Dashboard setting.
+- Optional thermal protection: DS18B20 required; 75°C cutoff and recovery at or below 70°C for 30 seconds; sensor fault/stale reading forces LED output off.
 
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. Brightness is capped at 64/255 in the first implementation.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
 - The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
 - Weather is fetched in a background FreeRTOS task using HTTPS with the ESP32 built-in CA bundle. Responses larger than 4 KB, unknown-length responses, invalid JSON, or invalid forecast values are rejected. A failed fetch preserves the last successful snapshot and retries after five minutes.
-- Dashboard controls update mode, manual RGB color, and brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config.
+- Dashboard controls update mode, manual RGB color, and manual brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config. Brightness schedule and thermal-protection settings are persisted in NVS.
 
 ## Configuration, validation and lifecycle
 
