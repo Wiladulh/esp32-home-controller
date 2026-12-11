@@ -227,7 +227,7 @@ void updateThermalProtection() {
     return;
   }
   if (!thermalSensorReadyInternal()) {
-    setThermalCutoffLatched(true);
+    // A missing/stale sensor blocks output, but does not create a false over-temperature latch.
     thermalCoolSinceMs = 0;
     return;
   }
@@ -542,7 +542,7 @@ bool begin(const LedClockCfg& cfg) {
   runtimeColor = cfg.manualColor;
   runtimeBrightness = cfg.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
                       (cfg.brightness > MAX_BRIGHTNESS_PERCENT ? MAX_BRIGHTNESS_PERCENT : cfg.brightness);
-  setThermalCutoffLatched(cfg.thermalProtectionEnabled);
+  setThermalCutoffLatched(false);
   thermalCoolSinceMs = 0;
 
   pixels.reset(new (std::nothrow) Adafruit_NeoPixel(
