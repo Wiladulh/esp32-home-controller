@@ -219,7 +219,10 @@ uint32_t currentColor() {
 void setPixel(int x, int y, uint32_t color) {
   if (!pixels) return;
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
-  const int index = LedClockLogic::pixelIndex(activeCfg.columns, activeCfg.rows, x, y, landscape);
+  const int index = LedClockLogic::pixelIndex(
+      activeCfg.columns, activeCfg.rows, x, y, landscape,
+      static_cast<uint8_t>(activeCfg.startCorner),
+      static_cast<uint8_t>(activeCfg.wiringPattern), activeCfg.reverseOrder);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
