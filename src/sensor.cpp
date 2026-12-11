@@ -27,6 +27,7 @@ DallasTemperature* ds = nullptr;
 SemaphoreHandle_t stateMutex = nullptr;
 
 SensorType ledType = SensorType::None;
+bool ledAliasesRoom = false;
 int8_t ledPin = -1;
 uint32_t ledIntervalMs = 10000;
 uint32_t ledLastReadMs = 0;
@@ -86,16 +87,17 @@ void begin() {
   const SensorCfg& led = cfg.ledThermalSensor;
   ledType = led.type;
   ledPin = led.gpio;
+  ledAliasesRoom = ledType != SensorType::None && ledType == type && ledPin == pin;
   ledIntervalMs = (uint32_t)std::max<uint16_t>(led.intervalSec, (uint16_t)5) * 1000UL;
   ledHaveReading = false;
   ledLastReadMs = 0;
   ledLastSuccessMs = 0;
   ledLastReadOk = false;
 
-  if ((ledType == SensorType::Dht22 || ledType == SensorType::Dht11) && ledPin >= 0) {
+  if (!ledAliasesRoom && (ledType == SensorType::Dht22 || ledType == SensorType::Dht11) && ledPin >= 0) {
     ledDht = new (std::nothrow) DHT(ledPin, ledType == SensorType::Dht11 ? DHT11 : DHT22);
     if (ledDht) ledDht->begin();
-  } else if (ledType == SensorType::Ds18b20 && ledPin >= 0) {
+  } else if (!ledAliasesRoom && ledType == SensorType::Ds18b20 && ledPin >= 0) {
     ledOneWire = new (std::nothrow) OneWire(ledPin);
     if (ledOneWire) {
       ledDs = new (std::nothrow) DallasTemperature(ledOneWire);
@@ -130,7 +132,7 @@ void tick() {
     }
   }
 
-  if (ledType != SensorType::None && ledPin >= 0 &&
+  if (!ledAliasesRoom && ledType != SensorType::None && ledPin >= 0 &&
       ((!ledHaveReading && (ledLastReadMs == 0 || now - ledLastReadMs >= 2000)) ||
        (ledHaveReading && now - ledLastReadMs >= ledIntervalMs))) {
     ledLastReadMs = now;
@@ -190,11 +192,12 @@ void onReading(ReadingCb cb) {
   xSemaphoreGive(stateMutex);
 }
 bool ledThermalIsFresh() {
+  if (ledAliasesRoom) return isFresh();
   const uint32_t maxAgeMs = std::max<uint32_t>(ledIntervalMs * 2UL, 10000UL);
   return ledHaveReading && ledLastReadOk && millis() - ledLastSuccessMs <= maxAgeMs;
 }
-bool ledThermalHasReading() { return ledHaveReading; }
-float ledThermalTemperature() { return ledTempC; }
+bool ledThermalHasReading() { return ledAliasesRoom ? valid() : ledHaveReading; }
+float ledThermalTemperature() { return ledAliasesRoom ? lastTemp() : ledTempC; }
 SensorType ledThermalType() { return ledType; }
 
 }  // namespace Sensor
