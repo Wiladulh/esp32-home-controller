@@ -214,9 +214,8 @@ void setThermalCutoffLatched(bool value) {
 }
 
 bool thermalSensorReadyInternal() {
-  const AppConfig cfg = Config::get();
-  if (cfg.sensor.type != SensorType::Ds18b20 || !Sensor::isFresh()) return false;
-  const float temperature = Sensor::lastTemp();
+  if (Sensor::ledThermalType() != SensorType::Ds18b20 || !Sensor::ledThermalIsFresh()) return false;
+  const float temperature = Sensor::ledThermalTemperature();
   return isfinite(temperature) && temperature >= -55.0f && temperature <= 125.0f;
 }
 
@@ -231,7 +230,7 @@ void updateThermalProtection() {
     thermalCoolSinceMs = 0;
     return;
   }
-  const float temperature = Sensor::lastTemp();
+  const float temperature = Sensor::ledThermalTemperature();
   if (LedClockLogic::thermalCutoffReached(temperature)) {
     setThermalCutoffLatched(true);
     thermalCoolSinceMs = 0;
@@ -658,7 +657,7 @@ bool thermalSensorReady() { return thermalProtectionEnabled() && thermalSensorRe
 bool thermalTripped() {
   return thermalProtectionEnabled() && (isThermalCutoffLatched() || !thermalSensorReadyInternal());
 }
-float thermalTemperature() { return Sensor::lastTemp(); }
+float thermalTemperature() { return Sensor::ledThermalTemperature(); }
 
 bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
                           bool hasMode, bool hasColor, bool hasBrightness,
