@@ -888,9 +888,17 @@ pre {
             </div>
             <p class="muted">During this time range the scheduled percentage is used. Outside it, the Dashboard Manual brightness is used. This schedule is independent from the LED operating ON/OFF schedule.</p>
             <div class="divider"></div>
+            <h3>LED thermal sensor (independent from room sensor)</h3>
+            <div class="row3">
+              <div><label for="ledThermalSensorType">Sensor</label><select id="ledThermalSensorType"><option value="0">Disabled</option><option value="1">DHT22 (temp + humidity)</option><option value="2">DS18B20 (temp only)</option><option value="3">DHT11 (temp + humidity)</option></select></div>
+              <div><label for="ledThermalSensorGpio">Data GPIO</label><select id="ledThermalSensorGpio" data-pin data-owner="ledThermalSensor"></select></div>
+              <div><label for="ledThermalSensorInterval">Read interval (seconds)</label><input id="ledThermalSensorInterval" type="number" min="5" max="3600" value="10"></div>
+            </div>
+            <p class="muted">This sensor is independent of the room sensor. DHT11/DHT22 can provide temperature telemetry, but cannot qualify for the 75°C safety cutoff.</p>
+            <div class="divider"></div>
             <h3>Thermal protection</h3>
             <label class="check"><input type="checkbox" id="ledThermalEn"> Enable automatic 75°C cutoff</label>
-            <p class="muted">Requires the controller's configured DS18B20 sensor. Place its probe close to the LED matrix's hottest area. At 75°C the LED output is switched off; after that thermal trip it resumes only after temperature stays at or below 70°C for 30 seconds. If the sensor is missing, disconnected or stale, LED output remains off until a fresh valid reading returns. DHT11/DHT22 are not accepted for this 75°C safety cutoff.</p>
+            <p class="muted">Requires the LED thermal sensor above to be DS18B20. Place its probe close to the LED matrix's hottest area. At 75°C the LED output is switched off; after a trip it resumes only after temperature stays at or below 70°C for 30 seconds. If the LED sensor is missing, disconnected, invalid or stale, LED output remains off. Room-sensor failure does not affect LED protection.</p>
             <div class="divider"></div>
             <h3>Weather color thresholds (°C)</h3>
             <div class="row2">
@@ -1307,6 +1315,7 @@ pre {
     const owner = sel.dataset.owner;
     if (!owner) return true;
     if (owner === "sensor") return Number($("#sensType").value) !== 0;
+    if (owner === "ledThermalSensor") return Number($("#ledThermalSensorType").value) !== 0;
     const pirMatch = owner.match(/^r(\d+)pirOwner$/);
     if (pirMatch) {
       const idx = pirMatch[1];
@@ -1467,6 +1476,10 @@ pre {
     setVal("sensType", c.sensor.type);
     setSel("sensGpio", c.sensor.gpio);
     setVal("sensInt", c.sensor.intervalSec);
+    const ledSensor = c.ledThermalSensor || { type: 0, gpio: -1, intervalSec: 10 };
+    setVal("ledThermalSensorType", ledSensor.type ?? 0);
+    setSel("ledThermalSensorGpio", ledSensor.gpio ?? -1);
+    setVal("ledThermalSensorInterval", ledSensor.intervalSec ?? 10);
 
     const oled = c.oled || {};
     setChk("oledEn", oled.enabled);
@@ -1574,7 +1587,9 @@ pre {
         return fail("Brightness schedule requires valid, different start and end times.");
       }
       if (!Number.isInteger(num("ledScheduledBrightness")) || num("ledScheduledBrightness") < 25 || num("ledScheduledBrightness") > 100) return fail("Scheduled brightness must be 25–100 percent.");
-      if (ck("ledThermalEn") && num("sensType") !== 2) return fail("Thermal protection at 75°C requires the DS18B20 sensor type. DHT11/DHT22 cannot be used for this cutoff.");
+      if (ck("ledThermalEn") && num("ledThermalSensorType") !== 2) return fail("Thermal protection at 75°C requires the independent LED sensor to be DS18B20.");
+      if (num("ledThermalSensorType") !== 0 && num("ledThermalSensorGpio") < 0) return fail("Select a GPIO for the LED thermal sensor.");
+      if (!Number.isInteger(num("ledThermalSensorInterval")) || num("ledThermalSensorInterval") < 5 || num("ledThermalSensorInterval") > 3600) return fail("LED thermal sensor interval must be 5–3600 seconds.");
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledScheduleStart")) ||
           !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledScheduleEnd")) ||
           (num("ledScheduleMode") === 1 && v("ledScheduleStart") === v("ledScheduleEnd"))) {
@@ -1679,6 +1694,11 @@ pre {
         gpio: num("sensGpio"),
         intervalSec: interval
       },
+      ledThermalSensor: {
+        type: num("ledThermalSensorType"),
+        gpio: num("ledThermalSensorGpio"),
+        intervalSec: num("ledThermalSensorInterval")
+      },
       oled: {
         enabled: ck("oledEn"),
         driver: num("oledDriver"),
@@ -1765,6 +1785,7 @@ pre {
     return data;
   }
 
+  $("#ledThermalSensorType").addEventListener("change", refreshPinOptions);
   $("#cfgForm").addEventListener("change", refreshPinOptions);
   $("#cfgForm").addEventListener("input", refreshPinOptions);
   ["ledColumns", "ledRows"].forEach((id) => $("#" + id).addEventListener("input", refreshLedConfigFields));
