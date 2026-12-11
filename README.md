@@ -1,8 +1,8 @@
 # ESP32 Home Controller
 
 Firmware untuk **Wemos D1 mini ESP32** (ESP-WROOM-32, USB micro, flash 4 MB, tanpa PSRAM).
-Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), membaca 1 sensor (DHT22 atau DS18B20),
-dan mendukung OLED serta matriks WS2812B opsional, selain MQTT lewat WSS.
+Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), mendukung sensor ruangan dan sensor LED independen (DHT11, DHT22, atau DS18B20),
+serta OLED dan matriks WS2812B opsional, selain MQTT lewat WSS.
 
 Firmware ini dibuat khusus untuk board tersebut. Jika board diganti, daftar pin di `src/gpio_map.cpp` harus diubah lalu dibuild ulang.
 
