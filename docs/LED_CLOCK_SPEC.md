@@ -21,7 +21,7 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
 - Orientation selector: Vertical (Portrait) or Horizontal (Landscape). Orientation changes layout, not physical Rows/Columns or LED count.
-- Implement deterministic physical pixel mapping, including serpentine/zig-zag mapping as appropriate. Do not assume that changing screen orientation changes the wiring topology.
+- Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED starting corner (four corners), serpentine/zig-zag versus progressive/straight row wiring, and a whole-chain reverse-order toggle. Do not assume that changing screen orientation changes the wiring topology.
 
 ## Page order and independent durations
 
@@ -120,7 +120,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. Brightness is capped at 64/255 in the first implementation.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
 - The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
-- Pixel indexing assumes the first LED is at the top-left and wiring runs row-by-row in a serpentine/zig-zag pattern. Landscape applies a coordinate transform without changing the physical dimensions. If the physical strip starts elsewhere or snakes by columns, the first hardware test may require a mapping adjustment; no topology selector is exposed in this first UI.
+- Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
 - Weather is fetched in a background FreeRTOS task using HTTPS with the ESP32 built-in CA bundle. Responses larger than 4 KB, unknown-length responses, invalid JSON, or invalid forecast values are rejected. A failed fetch preserves the last successful snapshot and retries after five minutes.
 - Dashboard controls update mode, manual RGB color, and brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config.
 
@@ -138,7 +138,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 ## Acceptance criteria
 
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
-- Columns, Rows, data GPIO, and orientation are configurable without reflashing.
+- Columns, Rows, data GPIO, orientation, starting corner, wiring pattern, and reverse order are configurable without reflashing.
 - Clock shows HH/MM/SS; date shows DD/MM/YY.
 - Each page has an independent duration in seconds.
 - Weather ON: Clock → Date → Weather → repeat. Weather OFF: Clock → Date → repeat.
@@ -149,6 +149,6 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Weather failure never blocks clock/date or the controller main loop.
 - LED Clock and OLED work concurrently with non-conflicting GPIOs.
 - Existing relay, fan, sensor, MQTT, iTag, and WebUI behavior remains unchanged.
-- CI host-tests matrix dimensions, serpentine mapping, landscape mapping coverage, and schedules including midnight crossing. A manual workflow run can execute host-side checks only by setting `build_firmware=false`; normal push and pull-request workflows still build firmware. CI does not replace physical hardware acceptance.
+- CI host-tests matrix dimensions, all four starting corners, serpentine and progressive mapping, whole-chain reversal, Portrait/Landscape mapping coverage, and schedules including midnight crossing. A manual workflow run can execute host-side checks only by setting `build_firmware=false`; normal push and pull-request workflows still build firmware. CI does not replace physical hardware acceptance.
 - Hardware requires a separate regulated 5 V supply sized for the actual LED count, common ground with ESP32, and a suitable 3.3 V-to-5 V data level shifter where required by the strip. Do not power a large matrix from the ESP32 board's 5 V pin.
 - Open-Meteo free API is restricted to non-commercial use and requires CC BY 4.0 attribution. See https://open-meteo.com/en/terms and https://open-meteo.com/en/docs.
