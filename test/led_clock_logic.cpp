@@ -15,6 +15,17 @@ int main() {
   assert(!validDimensions(3, 3));
   assert(!validDimensions(2, 15));
 
+  assert(brightnessPercentToRaw(25) == 64);
+  assert(brightnessPercentToRaw(50) == 128);
+  assert(brightnessPercentToRaw(100) == 255);
+  assert(brightnessPercentToRaw(0) == 64);
+  assert(thermalCutoffReached(75.0f));
+  assert(thermalCutoffReached(76.0f));
+  assert(!thermalCutoffReached(74.9f));
+  assert(thermalResetEligible(70.0f));
+  assert(thermalResetEligible(68.0f));
+  assert(!thermalResetEligible(70.1f));
+
   // Preserve the original top-left, row-serpentine mapping by default.
   assert(pixelIndex(8, 15, 0, 0, false) == 0);
   assert(pixelIndex(8, 15, 7, 0, false) == 7);
