@@ -254,6 +254,11 @@ String statusJson() {
   led["mode"] = LedClock::colorMode();
   led["color"] = LedClock::manualColor();
   led["brightness"] = LedClock::brightness();
+  led["effectiveBrightness"] = LedClock::effectiveBrightness();
+  led["thermalEnabled"] = LedClock::thermalProtectionEnabled();
+  led["thermalSensorReady"] = LedClock::thermalSensorReady();
+  led["thermalTripped"] = LedClock::thermalTripped();
+  if (LedClock::thermalSensorReady()) led["temperatureC"] = LedClock::thermalTemperature();
 
   JsonArray rel = d["relays"].to<JsonArray>();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
