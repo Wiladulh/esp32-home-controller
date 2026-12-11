@@ -15,5 +15,9 @@ float lastTemp();
 float lastHumidity();
 bool hasHumidity();
 void onReading(ReadingCb cb);
+bool ledThermalIsFresh();
+bool ledThermalHasReading();
+float ledThermalTemperature();
+SensorType ledThermalType();
 
 }  // namespace Sensor
