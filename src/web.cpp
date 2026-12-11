@@ -258,6 +258,7 @@ String statusJson() {
   led["thermalEnabled"] = LedClock::thermalProtectionEnabled();
   led["thermalSensorReady"] = LedClock::thermalSensorReady();
   led["thermalTripped"] = LedClock::thermalTripped();
+  led["thermalSensorType"] = (uint8_t)cfg.ledThermalSensor.type;
   if (LedClock::thermalSensorReady()) led["temperatureC"] = LedClock::thermalTemperature();
 
   JsonArray rel = d["relays"].to<JsonArray>();
