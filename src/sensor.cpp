@@ -132,20 +132,29 @@ void tick() {
     }
   }
 
-  if (!ledAliasesRoom && ledType != SensorType::None && ledPin >= 0 &&
-      ((!ledHaveReading && (ledLastReadMs == 0 || now - ledLastReadMs >= 2000)) ||
-       (ledHaveReading && now - ledLastReadMs >= ledIntervalMs))) {
-    ledLastReadMs = now;
+  bool readLedSensor = false;
+  if (!ledAliasesRoom && ledType != SensorType::None && ledPin >= 0 && stateMutex) {
+    xSemaphoreTake(stateMutex, portMAX_DELAY);
+    if ((!ledHaveReading && (ledLastReadMs == 0 || now - ledLastReadMs >= 2000)) ||
+        (ledHaveReading && now - ledLastReadMs >= ledIntervalMs)) {
+      ledLastReadMs = now;
+      ledLastReadOk = false;
+      readLedSensor = true;
+    }
+    xSemaphoreGive(stateMutex);
+  }
+  if (readLedSensor) {
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    if (readSensor(ledType, ledDht, ledDs, nextTemp, nextHumidity, nextHasHumidity)) {
+    const bool ok = readSensor(ledType, ledDht, ledDs, nextTemp, nextHumidity, nextHasHumidity);
+    xSemaphoreTake(stateMutex, portMAX_DELAY);
+    if (ok) {
       ledTempC = nextTemp;
       ledLastSuccessMs = now;
       ledLastReadOk = true;
       ledHaveReading = true;
-    } else {
-      ledLastReadOk = false;
     }
+    xSemaphoreGive(stateMutex);
   }
 }
 
@@ -193,11 +202,29 @@ void onReading(ReadingCb cb) {
 }
 bool ledThermalIsFresh() {
   if (ledAliasesRoom) return isFresh();
+  if (!stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
   const uint32_t maxAgeMs = std::max<uint32_t>(ledIntervalMs * 2UL, 10000UL);
-  return ledHaveReading && ledLastReadOk && millis() - ledLastSuccessMs <= maxAgeMs;
+  const bool value = ledHaveReading && ledLastReadOk && millis() - ledLastSuccessMs <= maxAgeMs;
+  xSemaphoreGive(stateMutex);
+  return value;
 }
-bool ledThermalHasReading() { return ledAliasesRoom ? valid() : ledHaveReading; }
-float ledThermalTemperature() { return ledAliasesRoom ? lastTemp() : ledTempC; }
+bool ledThermalHasReading() {
+  if (ledAliasesRoom) return valid();
+  if (!stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const bool value = ledHaveReading;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
+float ledThermalTemperature() {
+  if (ledAliasesRoom) return lastTemp();
+  if (!stateMutex) return 0;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const float value = ledTempC;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
 SensorType ledThermalType() { return ledType; }
 
 }  // namespace Sensor
