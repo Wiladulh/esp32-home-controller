@@ -1,6 +1,7 @@
 #include "led_clock.h"
 #include "gpio_map.h"
 #include "led_clock_logic.h"
+#include "sensor.h"
 
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
@@ -28,7 +29,9 @@ class BuiltinCaBundleClient final : public NetworkClientSecure {
 constexpr uint32_t WEATHER_MAX_RESPONSE = 4096;
 constexpr uint32_t WEATHER_RETRY_MIN_MS = 300000;
 constexpr uint32_t WEATHER_STALE_AFTER_MS = 6UL * 60UL * 60UL * 1000UL;
-constexpr uint8_t BRIGHTNESS_LIMIT = 64;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
+constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
+constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
 
 std::unique_ptr<Adafruit_NeoPixel> pixels;
 LedClockCfg activeCfg;
@@ -41,7 +44,9 @@ uint32_t appliedColor = 0;
 uint8_t appliedBrightness = 0;
 uint8_t runtimeMode = 0;
 uint32_t runtimeColor = 0xFFFFFF;
-uint8_t runtimeBrightness = 32;
+uint8_t runtimeBrightness = 50;
+bool thermalCutoffLatched = false;
+uint32_t thermalCoolSinceMs = 0;
 portMUX_TYPE controlMux = portMUX_INITIALIZER_UNLOCKED;
 
 enum class Page : uint8_t { Clock, Date, Weather };
@@ -172,17 +177,73 @@ bool parseTime(const char* value, int& minutes) {
   return true;
 }
 
-bool scheduleAllows(const LedClockCfg& cfg) {
-  if (cfg.scheduleMode == LedScheduleMode::AlwaysOn) return true;
-  if (cfg.scheduleMode == LedScheduleMode::AlwaysOff) return false;
+bool timeRangeAllows(const char* startValue, const char* endValue) {
   time_t now = time(nullptr);
   if (now < 1700000000) return false;
   tm local{};
   if (!localtime_r(&now, &local)) return false;
   int start = 0, end = 0;
-  if (!parseTime(cfg.scheduleStart, start) || !parseTime(cfg.scheduleEnd, end)) return false;
-  const int current = local.tm_hour * 60 + local.tm_min;
-  return LedClockLogic::scheduleAllows(current, start, end);
+  if (!parseTime(startValue, start) || !parseTime(endValue, end)) return false;
+  return LedClockLogic::scheduleAllows(local.tm_hour * 60 + local.tm_min, start, end);
+}
+
+bool scheduleAllows(const LedClockCfg& cfg) {
+  if (cfg.scheduleMode == LedScheduleMode::AlwaysOn) return true;
+  if (cfg.scheduleMode == LedScheduleMode::AlwaysOff) return false;
+  return timeRangeAllows(cfg.scheduleStart, cfg.scheduleEnd);
+}
+
+bool brightnessScheduleAllows() {
+  return activeCfg.brightnessScheduleEnabled &&
+         timeRangeAllows(activeCfg.brightnessScheduleStart, activeCfg.brightnessScheduleEnd);
+}
+
+bool thermalSensorReadyInternal() {
+  const AppConfig cfg = Config::get();
+  if (cfg.sensor.type != SensorType::Ds18b20 || !Sensor::isFresh()) return false;
+  const float temperature = Sensor::lastTemp();
+  return isfinite(temperature) && temperature >= -55.0f && temperature <= 125.0f;
+}
+
+void updateThermalProtection() {
+  if (!activeCfg.thermalProtectionEnabled) {
+    thermalCutoffLatched = false;
+    thermalCoolSinceMs = 0;
+    return;
+  }
+  if (!thermalSensorReadyInternal()) {
+    thermalCutoffLatched = true;
+    thermalCoolSinceMs = 0;
+    return;
+  }
+  const float temperature = Sensor::lastTemp();
+  if (LedClockLogic::thermalCutoffReached(temperature)) {
+    thermalCutoffLatched = true;
+    thermalCoolSinceMs = 0;
+    return;
+  }
+  if (!thermalCutoffLatched) return;
+  if (LedClockLogic::thermalResetEligible(temperature)) {
+    if (thermalCoolSinceMs == 0) thermalCoolSinceMs = millis();
+    else if (millis() - thermalCoolSinceMs >= THERMAL_RESET_HOLD_MS) {
+      thermalCutoffLatched = false;
+      thermalCoolSinceMs = 0;
+    }
+  } else {
+    thermalCoolSinceMs = 0;
+  }
+}
+
+uint8_t percentToNeoPixelBrightness(uint8_t percent) {
+  return LedClockLogic::brightnessPercentToRaw(percent);
+}
+
+uint8_t targetBrightnessPercent() {
+  uint8_t manual;
+  portENTER_CRITICAL(&controlMux);
+  manual = runtimeBrightness;
+  portEXIT_CRITICAL(&controlMux);
+  return brightnessScheduleAllows() ? activeCfg.scheduledBrightnessPercent : manual;
 }
 
 uint32_t currentColor() {
@@ -413,9 +474,21 @@ Page currentPage = Page::Clock;
 
 void render() {
   if (!pixels) return;
+  updateThermalProtection();
   const uint32_t color = currentColor();
-  const uint8_t brightnessValue = LedClock::brightness();
+  const bool thermalOutputAllowed = !activeCfg.thermalProtectionEnabled ||
+                                    (!thermalCutoffLatched && thermalSensorReadyInternal());
+  const uint8_t brightnessPercent = thermalOutputAllowed ? targetBrightnessPercent() : 0;
+  const uint8_t brightnessValue = brightnessPercent == 0 ? 0 : percentToNeoPixelBrightness(brightnessPercent);
   pixels->setBrightness(brightnessValue);
+  if (!thermalOutputAllowed) {
+    pixels->clear();
+    pixels->show();
+    appliedColor = color;
+    appliedBrightness = 0;
+    lastFrameMs = millis();
+    return;
+  }
   const time_t now = time(nullptr);
   tm local{};
   const bool synced = now >= 1700000000 && localtime_r(&now, &local);
@@ -452,7 +525,10 @@ bool begin(const LedClockCfg& cfg) {
   activeCfg = cfg;
   runtimeMode = static_cast<uint8_t>(cfg.colorMode);
   runtimeColor = cfg.manualColor;
-  runtimeBrightness = cfg.brightness > BRIGHTNESS_LIMIT ? BRIGHTNESS_LIMIT : cfg.brightness;
+  runtimeBrightness = cfg.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
+                      (cfg.brightness > MAX_BRIGHTNESS_PERCENT ? MAX_BRIGHTNESS_PERCENT : cfg.brightness);
+  thermalCutoffLatched = cfg.thermalProtectionEnabled;
+  thermalCoolSinceMs = 0;
 
   pixels.reset(new (std::nothrow) Adafruit_NeoPixel(
       count, static_cast<uint8_t>(cfg.gpio), NEO_GRB + NEO_KHZ800));
@@ -466,7 +542,7 @@ bool begin(const LedClockCfg& cfg) {
     pixels.reset();
     return false;
   }
-  pixels->setBrightness(runtimeBrightness);
+  pixels->setBrightness(percentToNeoPixelBrightness(runtimeBrightness));
   pixels->clear();
   pixels->show();
 
@@ -485,13 +561,14 @@ bool begin(const LedClockCfg& cfg) {
       Serial.println("[led-clock] weather task creation failed");
     }
   }
-  Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, max brightness %u\n",
-                cfg.columns, cfg.rows, count, cfg.gpio, BRIGHTNESS_LIMIT);
+  Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
+                cfg.columns, cfg.rows, count, cfg.gpio, runtimeBrightness);
   return true;
 }
 
 void tick() {
   if (!ready || !pixels) return;
+  updateThermalProtection();
   if (!scheduleAllows(activeCfg)) {
     if (lastPage != -2) {
       pixels->clear();
@@ -517,7 +594,7 @@ void tick() {
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
   const uint32_t color = currentColor();
-  const uint8_t brightnessValue = brightness();
+  const uint8_t brightnessValue = effectiveBrightness();
   const bool colorChanged = color != appliedColor;
   const bool brightnessChanged = brightnessValue != appliedBrightness;
   const bool pageChanged = static_cast<int>(currentPage) != lastPage;
@@ -555,6 +632,19 @@ uint8_t brightness() {
   return value;
 }
 
+uint8_t effectiveBrightness() {
+  if (activeCfg.thermalProtectionEnabled &&
+      (thermalCutoffLatched || !thermalSensorReadyInternal())) return 0;
+  return targetBrightnessPercent();
+}
+
+bool thermalProtectionEnabled() { return ready && activeCfg.thermalProtectionEnabled; }
+bool thermalSensorReady() { return thermalProtectionEnabled() && thermalSensorReadyInternal(); }
+bool thermalTripped() {
+  return thermalProtectionEnabled() && (thermalCutoffLatched || !thermalSensorReadyInternal());
+}
+float thermalTemperature() { return Sensor::lastTemp(); }
+
 bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
                           bool hasMode, bool hasColor, bool hasBrightness,
                           String& error) {
@@ -570,8 +660,8 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
     error = "color must be a 24-bit RGB value";
     return false;
   }
-  if (hasBrightness && (brightnessValue < 1 || brightnessValue > BRIGHTNESS_LIMIT)) {
-    error = "brightness must be 1 to 64";
+  if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
+    error = "brightness must be 25 to 100 percent";
     return false;
   }
   portENTER_CRITICAL(&controlMux);
