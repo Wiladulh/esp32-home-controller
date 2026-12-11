@@ -123,7 +123,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (25–100%); outside the range, return to the manual Dashboard setting.
 - Optional thermal protection: DS18B20 required; 75°C cutoff and recovery at or below 70°C for 30 seconds; sensor fault/stale reading forces LED output off.
 
-- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. Brightness is capped at 64/255 in the first implementation.
+- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
 - The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
