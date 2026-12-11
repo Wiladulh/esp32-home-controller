@@ -489,8 +489,8 @@ pre {
           <input id="ledDashColor" type="color" value="#ffffff">
         </div>
         <div>
-          <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">32</span>/64</label>
-          <input id="ledDashBrightness" type="range" min="1" max="64" value="32">
+          <label for="ledDashBrightness">Manual brightness: <span id="ledDashBrightnessValue">50</span>%</label>
+          <input id="ledDashBrightness" type="range" min="25" max="100" step="1" value="50">
         </div>
       </div>
       <div class="actions" style="flex-wrap:wrap">
@@ -501,7 +501,8 @@ pre {
         <button type="button" class="btn secondary" data-led-color="#ff00ff">Purple</button>
         <button type="button" class="btn secondary" data-led-color="#ff9a00">Orange</button>
       </div>
-      <p class="muted">Kontrol ini tidak mengubah konfigurasi GPIO atau jadwal. Mode dan warna berlaku langsung sampai perangkat restart.</p>
+      <p class="muted">Manual brightness tetap menjadi nilai dasar. Brightness Schedule dapat menggantikannya pada jam yang ditentukan; proteksi suhu selalu memiliki prioritas tertinggi.</p>
+      <p class="muted" id="ledThermalStatus">Thermal protection: disabled</p>
     </div>
 
     <div class="card">
@@ -878,6 +879,19 @@ pre {
               </div>
             </div>
             <div class="divider"></div>
+            <h3>Brightness schedule</h3>
+            <label class="check"><input type="checkbox" id="ledBrightnessScheduleEn"> Enable scheduled brightness</label>
+            <div id="ledBrightnessScheduleFields" class="row3">
+              <div><label for="ledBrightnessScheduleStart">Start time</label><input id="ledBrightnessScheduleStart" type="time" value="22:00"></div>
+              <div><label for="ledBrightnessScheduleEnd">End time</label><input id="ledBrightnessScheduleEnd" type="time" value="06:00"></div>
+              <div><label for="ledScheduledBrightness">Brightness in this period (%)</label><input id="ledScheduledBrightness" type="number" min="25" max="100" step="1" value="50"></div>
+            </div>
+            <p class="muted">During this time range the scheduled percentage is used. Outside it, the Dashboard Manual brightness is used. This schedule is independent from the LED operating ON/OFF schedule.</p>
+            <div class="divider"></div>
+            <h3>Thermal protection</h3>
+            <label class="check"><input type="checkbox" id="ledThermalEn"> Enable automatic 75°C cutoff</label>
+            <p class="muted">Requires the controller's configured DS18B20 sensor. Place its probe close to the LED matrix's hottest area. At 75°C the LED output is switched off; it resumes only after temperature stays at or below 70°C for 30 seconds. If the sensor is missing, disconnected or stale, LED output remains off. DHT11/DHT22 are not accepted for this 75°C safety cutoff.</p>
+            <div class="divider"></div>
             <h3>Weather color thresholds (°C)</h3>
             <div class="row2">
               <div><label for="ledColdBelow">Cold below</label><input id="ledColdBelow" type="number" min="-40" max="60" step="0.5" value="18"></div>
@@ -1149,9 +1163,17 @@ pre {
       if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode ?? 0);
       if (document.activeElement !== $("#ledDashColor")) setVal("ledDashColor", "#" + Number(led.color ?? 0xffffff).toString(16).padStart(6, "0").slice(-6));
       if (document.activeElement !== $("#ledDashBrightness")) {
-        setVal("ledDashBrightness", led.brightness ?? 32);
-        setText("ledDashBrightnessValue", led.brightness ?? 32);
+        setVal("ledDashBrightness", led.brightness ?? 50);
+        setText("ledDashBrightnessValue", led.brightness ?? 50);
       }
+      const thermalStatus = !led.thermalEnabled
+        ? "Thermal protection: disabled"
+        : !led.thermalSensorReady
+          ? "THERMAL FAIL-SAFE: DS18B20 unavailable/stale; LED output blocked"
+          : led.thermalTripped
+            ? "THERMAL CUTOFF: " + Number(led.temperatureC).toFixed(1) + "°C; waiting for ≤70°C for 30 seconds"
+            : "Thermal monitoring: " + Number(led.temperatureC).toFixed(1) + "°C; effective brightness " + led.effectiveBrightness + "%";
+      setText("ledThermalStatus", thermalStatus);
     }
   }
 
@@ -1313,6 +1335,13 @@ pre {
     const schedule = Number($("#ledScheduleMode").value) === 1;
     $("#ledScheduleStart").disabled = !schedule || !enabled;
     $("#ledScheduleEnd").disabled = !schedule || !enabled;
+    const brightnessSchedule = $("#ledBrightnessScheduleEn").checked;
+    $("#ledBrightnessScheduleFields").classList.toggle("hidden", !enabled || !brightnessSchedule);
+    $("#ledBrightnessScheduleEn").disabled = !enabled;
+    $("#ledBrightnessScheduleStart").disabled = !enabled || !brightnessSchedule;
+    $("#ledBrightnessScheduleEnd").disabled = !enabled || !brightnessSchedule;
+    $("#ledScheduledBrightness").disabled = !enabled || !brightnessSchedule;
+    $("#ledThermalEn").disabled = !enabled;
     const columns = Number($("#ledColumns").value) || 0;
     const rows = Number($("#ledRows").value) || 0;
     $("#ledCount").textContent = String(columns * rows);
@@ -1467,6 +1496,11 @@ pre {
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
+    setChk("ledBrightnessScheduleEn", led.brightnessScheduleEnabled ?? false);
+    setVal("ledBrightnessScheduleStart", led.brightnessScheduleStart ?? "22:00");
+    setVal("ledBrightnessScheduleEnd", led.brightnessScheduleEnd ?? "06:00");
+    setVal("ledScheduledBrightness", led.scheduledBrightnessPercent ?? 50);
+    setChk("ledThermalEn", led.thermalProtectionEnabled ?? false);
     setVal("ledColorMode", led.colorMode ?? 0);
     setVal("ledAutoInterval", led.autoColorIntervalSec ?? 30);
     setVal("ledColdBelow", led.coldBelowC ?? 18);
@@ -1533,6 +1567,14 @@ pre {
         if (!Number.isInteger(num(id)) || num(id) < 1 || num(id) > 3600) return fail("LED page durations must be 1–3600 whole seconds.");
       }
       if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
+      if (ck("ledBrightnessScheduleEn") &&
+          (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleStart")) ||
+           !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleEnd")) ||
+           v("ledBrightnessScheduleStart") === v("ledBrightnessScheduleEnd"))) {
+        return fail("Brightness schedule requires valid, different start and end times.");
+      }
+      if (!Number.isInteger(num("ledScheduledBrightness")) || num("ledScheduledBrightness") < 25 || num("ledScheduledBrightness") > 100) return fail("Scheduled brightness must be 25–100 percent.");
+      if (ck("ledThermalEn") && num("sensType") !== 2) return fail("Thermal protection at 75°C requires the DS18B20 sensor type. DHT11/DHT22 cannot be used for this cutoff.");
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledScheduleStart")) ||
           !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledScheduleEnd")) ||
           (num("ledScheduleMode") === 1 && v("ledScheduleStart") === v("ledScheduleEnd"))) {
@@ -1666,8 +1708,12 @@ pre {
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),
+        brightnessScheduleEnabled: ck("ledBrightnessScheduleEn"),
+        brightnessScheduleStart: v("ledBrightnessScheduleStart"),
+        brightnessScheduleEnd: v("ledBrightnessScheduleEnd"),
+        scheduledBrightnessPercent: num("ledScheduledBrightness"),
+        thermalProtectionEnabled: ck("ledThermalEn"),
         colorMode: num("ledColorMode"),
-        brightness: 32,
         autoColorIntervalSec: num("ledAutoInterval"),
         coldBelowC: num("ledColdBelow"),
         coolBelowC: num("ledCoolBelow"),
