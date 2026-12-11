@@ -277,6 +277,9 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   led["columns"] = cfg.ledClock.columns;
   led["rows"] = cfg.ledClock.rows;
   led["orientation"] = (uint8_t)cfg.ledClock.orientation;
+  led["startCorner"] = (uint8_t)cfg.ledClock.startCorner;
+  led["wiringPattern"] = (uint8_t)cfg.ledClock.wiringPattern;
+  led["reverseOrder"] = cfg.ledClock.reverseOrder;
   led["clockDurationSec"] = cfg.ledClock.clockDurationSec;
   led["dateDurationSec"] = cfg.ledClock.dateDurationSec;
   led["weatherDurationSec"] = cfg.ledClock.weatherDurationSec;
@@ -374,6 +377,9 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["ledClock"]["columns"], 1, 32, "ledClock.columns", err) ||
       !checkInt(doc["ledClock"]["rows"], 1, 32, "ledClock.rows", err) ||
       !checkInt(doc["ledClock"]["orientation"], 0, 1, "ledClock.orientation", err) ||
+      !checkInt(doc["ledClock"]["startCorner"], 0, 3, "ledClock.startCorner", err) ||
+      !checkInt(doc["ledClock"]["wiringPattern"], 0, 1, "ledClock.wiringPattern", err) ||
+      !checkBool(doc["ledClock"]["reverseOrder"], "ledClock.reverseOrder", err) ||
       !checkInt(doc["ledClock"]["clockDurationSec"], 1, 3600, "ledClock.clockDurationSec", err) ||
       !checkInt(doc["ledClock"]["dateDurationSec"], 1, 3600, "ledClock.dateDurationSec", err) ||
       !checkInt(doc["ledClock"]["weatherDurationSec"], 1, 3600, "ledClock.weatherDurationSec", err) ||
@@ -671,6 +677,9 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.columns = led["columns"] | out.ledClock.columns;
     out.ledClock.rows = led["rows"] | out.ledClock.rows;
     out.ledClock.orientation = (LedOrientation)(led["orientation"] | (uint8_t)out.ledClock.orientation);
+    out.ledClock.startCorner = (LedStartCorner)(led["startCorner"] | (uint8_t)out.ledClock.startCorner);
+    out.ledClock.wiringPattern = (LedWiringPattern)(led["wiringPattern"] | (uint8_t)out.ledClock.wiringPattern);
+    out.ledClock.reverseOrder = led["reverseOrder"] | out.ledClock.reverseOrder;
     out.ledClock.clockDurationSec = led["clockDurationSec"] | out.ledClock.clockDurationSec;
     out.ledClock.dateDurationSec = led["dateDurationSec"] | out.ledClock.dateDurationSec;
     out.ledClock.weatherDurationSec = led["weatherDurationSec"] | out.ledClock.weatherDurationSec;
