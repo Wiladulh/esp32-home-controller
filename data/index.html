@@ -1836,7 +1836,7 @@ pre {
       ledBrightnessTimer = null;
     }, 120);
   });
-  $("[data-led-color]").forEach((button) => button.addEventListener("click", () => {
+  $$("[data-led-color]").forEach((button) => button.addEventListener("click", () => {
     const color = button.dataset.ledColor;
     $("#ledDashColor").value = color;
     applyManualLedColor(color);
