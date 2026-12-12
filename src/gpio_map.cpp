@@ -86,7 +86,7 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
   }
   if (cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None) {
     if (cfg.ledThermalSensor.gpio < 0) { err = "LED thermal sensor: GPIO is not set"; return false; }
-    if (cfg.ledThermalSensor.type == SensorType::Ntc100k && !isAdc1Pin(cfg.ledThermalSensor.gpio)) {
+    if (cfg.ledThermalSensor.type == SensorType::Ntc && !isAdc1Pin(cfg.ledThermalSensor.gpio)) {
       err = "LED NTC sensor requires an ADC1 GPIO (GPIO32 or GPIO33); ADC2 is unavailable with Wi-Fi";
       return false;
     }
