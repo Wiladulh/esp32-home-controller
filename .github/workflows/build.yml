@@ -117,9 +117,9 @@ jobs:
         run: |
           set -eu
           B=.pio/build/esp32dev
-          find "$B" -type f -name '*.su' -print -exec cat {} \\; > firmware-stack-usage.txt
+          find "$B" -type f -name '*.su' -print -exec cat {} \; > firmware-stack-usage.txt
           test -s firmware-stack-usage.txt
-          grep -E 'Config.*(begin|fromJson)|setup\\(' firmware-stack-usage.txt || true
+          grep -E 'Config.*(begin|fromJson)|setup\(' firmware-stack-usage.txt || true
 
       - name: Verify generated ESP-IDF configuration
         run: |
