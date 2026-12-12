@@ -261,11 +261,19 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   s["type"] = (uint8_t)cfg.sensor.type;
   s["gpio"] = cfg.sensor.gpio;
   s["intervalSec"] = cfg.sensor.intervalSec;
+  s["ntcNominalOhms"] = cfg.sensor.ntcNominalOhms;
+  s["ntcSeriesOhms"] = cfg.sensor.ntcSeriesOhms;
+  s["ntcBeta"] = cfg.sensor.ntcBeta;
+  s["ntcReferenceC"] = cfg.sensor.ntcReferenceC;
 
   JsonObject ledSensor = doc["ledThermalSensor"].to<JsonObject>();
   ledSensor["type"] = (uint8_t)cfg.ledThermalSensor.type;
   ledSensor["gpio"] = cfg.ledThermalSensor.gpio;
   ledSensor["intervalSec"] = cfg.ledThermalSensor.intervalSec;
+  ledSensor["ntcNominalOhms"] = cfg.ledThermalSensor.ntcNominalOhms;
+  ledSensor["ntcSeriesOhms"] = cfg.ledThermalSensor.ntcSeriesOhms;
+  ledSensor["ntcBeta"] = cfg.ledThermalSensor.ntcBeta;
+  ledSensor["ntcReferenceC"] = cfg.ledThermalSensor.ntcReferenceC;
 
   JsonObject oled = doc["oled"].to<JsonObject>();
   oled["enabled"] = cfg.oled.enabled;
@@ -375,12 +383,16 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkString(doc["fan"]["name"], sizeof(out.fan.name), "fan.name", err) ||
       !checkInt(doc["fan"]["maxSpeed"], 2, 3, "fan.maxSpeed", err) ||
       !checkBool(doc["fan"]["activeHigh"], "fan.activeHigh", err) ||
-      !checkInt(doc["sensor"]["type"], 0, 3, "sensor.type", err) ||
+      !checkInt(doc["sensor"]["type"], 0, 4, "sensor.type", err) ||
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
-      !checkInt(doc["ledThermalSensor"]["type"], 0, 3, "ledThermalSensor.type", err) ||
+      !checkInt(doc["ledThermalSensor"]["type"], 0, 4, "ledThermalSensor.type", err) ||
       !checkInt(doc["ledThermalSensor"]["gpio"], -1, 39, "ledThermalSensor.gpio", err) ||
       !checkInt(doc["ledThermalSensor"]["intervalSec"], 5, 65535, "ledThermalSensor.intervalSec", err) ||
+      !checkInt(doc["ledThermalSensor"]["ntcNominalOhms"], 1000, 1000000, "ledThermalSensor.ntcNominalOhms", err) ||
+      !checkInt(doc["ledThermalSensor"]["ntcSeriesOhms"], 1000, 1000000, "ledThermalSensor.ntcSeriesOhms", err) ||
+      !checkFloat(doc["ledThermalSensor"]["ntcBeta"], 1000.0f, 6000.0f, "ledThermalSensor.ntcBeta", err) ||
+      !checkFloat(doc["ledThermalSensor"]["ntcReferenceC"], -20.0f, 100.0f, "ledThermalSensor.ntcReferenceC", err) ||
       !checkBool(doc["oled"]["enabled"], "oled.enabled", err) ||
       !checkInt(doc["oled"]["driver"], 0, 2, "oled.driver", err) ||
       !checkInt(doc["oled"]["sda"], -1, 39, "oled.sda", err) ||
@@ -492,8 +504,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       return false;
     }
     if ((ledInput["enabled"] | out.ledClock.enabled) && thermalProtectionEnabled &&
-        ledSensorType != (int)SensorType::Ds18b20) {
-      err = "LED thermal protection requires the independent LED sensor to be DS18B20; DHT11/DHT22 are not accepted for the 75 C cutoff";
+        ledSensorType != (int)SensorType::Ds18b20 && ledSensorType != (int)SensorType::Ntc100k) {
+      err = "LED thermal protection requires DS18B20 or calibrated NTC; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
     const float cold = ledInput["coldBelowC"] | out.ledClock.coldBelowC;
@@ -701,6 +713,10 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.sensor.type = (SensorType)(s["type"] | (uint8_t)out.sensor.type);
     out.sensor.gpio = s["gpio"] | out.sensor.gpio;
     out.sensor.intervalSec = s["intervalSec"] | out.sensor.intervalSec;
+    out.sensor.ntcNominalOhms = s["ntcNominalOhms"] | out.sensor.ntcNominalOhms;
+    out.sensor.ntcSeriesOhms = s["ntcSeriesOhms"] | out.sensor.ntcSeriesOhms;
+    out.sensor.ntcBeta = s["ntcBeta"] | out.sensor.ntcBeta;
+    out.sensor.ntcReferenceC = s["ntcReferenceC"] | out.sensor.ntcReferenceC;
   }
 
   JsonObjectConst ledSensor = doc["ledThermalSensor"];
@@ -708,6 +724,10 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledThermalSensor.type = (SensorType)(ledSensor["type"] | (uint8_t)out.ledThermalSensor.type);
     out.ledThermalSensor.gpio = ledSensor["gpio"] | out.ledThermalSensor.gpio;
     out.ledThermalSensor.intervalSec = ledSensor["intervalSec"] | out.ledThermalSensor.intervalSec;
+    out.ledThermalSensor.ntcNominalOhms = ledSensor["ntcNominalOhms"] | out.ledThermalSensor.ntcNominalOhms;
+    out.ledThermalSensor.ntcSeriesOhms = ledSensor["ntcSeriesOhms"] | out.ledThermalSensor.ntcSeriesOhms;
+    out.ledThermalSensor.ntcBeta = ledSensor["ntcBeta"] | out.ledThermalSensor.ntcBeta;
+    out.ledThermalSensor.ntcReferenceC = ledSensor["ntcReferenceC"] | out.ledThermalSensor.ntcReferenceC;
   }
 
   JsonObjectConst oled = doc["oled"];
