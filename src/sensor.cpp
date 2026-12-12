@@ -86,6 +86,8 @@ void begin(bool ledClockEnabled) {
   if (!stateMutex) return;
   const AppConfig cfg = Config::get();
   const SensorCfg& c = cfg.sensor;
+  roomSensorCfg = c;
+  ledSensorCfg = cfg.ledThermalSensor;
   type = c.type;
   pin = c.gpio;
   intervalMs = (uint32_t)std::max<uint16_t>(c.intervalSec, (uint16_t)5) * 1000UL;
