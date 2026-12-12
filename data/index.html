@@ -1333,7 +1333,7 @@ pre {
     const owner = sel.dataset.owner;
     if (!owner) return true;
     if (owner === "sensor") return Number($("#sensType").value) !== 0;
-    if (owner === "ledThermalSensor") return Number($("#ledThermalSensorType").value) !== 0;
+    if (owner === "ledThermalSensor") return $("#ledClockEn").checked && Number($("#ledThermalSensorType").value) !== 0;
     const pirMatch = owner.match(/^r(\d+)pirOwner$/);
     if (pirMatch) {
       const idx = pirMatch[1];
