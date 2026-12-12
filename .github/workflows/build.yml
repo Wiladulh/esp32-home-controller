@@ -50,6 +50,13 @@ jobs:
             -o /tmp/led-clock-logic
           /tmp/led-clock-logic
 
+      - name: Test NTC thermistor conversion (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/ntc_logic.cpp \
+            -o /tmp/ntc-logic
+          /tmp/ntc-logic
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
