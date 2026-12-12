@@ -18,3 +18,11 @@ assert 'prefs.getString(KEY, "")' not in source
 assert "prefs.getString(KEY)" not in source
 
 print("NVS config reads use a bounded heap buffer; unsafe String overload is absent.")
+
+
+# Config::begin must not place a full AppConfig copy on the loopTask stack.
+assert '#include <new>' in source
+assert 'new (std::nothrow) AppConfig{}' in source
+assert 'fromJson(json.c_str(), *loaded, err)' in source
+assert 'delete loaded' in source
+assert 'AppConfig loaded;' not in source
