@@ -17,6 +17,7 @@
 #include "presence.h"
 #include "itag.h"
 #include "mqtt.h"
+#include "led_clock.h"
 
 namespace {
 AsyncWebServer server(80);
@@ -248,6 +249,19 @@ String statusJson() {
   d["mqtt"] = Mqtt::connected();
   d["itag"] = ITag::connected();
   d["itagEnabled"] = cfg.itagEnabled;
+  JsonObject led = d["ledClock"].to<JsonObject>();
+  led["enabled"] = LedClock::enabled();
+  led["mode"] = LedClock::colorMode();
+  led["color"] = LedClock::manualColor();
+  led["brightness"] = LedClock::brightness();
+  led["effectiveBrightness"] = LedClock::effectiveBrightness();
+  led["thermalEnabled"] = LedClock::thermalProtectionEnabled();
+  led["thermalSensorReady"] = LedClock::thermalSensorReady();
+  led["thermalTripped"] = LedClock::thermalTripped();
+  led["thermalSensorType"] = (uint8_t)cfg.ledThermalSensor.type;
+  led["ledSensorReady"] = Sensor::ledThermalIsFresh();
+  if (Sensor::ledThermalIsFresh()) led["ledSensorTemperatureC"] = Sensor::ledThermalTemperature();
+  if (LedClock::thermalSensorReady()) led["temperatureC"] = LedClock::thermalTemperature();
 
   JsonArray rel = d["relays"].to<JsonArray>();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
@@ -283,7 +297,8 @@ String statusJson() {
 
   if (cfg.sensor.type != SensorType::None) {
     JsonObject s = d["sensor"].to<JsonObject>();
-    s["valid"] = Sensor::valid();
+    s["valid"] = Sensor::isFresh();
+    s["stale"] = !Sensor::isFresh();
     s["temp"] = Sensor::lastTemp();
     s["hasHumidity"] = Sensor::hasHumidity();
     s["humidity"] = Sensor::lastHumidity();
@@ -386,6 +401,38 @@ void registerRoutes(bool filesystemReady) {
     int sp = in["speed"] | -1;
     if (sp < 0 || sp > 3) return sendError(req, 400, "speed must be 0..3");
     if (!Fan::setSpeed(sp)) return sendError(req, 409, "fan not enabled or speed above max");
+    sendJson(req, 200, "{\"ok\":true}");
+  }, nullptr, bodyChunk);
+
+  server.on("/api/fan/auto", HTTP_POST, [](AsyncWebServerRequest* req) {
+    const AppConfig cfg = Config::get();
+    if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::resumeAuto()) {
+      return sendError(req, 409, "temperature-based fan automation is not enabled");
+    }
+    sendJson(req, 200, "{\"ok\":true}");
+  });
+
+  // Dashboard-only LED appearance controls; these do not change GPIO or configuration.
+  server.on("/api/led-control", HTTP_POST, [](AsyncWebServerRequest* req) {
+    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    if (!bodyUsable(req, bodyGuard.body)) return;
+    JsonDocument in;
+    if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
+    const bool hasMode = !in["mode"].isNull();
+    const bool hasColor = !in["color"].isNull();
+    const bool hasBrightness = !in["brightness"].isNull();
+    if ((!hasMode && !hasColor && !hasBrightness) ||
+        (hasMode && !in["mode"].is<int>()) ||
+        (hasColor && !in["color"].is<uint32_t>()) ||
+        (hasBrightness && !in["brightness"].is<int>())) {
+      return sendError(req, 400, "invalid LED control fields");
+    }
+    String error;
+    if (!LedClock::setDashboardControls(
+          in["mode"] | 0, in["color"] | 0U, in["brightness"] | 0,
+          hasMode, hasColor, hasBrightness, error)) {
+      return sendError(req, 409, error.c_str());
+    }
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 

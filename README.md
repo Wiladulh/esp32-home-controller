@@ -1,8 +1,8 @@
 # ESP32 Home Controller
 
 Firmware untuk **Wemos D1 mini ESP32** (ESP-WROOM-32, USB micro, flash 4 MB, tanpa PSRAM).
-Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), membaca 1 sensor (DHT22 atau DS18B20),
-dan terhubung ke MQTT lewat WSS (Cloudflare Tunnel).
+Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), mendukung sensor ruangan dan sensor LED independen (DHT11, DHT22, atau DS18B20),
+serta OLED dan matriks WS2812B opsional, selain MQTT lewat WSS.
 
 Firmware ini dibuat khusus untuk board tersebut. Jika board diganti, daftar pin di `src/gpio_map.cpp` harus diubah lalu dibuild ulang.
 
@@ -131,12 +131,13 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 
 ## Dashboard dan Config
 
-- **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan. Bisa dipakai siapa saja di rumah, misalnya saat tombol fisik rusak atau MQTT mati.
+- **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan, serta kontrol warna/kecerahan LED Clock jika modul aktif.
+- **LED Clock** (opsional, default OFF): matriks WS2812B dengan ukuran dan GPIO yang dapat diatur, tampilan HH/MM/SS → DD/MM/YY → cuaca hari ini/besok, durasi per halaman, mode warna Manual/Automatic/Weather-based, dan jadwal aktif. Batas awal 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32. Detail: `docs/LED_CLOCK_SPEC.md`.
 - **Config** (PIN 6 digit): semua pengaturan, termasuk mapping GPIO, WiFi, password AP, MQTT, iTag, sensor, PIN, dan factory reset.
 
 ## MQTT
 
-Tidak ada broker default. Kolom Host tetap tersedia di Config tetapi kosong pada konfigurasi baru; MQTT tidak memulai koneksi sampai pengguna mengisi host broker. Scheme, port, path, kredensial, dan prefix tetap dapat dikonfigurasi. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash. Perubahan default ini tidak menghapus konfigurasi broker yang sudah tersimpan di NVS pada perangkat yang pernah dikonfigurasi.
+Host broker MQTT kosong secara default. Isi host, scheme, port, dan path milik Anda sendiri di Config sebelum MQTT digunakan. Firmware tidak mencoba menghubungkan MQTT jika host kosong. Prefix topik diatur di Config. Isi `set/set` akan menghasilkan topik `set/set/relay1` dan `set/set/fan1`; slash pemisah ditambahkan otomatis sehingga prefix tidak perlu diakhiri slash. Perubahan default ini tidak menghapus konfigurasi broker yang sudah tersimpan di NVS pada perangkat yang pernah dikonfigurasi.
 
 | Topik | Arah | Payload |
 |---|---|---|
@@ -168,10 +169,6 @@ Di aplikasi Android (mqtt), aktifkan TLS/SSL dan WebSocket.
 - Password AP default 11111111. Ganti jika perangkat dipasang di rumah yang ramai.
 - Setiap perangkat sebaiknya memakai PIN unik saat dipasang di rumah lain.
 
-## LED Clock (rencana fitur)
-
-Spesifikasi desain LED Clock WS2812B yang telah disepakati tersedia di [`docs/LED_CLOCK_SPEC.md`](docs/LED_CLOCK_SPEC.md). Dokumen ini adalah acuan implementasi; keberadaan dokumen tidak berarti firmware LED Clock sudah tersedia.
-
 ## Struktur
 
 ```
@@ -185,6 +182,8 @@ src/presence.*    shared PIR input and per-relay hold state
 src/schedule.*    daily schedule engine (WIB) and override arbitration
 src/mqtt.*        esp_mqtt (WSS/WS/TCP)
 src/web.*         AsyncWebServer + JSON API + auth PIN
+src/led_clock.*   WS2812B clock, date, weather, color and schedule
+src/led_clock_logic.h pure matrix mapping and schedule helpers
 src/main.cpp      boot, WiFi STA/AP, NTP, factory reset, loop
 data/index.html   WebUI (Inggris): Dashboard + Config
 ```

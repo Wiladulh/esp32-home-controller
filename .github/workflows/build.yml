@@ -8,16 +8,19 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      build_firmware:
+        description: "Build firmware after running host-side checks"
+        required: true
+        default: true
+        type: boolean
 
 jobs:
-  build:
+  host-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@v1
 
       - name: Test schedule behavior (host)
         run: |
@@ -39,6 +42,56 @@ jobs:
             test/mqtt_state_queue.cpp \
             -o /tmp/mqtt-state-queue
           /tmp/mqtt-state-queue
+
+      - name: Test LED Clock matrix mapping and schedule (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/led_clock_logic.cpp \
+            -o /tmp/led-clock-logic
+          /tmp/led-clock-logic
+
+      - name: Test NTC thermistor conversion (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/ntc_logic.cpp \
+            -o /tmp/ntc-logic
+          /tmp/ntc-logic
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check inline WebUI JavaScript syntax
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html = Path("data/index.html").read_text(encoding="utf-8")
+          scripts = [
+              match.group(1)
+              for match in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.IGNORECASE)
+              if match.group(1).strip()
+          ]
+          if not scripts:
+              raise SystemExit("No inline JavaScript found in data/index.html")
+          Path("/tmp/webui-inline-check.mjs").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/webui-inline-check.mjs
+
+      - name: Check WebUI and GPIO regression guards
+        run: python test/webui_gpio_regression.py
+
+  firmware-build:
+    needs: host-tests
+    if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache PlatformIO packages
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
 
       - uses: actions/setup-python@v5
         with:
@@ -71,24 +124,6 @@ jobs:
       - name: Build LittleFS (WebUI)
         run: pio run -e esp32dev -t buildfs
 
-      - name: Check inline WebUI JavaScript syntax
-        run: |
-          python - <<'PY'
-          import re
-          from pathlib import Path
-
-          html = Path("data/index.html").read_text(encoding="utf-8")
-          scripts = [
-              match.group(1)
-              for match in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.IGNORECASE)
-              if match.group(1).strip()
-          ]
-          if not scripts:
-              raise SystemExit("No inline JavaScript found in data/index.html")
-          Path("/tmp/webui-inline-check.mjs").write_text("\n".join(scripts), encoding="utf-8")
-          PY
-          node --check /tmp/webui-inline-check.mjs
-
       - name: Merge into one flash image (4 MB)
         run: |
           B=.pio/build/esp32dev
@@ -100,11 +135,38 @@ jobs:
             0x310000 $B/littlefs.bin
           cp $B/firmware.bin firmware-app-only.bin
 
+      - name: Prepare exact-build debug symbols
+        run: |
+          set -eu
+          B=.pio/build/esp32dev
+          test -s "$B/firmware.elf"
+          cp "$B/firmware.elf" firmware.elf
+          {
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'platformio_environment=esp32dev\n'
+            printf 'firmware_elf_sha256='
+            sha256sum firmware.elf | cut -d ' ' -f 1
+            printf 'firmware_app_sha256='
+            sha256sum firmware-app-only.bin | cut -d ' ' -f 1
+          } > firmware-build-info.txt
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: esp32-home-controller
           if-no-files-found: error
+          retention-days: 90
           path: |
             full-flash-4MB.bin
             firmware-app-only.bin
+            firmware.elf
+            firmware-build-info.txt
+
+      - name: Upload linker map when generated
+        if: ${{ hashFiles('.pio/build/esp32dev/*.map') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-home-controller-linker-map
+          if-no-files-found: error
+          retention-days: 90
+          path: .pio/build/esp32dev/*.map

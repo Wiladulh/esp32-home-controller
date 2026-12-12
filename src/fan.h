@@ -15,6 +15,7 @@ uint8_t getSpeed();
 uint8_t getCommandedSpeed();
 bool isTransitioning();
 bool manualOverride();
+bool resumeAuto();
 uint8_t maxSpeed();
 bool isEnabled();
 void onChange(ChangeCb cb);

@@ -181,6 +181,17 @@ bool manualOverride() {
   xSemaphoreGive(stateMutex);
   return value;
 }
+bool resumeAuto() {
+  if (!stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const bool accepted = enabled;
+  if (accepted) {
+    manualOverrideActive = false;
+    persistSpeed(pendingActive ? pendingSpeed : speed);
+  }
+  xSemaphoreGive(stateMutex);
+  return accepted;
+}
 bool setAutoSpeedStep(uint8_t target) {
   if (!stateMutex) return false;
   ChangeCb cb;

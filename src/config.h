@@ -8,7 +8,7 @@ constexpr size_t HOST_LEN = 64;
 constexpr size_t SECRET_LEN = 64;
 
 // Sensor types supported in the GPIO map
-enum class SensorType : uint8_t { None = 0, Dht22 = 1, Ds18b20 = 2, Dht11 = 3 };
+enum class SensorType : uint8_t { None = 0, Dht22 = 1, Ds18b20 = 2, Dht11 = 3, Ntc = 4 };
 
 struct RelayScheduleCfg {
   bool enabled = false;
@@ -52,7 +52,13 @@ struct SensorCfg {
   SensorType type = SensorType::None;
   int8_t gpio = -1;
   uint16_t intervalSec = 30;
+  uint32_t ntcNominalOhms = 100000;
+  uint32_t ntcSeriesOhms = 100000;
+  float ntcBeta = 3950.0f;
+  float ntcReferenceC = 25.0f;
 };
+
+using LedThermalSensorCfg = SensorCfg;
 
 struct MqttCfg {
   char scheme[8] = "wss";    // wss (default, via Cloudflare), ws, mqtts, mqtt
@@ -82,6 +88,55 @@ struct OledCfg {
   uint8_t address = 0x3C;
 };
 
+enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
+enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
+enum class LedWiringPattern : uint8_t { Serpentine = 0, Progressive = 1 };
+enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1, Weather = 2 };
+enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
+enum class LedWeatherStyle : uint8_t { Icon = 0, Numeric = 1, Both = 2 };
+
+struct LedClockCfg {
+  bool enabled = false;
+  int8_t gpio = -1;
+  uint8_t columns = 8;
+  uint8_t rows = 15;
+  LedOrientation orientation = LedOrientation::Portrait;
+  LedStartCorner startCorner = LedStartCorner::TopLeft;
+  LedWiringPattern wiringPattern = LedWiringPattern::Serpentine;
+  bool reverseOrder = false;
+  uint16_t clockDurationSec = 15;
+  uint16_t dateDurationSec = 15;
+  uint16_t weatherDurationSec = 15;
+  bool weatherEnabled = false;
+  LedWeatherStyle weatherStyle = LedWeatherStyle::Icon;
+  float latitude = 0.0f;
+  float longitude = 0.0f;
+  uint16_t weatherRefreshSec = 3600;
+  LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
+  char scheduleStart[6] = "18:00";
+  char scheduleEnd[6] = "06:00";
+  LedColorMode colorMode = LedColorMode::Manual;
+  uint32_t manualColor = 0xFFFFFF;
+  uint8_t brightness = 50;  // manual brightness percentage (25..100)
+  bool brightnessScheduleEnabled = false;
+  char brightnessScheduleStart[6] = "22:00";
+  char brightnessScheduleEnd[6] = "06:00";
+  uint8_t scheduledBrightnessPercent = 50;
+  bool thermalProtectionEnabled = false;
+  uint16_t autoColorIntervalSec = 30;
+  float coldBelowC = 18.0f;
+  float coolBelowC = 23.0f;
+  float hotAboveC = 30.0f;
+  float veryHotAboveC = 35.0f;
+  uint32_t colorVeryHot = 0xFF2400;
+  uint32_t colorHot = 0xFF0000;
+  uint32_t colorNormal = 0x00FF40;
+  uint32_t colorCool = 0x00A5FF;
+  uint32_t colorCold = 0x00FFFF;
+  uint32_t colorRain = 0x0080FF;
+  uint32_t colorStorm = 0xA000FF;
+};
+
 struct AppConfig {
   char pin[7] = "123456";    // WebUI PIN (default per user request)
   char hostname[NAME_LEN] = "esp32-home";
@@ -91,7 +146,9 @@ struct AppConfig {
   RelayCfg relays[MAX_RELAYS];
   FanCfg fan;
   SensorCfg sensor;
+  LedThermalSensorCfg ledThermalSensor;
   OledCfg oled;
+  LedClockCfg ledClock;
   bool itagEnabled = false;
   char itagAddr[18] = "";    // "AA:BB:CC:DD:EE:FF"
   bool caEnabled = false;    // reserved: always false in v1 (bundle TLS by default)

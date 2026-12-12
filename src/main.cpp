@@ -19,6 +19,7 @@
 #include "mqtt.h"
 #include "web.h"
 #include "oled_clock.h"
+#include "led_clock.h"
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -36,6 +37,10 @@ uint32_t mqttRetryAtMs = 0;
 constexpr uint32_t MQTT_RETRY_MS = 5000;
 bool safeMode = false;
 uint32_t resetHoldStart = 0;
+
+// Keep the large configuration snapshots out of setup()/loopTask's stack.
+AppConfig bootConfig;
+AppConfig validationConfig;
 
 void logChipInfo() {
   esp_chip_info_t info;
@@ -169,17 +174,42 @@ void setup() {
   // Safety: validate the GPIO map before touching any pin.
   String err;
   std::vector<String> warnings;
-  AppConfig bootConfig = Config::get();
-  if (!GpioMap::validate(bootConfig, err, warnings)) {
-    Serial.printf("GPIO config invalid, running in safe mode: %s\n", err.c_str());
+  bootConfig = Config::get();
+
+  // Validate each optional module by reusing one static scratch snapshot.
+  // AppConfig contains all relay, sensor, OLED, and LED settings; keeping
+  // several copies as setup() locals can exhaust the Arduino loop task stack.
+  validationConfig = bootConfig;
+  validationConfig.oled.enabled = false;
+  validationConfig.ledClock.enabled = false;
+  // The LED thermal sensor belongs to the optional LED module. It must not
+  // make relay/fan core validation fail when LED Clock is disabled.
+  validationConfig.ledThermalSensor.type = SensorType::None;
+  validationConfig.ledThermalSensor.gpio = -1;
+  if (!GpioMap::validate(validationConfig, err, warnings)) {
+    Serial.printf("Core GPIO config invalid, running in safe mode: %s\n", err.c_str());
     safeMode = true;
   }
 
   if (!safeMode && bootConfig.oled.enabled) {
-    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
-                          bootConfig.oled.scl, bootConfig.oled.address,
-                          bootConfig.oled.width, bootConfig.oled.height)) {
-      Serial.println("[oled] initialization failed; continuing without OLED");
+    validationConfig = bootConfig;
+    validationConfig.ledClock.enabled = false;
+    String oledError;
+    std::vector<String> oledWarnings;
+    if (!GpioMap::validate(validationConfig, oledError, oledWarnings)) {
+      Serial.printf("[oled] invalid OLED GPIO configuration; disabling OLED only: %s\n",
+                    oledError.c_str());
+      bootConfig.oled.enabled = false;
+    }
+  }
+  if (!safeMode && bootConfig.ledClock.enabled) {
+    validationConfig = bootConfig;
+    String ledError;
+    std::vector<String> ledWarnings;
+    if (!GpioMap::validate(validationConfig, ledError, ledWarnings)) {
+      Serial.printf("[led-clock] invalid LED GPIO configuration; disabling LED Clock only: %s\n",
+                    ledError.c_str());
+      bootConfig.ledClock.enabled = false;
     }
   }
 
@@ -189,12 +219,27 @@ void setup() {
   if (!safeMode) {
     Relay::begin();
     Fan::begin();
-    Sensor::begin();
+    Sensor::begin(bootConfig.ledClock.enabled);
     TemperatureFan::begin();
     Presence::begin();
     Schedule::begin();
     ITag::begin(onClicks);
   }
+
+  // Optional displays start only after core outputs and peripherals are safe.
+  if (!safeMode && bootConfig.oled.enabled) {
+    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
+                          bootConfig.oled.scl, bootConfig.oled.address,
+                          bootConfig.oled.width, bootConfig.oled.height)) {
+      Serial.println("[oled] initialization failed; continuing without OLED");
+    }
+  }
+  if (!safeMode && bootConfig.ledClock.enabled) {
+    if (!LedClock::begin(bootConfig.ledClock)) {
+      Serial.println("[led-clock] initialization failed; continuing without LED Clock");
+    }
+  }
+
   Relay::onChange(onRelayChange);
   Fan::onChange(onFanChange);
   Sensor::onReading(onSensor);
@@ -227,5 +272,6 @@ void loop() {
   }
   Web::tick();
   OledClock::tick();
+  LedClock::tick();
   delay(5);
 }
