@@ -38,6 +38,10 @@ constexpr uint32_t MQTT_RETRY_MS = 5000;
 bool safeMode = false;
 uint32_t resetHoldStart = 0;
 
+// Keep the large configuration snapshots out of setup()/loopTask's stack.
+AppConfig bootConfig;
+AppConfig validationConfig;
+
 void logChipInfo() {
   esp_chip_info_t info;
   esp_chip_info(&info);
@@ -170,33 +174,35 @@ void setup() {
   // Safety: validate the GPIO map before touching any pin.
   String err;
   std::vector<String> warnings;
-  AppConfig bootConfig = Config::get();
-  AppConfig coreConfig = bootConfig;
-  coreConfig.oled.enabled = false;
-  coreConfig.ledClock.enabled = false;
-  if (!GpioMap::validate(coreConfig, err, warnings)) {
+  bootConfig = Config::get();
+
+  // Validate each optional module by reusing one static scratch snapshot.
+  // AppConfig contains all relay, sensor, OLED, and LED settings; keeping
+  // several copies as setup() locals can exhaust the Arduino loop task stack.
+  validationConfig = bootConfig;
+  validationConfig.oled.enabled = false;
+  validationConfig.ledClock.enabled = false;
+  if (!GpioMap::validate(validationConfig, err, warnings)) {
     Serial.printf("Core GPIO config invalid, running in safe mode: %s\n", err.c_str());
     safeMode = true;
   }
 
   if (!safeMode && bootConfig.oled.enabled) {
-    AppConfig oledConfig = coreConfig;
-    oledConfig.oled = bootConfig.oled;
+    validationConfig = bootConfig;
+    validationConfig.ledClock.enabled = false;
     String oledError;
     std::vector<String> oledWarnings;
-    if (!GpioMap::validate(oledConfig, oledError, oledWarnings)) {
+    if (!GpioMap::validate(validationConfig, oledError, oledWarnings)) {
       Serial.printf("[oled] invalid OLED GPIO configuration; disabling OLED only: %s\n",
                     oledError.c_str());
       bootConfig.oled.enabled = false;
     }
   }
   if (!safeMode && bootConfig.ledClock.enabled) {
-    AppConfig ledConfig = coreConfig;
-    ledConfig.oled = bootConfig.oled;
-    ledConfig.ledClock = bootConfig.ledClock;
+    validationConfig = bootConfig;
     String ledError;
     std::vector<String> ledWarnings;
-    if (!GpioMap::validate(ledConfig, ledError, ledWarnings)) {
+    if (!GpioMap::validate(validationConfig, ledError, ledWarnings)) {
       Serial.printf("[led-clock] invalid LED GPIO configuration; disabling LED Clock only: %s\n",
                     ledError.c_str());
       bootConfig.ledClock.enabled = false;
