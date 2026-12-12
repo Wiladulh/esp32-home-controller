@@ -5,6 +5,7 @@
 #include <Preferences.h>
 #include <string.h>
 #include <stdlib.h>
+#include <new>
 #include <ctype.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -170,14 +171,24 @@ void begin() {
     current = AppConfig{};
     return;
   }
-  AppConfig loaded;
+  // AppConfig is large. Keep the parsed copy off loopTask's 8 KB stack:
+  // Config::begin() calls fromJson(), which has its own validation stack frame.
+  AppConfig* loaded = new (std::nothrow) AppConfig{};
+  if (!loaded) {
+    Serial.println("[cfg] cannot allocate configuration object; using defaults");
+    current = AppConfig{};
+    return;
+  }
+
   String err;
-  if (fromJson(json.c_str(), loaded, err)) {
-    current = loaded;
+  const bool parsed = fromJson(json.c_str(), *loaded, err);
+  if (parsed) {
+    current = *loaded;
   } else {
-    // corrupt config: fall back to defaults so the device still boots
+    Serial.printf("[cfg] stored configuration is invalid: %s; using defaults\\n", err.c_str());
     current = AppConfig{};
   }
+  delete loaded;
 }
 
 AppConfig get() {
