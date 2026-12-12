@@ -182,6 +182,10 @@ void setup() {
   validationConfig = bootConfig;
   validationConfig.oled.enabled = false;
   validationConfig.ledClock.enabled = false;
+  // The LED thermal sensor belongs to the optional LED module. It must not
+  // make relay/fan core validation fail when LED Clock is disabled.
+  validationConfig.ledThermalSensor.type = SensorType::None;
+  validationConfig.ledThermalSensor.gpio = -1;
   if (!GpioMap::validate(validationConfig, err, warnings)) {
     Serial.printf("Core GPIO config invalid, running in safe mode: %s\n", err.c_str());
     safeMode = true;
@@ -215,7 +219,7 @@ void setup() {
   if (!safeMode) {
     Relay::begin();
     Fan::begin();
-    Sensor::begin();
+    Sensor::begin(bootConfig.ledClock.enabled);
     TemperatureFan::begin();
     Presence::begin();
     Schedule::begin();
