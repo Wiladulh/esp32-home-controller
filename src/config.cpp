@@ -4,6 +4,7 @@
 #include <math.h>
 #include <Preferences.h>
 #include <string.h>
+#include <stdlib.h>
 #include <ctype.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -29,18 +30,18 @@ bool readConfigJson(String& output) {
   const size_t length = prefs.getStringLength(KEY);
   if (length == 0) return true;
   if (length > MAX_CONFIG_NVS_STRING_SIZE) {
-    Serial.printf("[cfg] NVS config too large: %u bytes\\n", (unsigned)length);
+    Serial.printf("[cfg] NVS config too large: %u bytes\n", (unsigned)length);
     return false;
   }
 
   char* buffer = static_cast<char*>(malloc(length));
   if (!buffer) {
-    Serial.printf("[cfg] cannot allocate %u-byte NVS config buffer\\n", (unsigned)length);
+    Serial.printf("[cfg] cannot allocate %u-byte NVS config buffer\n", (unsigned)length);
     return false;
   }
 
   const size_t bytesRead = prefs.getString(KEY, buffer, length);
-  const bool terminated = buffer[length - 1] == '\\0' &&
+  const bool terminated = buffer[length - 1] == '\0' &&
                           strnlen(buffer, length) == length - 1;
   const bool readOk = bytesRead == length && terminated;
   if (readOk) output = buffer;
