@@ -9,6 +9,9 @@ assert "malloc(length)" in source
 assert "free(buffer)" in source
 assert "bytesRead == length" in source
 assert "strnlen(buffer, length) == length - 1" in source
+read_check = source.index("const bool readOk = bytesRead == length &&")
+terminator_check = source.index("buffer[length - 1]", read_check)
+assert terminator_check > read_check
 assert "readConfigJson(json)" in source
 assert "readConfigJson(stored)" in source
 assert 'prefs.getString(KEY, "")' not in source
