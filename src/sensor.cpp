@@ -58,7 +58,7 @@ bool readSensor(const SensorCfg& sensorCfg, DHT* dhtSensor, DallasTemperature* d
     temperature = dsSensor->getTempCByIndex(0);
     return temperature != DEVICE_DISCONNECTED_C && isfinite(temperature);
   }
-  if (sensorType == SensorType::Ntc100k && sensorCfg.gpio >= 0) {
+  if (sensorType == SensorType::Ntc && sensorCfg.gpio >= 0) {
     analogSetPinAttenuation((uint8_t)sensorCfg.gpio, ADC_11db);
     uint32_t totalMv = 0;
     constexpr uint8_t SAMPLE_COUNT = 16;
