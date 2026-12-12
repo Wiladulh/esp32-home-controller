@@ -4,13 +4,14 @@ source = Path("src/config.cpp").read_text(encoding="utf-8")
 
 assert "MAX_CONFIG_NVS_STRING_SIZE = 4000" in source
 assert "prefs.getStringLength(KEY)" in source
-assert "prefs.getString(KEY, buffer, length)" in source
-assert "malloc(length)" in source
+assert "const size_t capacity = length + 1;" in source
+assert "malloc(capacity)" in source
+assert "prefs.getString(KEY, buffer, capacity)" in source
 assert "free(buffer)" in source
-assert "bytesRead == length" in source
-assert "strnlen(buffer, length) == length - 1" in source
-read_check = source.index("const bool readOk = bytesRead == length &&")
-terminator_check = source.index("buffer[length - 1]", read_check)
+assert "bytesRead > 0" in source
+assert "strnlen(buffer, capacity)" in source
+read_check = source.index("const size_t bytesRead = prefs.getString(KEY, buffer, capacity);")
+terminator_check = source.index("buffer[capacity - 1] = '\\0';", read_check)
 assert terminator_check > read_check
 assert "readConfigJson(json)" in source
 assert "readConfigJson(stored)" in source
