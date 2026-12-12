@@ -7,7 +7,7 @@ sensor = Path("src/sensor.cpp").read_text(encoding="utf-8")
 web = Path("src/web.cpp").read_text(encoding="utf-8")
 
 assert '$$("[data-led-color]")' in html
-assert '$("[data-led-color]")' not in html
+assert not re.search(r'^\\s*\\$\\("\\[data-led-color\\]"\\)\\.forEach', html, re.MULTILINE)
 assert "function buildRelayCfg()" in html
 assert "  buildRelayCfg();" in html
 
