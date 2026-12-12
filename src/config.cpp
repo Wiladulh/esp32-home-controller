@@ -185,7 +185,7 @@ void begin() {
   if (parsed) {
     current = *loaded;
   } else {
-    Serial.printf("[cfg] stored configuration is invalid: %s; using defaults\\n", err.c_str());
+    Serial.printf("[cfg] stored configuration is invalid: %s; using defaults\n", err.c_str());
     current = AppConfig{};
   }
   delete loaded;
