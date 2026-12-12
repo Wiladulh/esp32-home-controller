@@ -8,7 +8,7 @@ constexpr size_t HOST_LEN = 64;
 constexpr size_t SECRET_LEN = 64;
 
 // Sensor types supported in the GPIO map
-enum class SensorType : uint8_t { None = 0, Dht22 = 1, Ds18b20 = 2, Dht11 = 3 };
+enum class SensorType : uint8_t { None = 0, Dht22 = 1, Ds18b20 = 2, Dht11 = 3, Ntc100k = 4 };
 
 struct RelayScheduleCfg {
   bool enabled = false;
@@ -52,6 +52,10 @@ struct SensorCfg {
   SensorType type = SensorType::None;
   int8_t gpio = -1;
   uint16_t intervalSec = 30;
+  uint32_t ntcNominalOhms = 100000;
+  uint32_t ntcSeriesOhms = 100000;
+  float ntcBeta = 3950.0f;
+  float ntcReferenceC = 25.0f;
 };
 
 using LedThermalSensorCfg = SensorCfg;
