@@ -297,7 +297,8 @@ String statusJson() {
 
   if (cfg.sensor.type != SensorType::None) {
     JsonObject s = d["sensor"].to<JsonObject>();
-    s["valid"] = Sensor::valid();
+    s["valid"] = Sensor::isFresh();
+    s["stale"] = !Sensor::isFresh();
     s["temp"] = Sensor::lastTemp();
     s["hasHumidity"] = Sensor::hasHumidity();
     s["humidity"] = Sensor::lastHumidity();
