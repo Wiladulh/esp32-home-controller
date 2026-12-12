@@ -113,6 +113,14 @@ jobs:
       - name: Build firmware
         run: pio run -e esp32dev
 
+      - name: Collect compiler stack-usage reports
+        run: |
+          set -eu
+          B=.pio/build/esp32dev
+          find "$B" -type f -name '*.su' -print -exec cat {} \\; > firmware-stack-usage.txt
+          test -s firmware-stack-usage.txt
+          grep -E 'Config.*(begin|fromJson)|setup\\(' firmware-stack-usage.txt || true
+
       - name: Verify generated ESP-IDF configuration
         run: |
           test -f sdkconfig.esp32dev
@@ -187,6 +195,7 @@ jobs:
             firmware.elf
             firmware.map
             firmware-build-info.txt
+            firmware-stack-usage.txt
             firmware-platformio-packages.txt
             firmware-python-version.txt
             firmware-platformio-version.txt
