@@ -8,6 +8,8 @@ constexpr int8_t BOARD_PINS[] = {4, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 
 constexpr size_t BOARD_PIN_COUNT = sizeof(BOARD_PINS) / sizeof(BOARD_PINS[0]);
 constexpr const char* BOARD_NAME = "Wemos D1 mini ESP32";
 
+bool isAdc1Pin(int8_t gpio) { return gpio == 32 || gpio == 33; }
+
 bool onBoard(int8_t gpio) {
   for (size_t i = 0; i < BOARD_PIN_COUNT; i++) if (BOARD_PINS[i] == gpio) return true;
   return false;
@@ -84,6 +86,10 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
   }
   if (cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None) {
     if (cfg.ledThermalSensor.gpio < 0) { err = "LED thermal sensor: GPIO is not set"; return false; }
+    if (cfg.ledThermalSensor.type == SensorType::Ntc100k && !isAdc1Pin(cfg.ledThermalSensor.gpio)) {
+      err = "LED NTC sensor requires an ADC1 GPIO (GPIO32 or GPIO33); ADC2 is unavailable with Wi-Fi";
+      return false;
+    }
     const bool samePhysicalSensor = cfg.ledThermalSensor.type == cfg.sensor.type &&
                                     cfg.ledThermalSensor.gpio == cfg.sensor.gpio;
     if (!samePhysicalSensor &&
