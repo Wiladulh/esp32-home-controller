@@ -361,11 +361,13 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
 
   if (!checkString(doc["wifi"]["ssid"], 33, "wifi.ssid", err) ||
       !checkString(doc["wifi"]["pass"], sizeof(out.wifi.pass), "wifi.pass", err) ||
+      !checkBool(doc["wifi"]["clearPass"], "wifi.clearPass", err) ||
       !checkString(doc["mqtt"]["scheme"], sizeof(out.mqtt.scheme), "mqtt.scheme", err) ||
       !checkString(doc["mqtt"]["host"], sizeof(out.mqtt.host), "mqtt.host", err) ||
       !checkString(doc["mqtt"]["path"], sizeof(out.mqtt.path), "mqtt.path", err) ||
       !checkString(doc["mqtt"]["user"], sizeof(out.mqtt.user), "mqtt.user", err) ||
       !checkString(doc["mqtt"]["pass"], sizeof(out.mqtt.pass), "mqtt.pass", err) ||
+      !checkBool(doc["mqtt"]["clearCredentials"], "mqtt.clearCredentials", err) ||
       !checkString(doc["mqtt"]["prefix"], sizeof(out.mqtt.topicPrefix), "mqtt.prefix", err) ||
       !checkBool(doc["mqtt"]["enabled"], "mqtt.enabled", err) ||
       !checkInt(doc["mqtt"]["port"], 1, 65535, "mqtt.port", err) ||
@@ -619,8 +621,11 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
   JsonObjectConst w = doc["wifi"];
   if (!w.isNull()) {
     if (w["ssid"].is<const char*>()) copyStr(out.wifi.ssid, sizeof(out.wifi.ssid), w["ssid"]);
-    if (w["pass"].is<const char*>() && strlen(w["pass"]) > 0)
+    if (w["clearPass"] | false) {
+      out.wifi.pass[0] = '\\0';
+    } else if (w["pass"].is<const char*>() && strlen(w["pass"]) > 0) {
       copyStr(out.wifi.pass, sizeof(out.wifi.pass), w["pass"]);
+    }
   }
 
   JsonObjectConst m = doc["mqtt"];
@@ -637,10 +642,15 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if (m["host"].is<const char*>()) copyStr(out.mqtt.host, sizeof(out.mqtt.host), m["host"]);
     out.mqtt.port = m["port"] | out.mqtt.port;
     if (m["path"].is<const char*>()) copyStr(out.mqtt.path, sizeof(out.mqtt.path), m["path"]);
-    if (m["user"].is<const char*>() && strlen(m["user"]) > 0)
-      copyStr(out.mqtt.user, sizeof(out.mqtt.user), m["user"]);
-    if (m["pass"].is<const char*>() && strlen(m["pass"]) > 0)
-      copyStr(out.mqtt.pass, sizeof(out.mqtt.pass), m["pass"]);
+    if (m["clearCredentials"] | false) {
+      out.mqtt.user[0] = '\\0';
+      out.mqtt.pass[0] = '\\0';
+    } else {
+      if (m["user"].is<const char*>() && strlen(m["user"]) > 0)
+        copyStr(out.mqtt.user, sizeof(out.mqtt.user), m["user"]);
+      if (m["pass"].is<const char*>() && strlen(m["pass"]) > 0)
+        copyStr(out.mqtt.pass, sizeof(out.mqtt.pass), m["pass"]);
+    }
     if (m["prefix"].is<const char*>()) copyStr(out.mqtt.topicPrefix, sizeof(out.mqtt.topicPrefix), m["prefix"]);
   }
 
