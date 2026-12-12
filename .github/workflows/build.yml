@@ -90,12 +90,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@v1
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Cache PlatformIO packages
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
 
       - name: Install PlatformIO and esptool
         run: |
