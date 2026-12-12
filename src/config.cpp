@@ -41,9 +41,9 @@ bool readConfigJson(String& output) {
   }
 
   const size_t bytesRead = prefs.getString(KEY, buffer, length);
-  const bool terminated = buffer[length - 1] == '\0' &&
-                          strnlen(buffer, length) == length - 1;
-  const bool readOk = bytesRead == length && terminated;
+  const bool readOk = bytesRead == length &&
+                      buffer[length - 1] == '\0' &&
+                      strnlen(buffer, length) == length - 1;
   if (readOk) output = buffer;
   free(buffer);
 
