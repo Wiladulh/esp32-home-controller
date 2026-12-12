@@ -72,6 +72,9 @@ jobs:
           PY
           node --check /tmp/webui-inline-check.mjs
 
+      - name: Check WebUI and GPIO regression guards
+        run: python test/webui_gpio_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
