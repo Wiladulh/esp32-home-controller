@@ -573,6 +573,7 @@ pre {
               <div>
                 <label for="wifiPass">WiFi password</label>
                 <input id="wifiPass" type="password" maxlength="63" placeholder="leave blank to keep current">
+                <label class="check"><input type="checkbox" id="clearWifiPass"> Clear saved WiFi password (open network)</label>
               </div>
             </div>
             <div class="row2">
@@ -620,6 +621,7 @@ pre {
               <div>
                 <label for="mqttPass">Password (blank = keep)</label>
                 <input id="mqttPass" type="password" maxlength="63" autocomplete="new-password">
+                <label class="check"><input type="checkbox" id="clearMqttCredentials"> Clear saved MQTT username and password</label>
               </div>
             </div>
             <label for="mqttPrefix">Topic prefix (example: home1/)</label>
@@ -1685,7 +1687,7 @@ pre {
 
     const data = {
       hostname: v("hostname"),
-      wifi: { ssid: v("wifiSsid"), pass: raw("wifiPass") },
+      wifi: { ssid: v("wifiSsid"), pass: raw("wifiPass"), clearPass: ck("clearWifiPass") },
       apPass: ap,
       mqtt: {
         enabled: ck("mqttEn"),
@@ -1695,6 +1697,7 @@ pre {
         path: v("mqttPath"),
         user: raw("mqttUser"),
         pass: raw("mqttPass"),
+        clearCredentials: ck("clearMqttCredentials"),
         prefix: v("mqttPrefix")
       },
       relays: [],
