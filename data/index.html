@@ -520,6 +520,7 @@ pre {
         <span class="muted" id="fanStateTxt">Off</span>
       </div>
       <div class="speeds" id="fanBtns"></div>
+      <button type="button" class="btn secondary hidden" id="fanAutoResume">Resume automatic control</button>
     </div>
   </section>
 
@@ -1129,10 +1130,21 @@ pre {
         box.appendChild(b);
       }
     }
-    $$("#fanBtns button").forEach((b) => {
+    $("#fanBtns button").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.speed) === f.speed);
     });
+    $("#fanAutoResume").classList.toggle("hidden", !f.manualOverride || !f.temperatureAutoEnabled);
   }
+
+  $("#fanAutoResume").addEventListener("click", async () => {
+    try {
+      await api("/api/fan/auto", { body: {} });
+      flash("Automatic fan control resumed");
+    } catch (e) {
+      flash(e.message);
+    }
+    refreshStatus();
+  });
 
   async function setFan(sp) {
     try {
