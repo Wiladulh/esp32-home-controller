@@ -404,6 +404,14 @@ void registerRoutes(bool filesystemReady) {
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
+  server.on("/api/fan/auto", HTTP_POST, [](AsyncWebServerRequest* req) {
+    const AppConfig cfg = Config::get();
+    if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::resumeAuto()) {
+      return sendError(req, 409, "temperature-based fan automation is not enabled");
+    }
+    sendJson(req, 200, "{\"ok\":true}");
+  });
+
   // Dashboard-only LED appearance controls; these do not change GPIO or configuration.
   server.on("/api/led-control", HTTP_POST, [](AsyncWebServerRequest* req) {
     RequestBodyGuard bodyGuard{takeRequestBody(req)};
