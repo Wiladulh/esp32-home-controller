@@ -1,0 +1,17 @@
+from pathlib import Path
+
+source = Path("src/config.cpp").read_text(encoding="utf-8")
+
+assert "MAX_CONFIG_NVS_STRING_SIZE = 4000" in source
+assert "prefs.getStringLength(KEY)" in source
+assert "prefs.getString(KEY, buffer, length)" in source
+assert "malloc(length)" in source
+assert "free(buffer)" in source
+assert "bytesRead == length" in source
+assert "strnlen(buffer, length) == length - 1" in source
+assert "readConfigJson(json)" in source
+assert "readConfigJson(stored)" in source
+assert 'prefs.getString(KEY, "")' not in source
+assert "prefs.getString(KEY)" not in source
+
+print("NVS config reads use a bounded heap buffer; unsafe String overload is absent.")
