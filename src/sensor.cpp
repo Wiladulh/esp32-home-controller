@@ -8,6 +8,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "config.h"
+#include "ntc_logic.h"
 
 namespace {
 SensorType type = SensorType::None;
@@ -38,9 +39,12 @@ float ledTempC = 0;
 DHT* ledDht = nullptr;
 OneWire* ledOneWire = nullptr;
 DallasTemperature* ledDs = nullptr;
+SensorCfg roomSensorCfg;
+SensorCfg ledSensorCfg;
 
-bool readSensor(SensorType sensorType, DHT* dhtSensor, DallasTemperature* dsSensor,
+bool readSensor(const SensorCfg& sensorCfg, DHT* dhtSensor, DallasTemperature* dsSensor,
                 float& temperature, float& humidity, bool& hasHumidity) {
+  const SensorType sensorType = sensorCfg.type;
   hasHumidity = false;
   if ((sensorType == SensorType::Dht22 || sensorType == SensorType::Dht11) && dhtSensor) {
     temperature = dhtSensor->readTemperature();
@@ -53,6 +57,23 @@ bool readSensor(SensorType sensorType, DHT* dhtSensor, DallasTemperature* dsSens
     dsSensor->requestTemperatures();
     temperature = dsSensor->getTempCByIndex(0);
     return temperature != DEVICE_DISCONNECTED_C && isfinite(temperature);
+  }
+  if (sensorType == SensorType::Ntc100k && sensorCfg.gpio >= 0) {
+    analogSetPinAttenuation((uint8_t)sensorCfg.gpio, ADC_11db);
+    uint32_t totalMv = 0;
+    constexpr uint8_t SAMPLE_COUNT = 16;
+    for (uint8_t i = 0; i < SAMPLE_COUNT; ++i) {
+      totalMv += analogReadMilliVolts((uint8_t)sensorCfg.gpio);
+      delay(2);
+    }
+    const double measuredMv = (double)totalMv / SAMPLE_COUNT;
+    double resistance = 0.0;
+    double nextTemperature = 0.0;
+    if (!NtcLogic::resistanceFromDivider(measuredMv, 3300.0, sensorCfg.ntcSeriesOhms, resistance) ||
+        !NtcLogic::temperatureC(resistance, sensorCfg.ntcNominalOhms, sensorCfg.ntcBeta,
+                                sensorCfg.ntcReferenceC, nextTemperature)) return false;
+    temperature = (float)nextTemperature;
+    return true;
   }
   return false;
 }
@@ -125,7 +146,7 @@ void tick() {
     xSemaphoreGive(stateMutex);
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    if (readSensor(type, dht, ds, nextTemp, nextHumidity, nextHasHumidity)) {
+    if (readSensor(roomSensorCfg, dht, ds, nextTemp, nextHumidity, nextHasHumidity)) {
       ReadingCb cb;
       xSemaphoreTake(stateMutex, portMAX_DELAY);
       tempC = nextTemp;
@@ -154,7 +175,7 @@ void tick() {
   if (readLedSensor) {
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    const bool ok = readSensor(ledType, ledDht, ledDs, nextTemp, nextHumidity, nextHasHumidity);
+    const bool ok = readSensor(ledSensorCfg, ledDht, ledDs, nextTemp, nextHumidity, nextHasHumidity);
     xSemaphoreTake(stateMutex, portMAX_DELAY);
     if (ok) {
       ledTempC = nextTemp;
