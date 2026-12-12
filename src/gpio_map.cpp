@@ -82,7 +82,7 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
     if (cfg.sensor.gpio < 0) { err = "Room sensor: GPIO is not set"; return false; }
     if (!claim(used, cfg.sensor.gpio, "Room sensor", err)) return false;
   }
-  if (cfg.ledThermalSensor.type != SensorType::None) {
+  if (cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None) {
     if (cfg.ledThermalSensor.gpio < 0) { err = "LED thermal sensor: GPIO is not set"; return false; }
     const bool samePhysicalSensor = cfg.ledThermalSensor.type == cfg.sensor.type &&
                                     cfg.ledThermalSensor.gpio == cfg.sensor.gpio;
