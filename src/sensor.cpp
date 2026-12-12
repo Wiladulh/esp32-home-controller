@@ -60,7 +60,7 @@ bool readSensor(SensorType sensorType, DHT* dhtSensor, DallasTemperature* dsSens
 
 namespace Sensor {
 
-void begin() {
+void begin(bool ledClockEnabled) {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
   const AppConfig cfg = Config::get();
@@ -85,10 +85,18 @@ void begin() {
   }
 
   const SensorCfg& led = cfg.ledThermalSensor;
-  ledType = led.type;
-  ledPin = led.gpio;
+  ledType = ledClockEnabled ? led.type : SensorType::None;
+  ledPin = ledClockEnabled ? led.gpio : -1;
   ledAliasesRoom = ledType != SensorType::None && ledType == type && ledPin == pin;
-  ledIntervalMs = (uint32_t)std::max<uint16_t>(led.intervalSec, (uint16_t)5) * 1000UL;
+  const bool thermalProtection = ledClockEnabled && cfg.ledClock.thermalProtectionEnabled;
+  const uint16_t configuredLedInterval = std::max<uint16_t>(led.intervalSec, (uint16_t)5);
+  // Thermal protection must never inherit an hours-long telemetry interval.
+  ledIntervalMs = (uint32_t)(thermalProtection
+      ? std::min<uint16_t>(configuredLedInterval, (uint16_t)10)
+      : configuredLedInterval) * 1000UL;
+  if (ledAliasesRoom && thermalProtection) {
+    intervalMs = std::min(intervalMs, ledIntervalMs);
+  }
   ledHaveReading = false;
   ledLastReadMs = 0;
   ledLastSuccessMs = 0;
