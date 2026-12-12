@@ -17,6 +17,13 @@ pins = tuple(int(value.strip()) for value in match.group(1).split(","))
 assert pins == (4, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33), pins
 
 assert "cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None" in gpio
+assert "SensorType::Ntc100k" in gpio
+assert "isAdc1Pin" in gpio
+assert '<option value="4">NTC thermistor (ADC1)</option>' in html
+assert 'id="ledNtcNominal"' in html
+assert 'id="ledNtcSeries"' in html
+assert 'id="ledNtcBeta"' in html
+assert "analogReadMilliVolts" in sensor
 assert "std::min<uint16_t>(configuredLedInterval, (uint16_t)10)" in sensor
 assert 's["valid"] = Sensor::isFresh();' in web
 
