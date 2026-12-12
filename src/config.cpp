@@ -20,6 +20,40 @@ void copyStr(char* dst, size_t cap, const char* src) {
   strlcpy(dst, src ? src : "", cap);
 }
 
+constexpr size_t MAX_CONFIG_NVS_STRING_SIZE = 4000;
+
+// Read NVS through the caller-buffer overload. Arduino-ESP32 3.3.11's
+// String-returning overload allocates a variable-length buffer on the stack.
+bool readConfigJson(String& output) {
+  output = "";
+  const size_t length = prefs.getStringLength(KEY);
+  if (length == 0) return true;
+  if (length > MAX_CONFIG_NVS_STRING_SIZE) {
+    Serial.printf("[cfg] NVS config too large: %u bytes\\n", (unsigned)length);
+    return false;
+  }
+
+  char* buffer = static_cast<char*>(malloc(length));
+  if (!buffer) {
+    Serial.printf("[cfg] cannot allocate %u-byte NVS config buffer\\n", (unsigned)length);
+    return false;
+  }
+
+  const size_t bytesRead = prefs.getString(KEY, buffer, length);
+  const bool terminated = buffer[length - 1] == '\\0' &&
+                          strnlen(buffer, length) == length - 1;
+  const bool readOk = bytesRead == length && terminated;
+  if (readOk) output = buffer;
+  free(buffer);
+
+  if (!readOk || output.length() != length - 1) {
+    output = "";
+    Serial.println("[cfg] NVS config read failed or returned invalid data");
+    return false;
+  }
+  return true;
+}
+
 void writeRelay(JsonObject o, const RelayCfg& r, uint8_t index) {
   o["enabled"] = r.enabled;
   if (r.name[0] != '\0') {
@@ -128,9 +162,10 @@ void begin() {
     Serial.println("[cfg] NVS namespace unavailable; using defaults");
     return;
   }
-  String json = prefs.getString(KEY, "");
+  String json;
+  const bool readOk = readConfigJson(json);
   prefs.end();
-  if (json.length() == 0) {
+  if (!readOk || json.length() == 0) {
     current = AppConfig{};
     return;
   }
@@ -172,7 +207,7 @@ bool save(const AppConfig& cfg) {
   String stored;
   bool readOk = prefs.begin(NS, true);
   if (readOk) {
-    stored = prefs.getString(KEY, "");
+    readOk = readConfigJson(stored);
     prefs.end();
   }
   Serial.printf("[cfg] save: json=%u bytes, nvs wrote=%u, read back=%u, match=%d\n",
