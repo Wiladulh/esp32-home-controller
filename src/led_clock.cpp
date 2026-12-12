@@ -84,7 +84,7 @@ WeatherSnapshot weatherCopy() {
   return copy;
 }
 
-bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
+[[maybe_unused]] bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
   if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) return false;
   char url[256];
   const int n = snprintf(url, sizeof(url),
@@ -144,7 +144,7 @@ bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
 
 bool scheduleAllows(const LedClockCfg& cfg);
 
-void weatherTask(void*) {
+[[maybe_unused]] void weatherTask(void*) {
   uint32_t nextAttempt = 0;
   for (;;) {
     const LedClockCfg cfg = Config::get().ledClock;
@@ -484,7 +484,8 @@ uint32_t pageDuration(Page page) {
 
 Page nextPage(Page page) {
   if (page == Page::Clock) return Page::Date;
-  if (page == Page::Date) return activeCfg.weatherEnabled ? Page::Weather : Page::Clock;
+  // Weather pages are disabled; the cycle is always Clock -> Date -> Clock.
+  if (page == Page::Date) return Page::Clock;
   return Page::Clock;
 }
 
@@ -571,14 +572,8 @@ bool begin(const LedClockCfg& cfg) {
   lastPage = -1;
   render();
 
-  if (cfg.weatherEnabled && !weatherTaskHandle) {
-    const BaseType_t created = xTaskCreatePinnedToCore(
-        weatherTask, "led-weather", 6144, nullptr, 1, &weatherTaskHandle, 0);
-    if (created != pdPASS) {
-      weatherTaskHandle = nullptr;
-      Serial.println("[led-clock] weather task creation failed");
-    }
-  }
+  // Weather is intentionally disabled: the room/LED DHT or DS18B20 sensors
+  // provide temperature, and no HTTPS task is started on the 6 KB stack.
   Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
                 cfg.columns, cfg.rows, count, cfg.gpio, runtimeBrightness);
   return true;
