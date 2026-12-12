@@ -135,22 +135,44 @@ jobs:
             0x310000 $B/littlefs.bin
           cp $B/firmware.bin firmware-app-only.bin
 
-      - name: Prepare exact-build debug symbols
+      - name: Prepare exact-build debug symbols and build manifest
         run: |
           set -eu
           B=.pio/build/esp32dev
           test -s "$B/firmware.elf"
+          MAP_FILE="$(find "$B" -maxdepth 1 -type f -name '*.map' -print -quit)"
+          test -n "$MAP_FILE"
+          test -s "$MAP_FILE"
+
           cp "$B/firmware.elf" firmware.elf
+          cp "$MAP_FILE" firmware.map
+          pio pkg list -e esp32dev --verbose > firmware-platformio-packages.txt
+          python --version > firmware-python-version.txt
+          pio --version > firmware-platformio-version.txt
+          python -m pip freeze > firmware-python-packages.txt
+
           {
-            printf 'commit=%s\n' "$GITHUB_SHA"
-            printf 'platformio_environment=esp32dev\n'
+            printf 'repository=%s\\n' "$GITHUB_REPOSITORY"
+            printf 'commit=%s\\n' "$GITHUB_SHA"
+            printf 'workflow=%s\\n' "$GITHUB_WORKFLOW"
+            printf 'workflow_run_id=%s\\n' "$GITHUB_RUN_ID"
+            printf 'workflow_run_attempt=%s\\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'runner_os=%s\\n' "$RUNNER_OS"
+            printf 'runner_arch=%s\\n' "$RUNNER_ARCH"
+            printf 'platformio_environment=esp32dev\\n'
+            printf 'platform_url='
+            sed -n 's/^platform[[:space:]]*=[[:space:]]*//p' platformio.ini | tail -n 1
             printf 'firmware_elf_sha256='
             sha256sum firmware.elf | cut -d ' ' -f 1
+            printf 'firmware_map_sha256='
+            sha256sum firmware.map | cut -d ' ' -f 1
             printf 'firmware_app_sha256='
             sha256sum firmware-app-only.bin | cut -d ' ' -f 1
+            printf 'full_flash_sha256='
+            sha256sum full-flash-4MB.bin | cut -d ' ' -f 1
           } > firmware-build-info.txt
 
-      - name: Upload artifacts
+      - name: Upload firmware and exact-build debug artifacts
         uses: actions/upload-artifact@v4
         with:
           name: esp32-home-controller
@@ -160,13 +182,10 @@ jobs:
             full-flash-4MB.bin
             firmware-app-only.bin
             firmware.elf
+            firmware.map
             firmware-build-info.txt
-
-      - name: Upload linker map when generated
-        if: ${{ hashFiles('.pio/build/esp32dev/*.map') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: esp32-home-controller-linker-map
-          if-no-files-found: error
-          retention-days: 90
-          path: .pio/build/esp32dev/*.map
+            firmware-platformio-packages.txt
+            firmware-python-version.txt
+            firmware-platformio-version.txt
+            firmware-python-packages.txt
+            sdkconfig.esp32dev
