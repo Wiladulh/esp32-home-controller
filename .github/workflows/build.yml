@@ -85,6 +85,9 @@ jobs:
       - name: Check NVS config read regression guards
         run: python test/config_nvs_read_regression.py
 
+      - name: Check weather is disabled
+        run: python test/weather_disabled_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
