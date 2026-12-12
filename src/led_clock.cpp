@@ -214,9 +214,13 @@ void setThermalCutoffLatched(bool value) {
 }
 
 bool thermalSensorReadyInternal() {
-  if (Sensor::ledThermalType() != SensorType::Ds18b20 || !Sensor::ledThermalIsFresh()) return false;
+  const SensorType sensorType = Sensor::ledThermalType();
+  if ((sensorType != SensorType::Ds18b20 && sensorType != SensorType::Ntc100k) ||
+      !Sensor::ledThermalIsFresh()) return false;
   const float temperature = Sensor::ledThermalTemperature();
-  return isfinite(temperature) && temperature >= -55.0f && temperature <= 125.0f;
+  return isfinite(temperature) &&
+         (sensorType == SensorType::Ntc100k ? (temperature >= -40.0f && temperature <= 150.0f)
+                                            : (temperature >= -55.0f && temperature <= 125.0f));
 }
 
 void updateThermalProtection() {
