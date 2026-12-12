@@ -35,22 +35,27 @@ bool readConfigJson(String& output) {
     return false;
   }
 
-  char* buffer = static_cast<char*>(malloc(length));
+  // getStringLength() may or may not count the terminating NUL depending on
+  // the Arduino-ESP32 release. Allocate one extra byte so the buffer always
+  // fits the stored value, then accept any NUL-terminated result that fits.
+  const size_t capacity = length + 1;
+  char* buffer = static_cast<char*>(malloc(capacity));
   if (!buffer) {
-    Serial.printf("[cfg] cannot allocate %u-byte NVS config buffer\n", (unsigned)length);
+    Serial.printf("[cfg] cannot allocate %u-byte NVS config buffer\n", (unsigned)capacity);
     return false;
   }
 
-  const size_t bytesRead = prefs.getString(KEY, buffer, length);
-  const bool readOk = bytesRead == length &&
-                      buffer[length - 1] == '\0' &&
-                      strnlen(buffer, length) == length - 1;
+  const size_t bytesRead = prefs.getString(KEY, buffer, capacity);
+  buffer[capacity - 1] = '\0';
+  const size_t textLength = strnlen(buffer, capacity);
+  const bool readOk = bytesRead > 0 && textLength > 0 && textLength < capacity;
   if (readOk) output = buffer;
   free(buffer);
 
-  if (!readOk || output.length() != length - 1) {
+  if (!readOk) {
     output = "";
-    Serial.println("[cfg] NVS config read failed or returned invalid data");
+    Serial.printf("[cfg] NVS config read failed: bytes=%u, expected~%u\n",
+                  (unsigned)bytesRead, (unsigned)length);
     return false;
   }
   return true;
