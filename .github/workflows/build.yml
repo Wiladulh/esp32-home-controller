@@ -63,12 +63,12 @@ jobs:
           html = Path("data/index.html").read_text(encoding="utf-8")
           scripts = [
               match.group(1)
-              for match in re.finditer(r"<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", html, re.IGNORECASE)
+              for match in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.IGNORECASE)
               if match.group(1).strip()
           ]
           if not scripts:
               raise SystemExit("No inline JavaScript found in data/index.html")
-          Path("/tmp/webui-inline-check.mjs").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("/tmp/webui-inline-check.mjs").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/webui-inline-check.mjs
 
@@ -97,7 +97,7 @@ jobs:
 
       - name: Pin pioarduino Core for custom_sdkconfig
         run: |
-          printf 'pioarduino==6.2.0\\n' > "$RUNNER_TEMP/uv-constraints.txt"
+          printf 'pioarduino==6.2.0\n' > "$RUNNER_TEMP/uv-constraints.txt"
           echo "UV_CONSTRAINT=$RUNNER_TEMP/uv-constraints.txt" >> "$GITHUB_ENV"
 
       - name: Build firmware
@@ -135,8 +135,8 @@ jobs:
           test -s "$B/firmware.elf"
           cp "$B/firmware.elf" firmware.elf
           {
-            printf 'commit=%s\\n' "$GITHUB_SHA"
-            printf 'platformio_environment=esp32dev\\n'
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'platformio_environment=esp32dev\n'
             printf 'firmware_elf_sha256='
             sha256sum firmware.elf | cut -d ' ' -f 1
             printf 'firmware_app_sha256='
