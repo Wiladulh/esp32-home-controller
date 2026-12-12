@@ -491,7 +491,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       err = "LED brightness schedule requires valid, different HH:MM times";
       return false;
     }
-    if (thermalProtectionEnabled && ledSensorType != (int)SensorType::Ds18b20) {
+    if ((ledInput["enabled"] | out.ledClock.enabled) && thermalProtectionEnabled &&
+        ledSensorType != (int)SensorType::Ds18b20) {
       err = "LED thermal protection requires the independent LED sensor to be DS18B20; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
@@ -622,7 +623,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
   if (!w.isNull()) {
     if (w["ssid"].is<const char*>()) copyStr(out.wifi.ssid, sizeof(out.wifi.ssid), w["ssid"]);
     if (w["clearPass"] | false) {
-      out.wifi.pass[0] = '\\0';
+      out.wifi.pass[0] = '\0';
     } else if (w["pass"].is<const char*>() && strlen(w["pass"]) > 0) {
       copyStr(out.wifi.pass, sizeof(out.wifi.pass), w["pass"]);
     }
@@ -643,8 +644,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.mqtt.port = m["port"] | out.mqtt.port;
     if (m["path"].is<const char*>()) copyStr(out.mqtt.path, sizeof(out.mqtt.path), m["path"]);
     if (m["clearCredentials"] | false) {
-      out.mqtt.user[0] = '\\0';
-      out.mqtt.pass[0] = '\\0';
+      out.mqtt.user[0] = '\0';
+      out.mqtt.pass[0] = '\0';
     } else {
       if (m["user"].is<const char*>() && strlen(m["user"]) > 0)
         copyStr(out.mqtt.user, sizeof(out.mqtt.user), m["user"]);
