@@ -504,7 +504,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       return false;
     }
     if ((ledInput["enabled"] | out.ledClock.enabled) && thermalProtectionEnabled &&
-        ledSensorType != (int)SensorType::Ds18b20 && ledSensorType != (int)SensorType::Ntc100k) {
+        ledSensorType != (int)SensorType::Ds18b20 && ledSensorType != (int)SensorType::Ntc) {
       err = "LED thermal protection requires DS18B20 or calibrated NTC; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
