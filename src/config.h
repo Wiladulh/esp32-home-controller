@@ -146,5 +146,6 @@ const AppConfig& ref();
 bool save(const AppConfig& cfg);       // persists to NVS
 bool resetToDefaults();                // true only after NVS keys are cleared
 String toJson(bool includeSecrets, size_t reserveExtra = 0);
+bool writeJson(bool includeSecrets, char* output, size_t capacity, size_t& written);
 bool fromJson(const char* json, AppConfig& out, String& err);
 }

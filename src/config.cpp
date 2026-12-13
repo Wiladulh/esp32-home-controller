@@ -224,6 +224,104 @@ void readRelay(JsonObjectConst o, RelayCfg& r) {
 
 namespace Config {
 
+void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSecrets) {
+  doc["pin"] = includeSecrets ? cfg.pin : "";
+  doc["apPass"] = includeSecrets ? cfg.apPass : "";
+  doc["hostname"] = cfg.hostname;
+
+  JsonObject w = doc["wifi"].to<JsonObject>();
+  w["ssid"] = cfg.wifi.ssid;
+  w["pass"] = includeSecrets ? cfg.wifi.pass : "";
+
+  JsonObject m = doc["mqtt"].to<JsonObject>();
+  m["enabled"] = cfg.mqtt.enabled;
+  m["scheme"] = cfg.mqtt.scheme;
+  m["host"] = cfg.mqtt.host;
+  m["port"] = cfg.mqtt.port;
+  m["path"] = cfg.mqtt.path;
+  m["user"] = includeSecrets ? cfg.mqtt.user : "";
+  m["pass"] = includeSecrets ? cfg.mqtt.pass : "";
+  m["prefix"] = cfg.mqtt.topicPrefix;
+
+  JsonArray rel = doc["relays"].to<JsonArray>();
+  for (uint8_t i = 0; i < MAX_RELAYS; i++) {
+    writeRelay(rel.add<JsonObject>(), cfg.relays[i], i);
+  }
+
+  JsonObject f = doc["fan"].to<JsonObject>();
+  f["enabled"] = cfg.fan.enabled;
+  f["name"] = cfg.fan.name;
+  f["maxSpeed"] = cfg.fan.maxSpeed;
+  f["activeHigh"] = cfg.fan.activeHigh;
+  JsonArray fg = f["speedGpio"].to<JsonArray>();
+  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) fg.add(cfg.fan.speedGpio[i]);
+
+  JsonObject automatic = f["temperature"].to<JsonObject>();
+  automatic["enabled"] = cfg.fan.temperature.enabled;
+  automatic["hysteresisC"] = cfg.fan.temperature.hysteresisC;
+  JsonArray automaticSpeeds = automatic["speeds"].to<JsonArray>();
+  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) {
+    JsonObject speed = automaticSpeeds.add<JsonObject>();
+    speed["enabled"] = cfg.fan.temperature.speedEnabled[i];
+    speed["thresholdC"] = cfg.fan.temperature.thresholdC[i];
+  }
+
+  JsonObject s = doc["sensor"].to<JsonObject>();
+  s["type"] = (uint8_t)cfg.sensor.type;
+  s["gpio"] = cfg.sensor.gpio;
+  s["intervalSec"] = cfg.sensor.intervalSec;
+  s["ntcNominalOhms"] = cfg.sensor.ntcNominalOhms;
+  s["ntcSeriesOhms"] = cfg.sensor.ntcSeriesOhms;
+  s["ntcBeta"] = cfg.sensor.ntcBeta;
+  s["ntcReferenceC"] = cfg.sensor.ntcReferenceC;
+
+  JsonObject ledSensor = doc["ledThermalSensor"].to<JsonObject>();
+  ledSensor["type"] = (uint8_t)cfg.ledThermalSensor.type;
+  ledSensor["gpio"] = cfg.ledThermalSensor.gpio;
+  ledSensor["intervalSec"] = cfg.ledThermalSensor.intervalSec;
+  ledSensor["ntcNominalOhms"] = cfg.ledThermalSensor.ntcNominalOhms;
+  ledSensor["ntcSeriesOhms"] = cfg.ledThermalSensor.ntcSeriesOhms;
+  ledSensor["ntcBeta"] = cfg.ledThermalSensor.ntcBeta;
+  ledSensor["ntcReferenceC"] = cfg.ledThermalSensor.ntcReferenceC;
+
+  JsonObject oled = doc["oled"].to<JsonObject>();
+  oled["enabled"] = cfg.oled.enabled;
+  oled["driver"] = (uint8_t)cfg.oled.driver;
+  oled["sda"] = cfg.oled.sda;
+  oled["scl"] = cfg.oled.scl;
+  oled["width"] = cfg.oled.width;
+  oled["height"] = cfg.oled.height;
+  oled["address"] = cfg.oled.address;
+
+  JsonObject led = doc["ledClock"].to<JsonObject>();
+  led["enabled"] = cfg.ledClock.enabled;
+  led["gpio"] = cfg.ledClock.gpio;
+  led["columns"] = cfg.ledClock.columns;
+  led["rows"] = cfg.ledClock.rows;
+  led["orientation"] = (uint8_t)cfg.ledClock.orientation;
+  led["startCorner"] = (uint8_t)cfg.ledClock.startCorner;
+  led["wiringPattern"] = (uint8_t)cfg.ledClock.wiringPattern;
+  led["reverseOrder"] = cfg.ledClock.reverseOrder;
+  led["clockDurationSec"] = cfg.ledClock.clockDurationSec;
+  led["dateDurationSec"] = cfg.ledClock.dateDurationSec;
+  led["scheduleMode"] = (uint8_t)cfg.ledClock.scheduleMode;
+  led["scheduleStart"] = cfg.ledClock.scheduleStart;
+  led["scheduleEnd"] = cfg.ledClock.scheduleEnd;
+  led["colorMode"] = (uint8_t)cfg.ledClock.colorMode;
+  led["manualColor"] = cfg.ledClock.manualColor;
+  led["brightness"] = cfg.ledClock.brightness;
+  led["brightnessScheduleEnabled"] = cfg.ledClock.brightnessScheduleEnabled;
+  led["brightnessScheduleStart"] = cfg.ledClock.brightnessScheduleStart;
+  led["brightnessScheduleEnd"] = cfg.ledClock.brightnessScheduleEnd;
+  led["scheduledBrightnessPercent"] = cfg.ledClock.scheduledBrightnessPercent;
+  led["thermalProtectionEnabled"] = cfg.ledClock.thermalProtectionEnabled;
+  led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
+
+  JsonObject it = doc["itag"].to<JsonObject>();
+  it["enabled"] = cfg.itagEnabled;
+  it["addr"] = cfg.itagAddr;
+}
+
 String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveExtra = 0);
 
 void begin() {
@@ -357,101 +455,7 @@ bool resetToDefaults() {
 
 String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveExtra) {
   JsonDocument doc;
-  doc["pin"] = includeSecrets ? cfg.pin : "";
-  doc["apPass"] = includeSecrets ? cfg.apPass : "";
-  doc["hostname"] = cfg.hostname;
-
-  JsonObject w = doc["wifi"].to<JsonObject>();
-  w["ssid"] = cfg.wifi.ssid;
-  w["pass"] = includeSecrets ? cfg.wifi.pass : "";
-
-  JsonObject m = doc["mqtt"].to<JsonObject>();
-  m["enabled"] = cfg.mqtt.enabled;
-  m["scheme"] = cfg.mqtt.scheme;
-  m["host"] = cfg.mqtt.host;
-  m["port"] = cfg.mqtt.port;
-  m["path"] = cfg.mqtt.path;
-  m["user"] = includeSecrets ? cfg.mqtt.user : "";
-  m["pass"] = includeSecrets ? cfg.mqtt.pass : "";
-  m["prefix"] = cfg.mqtt.topicPrefix;
-
-  JsonArray rel = doc["relays"].to<JsonArray>();
-  for (uint8_t i = 0; i < MAX_RELAYS; i++) {
-    writeRelay(rel.add<JsonObject>(), cfg.relays[i], i);
-  }
-
-  JsonObject f = doc["fan"].to<JsonObject>();
-  f["enabled"] = cfg.fan.enabled;
-  f["name"] = cfg.fan.name;
-  f["maxSpeed"] = cfg.fan.maxSpeed;
-  f["activeHigh"] = cfg.fan.activeHigh;
-  JsonArray fg = f["speedGpio"].to<JsonArray>();
-  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) fg.add(cfg.fan.speedGpio[i]);
-
-  JsonObject automatic = f["temperature"].to<JsonObject>();
-  automatic["enabled"] = cfg.fan.temperature.enabled;
-  automatic["hysteresisC"] = cfg.fan.temperature.hysteresisC;
-  JsonArray automaticSpeeds = automatic["speeds"].to<JsonArray>();
-  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) {
-    JsonObject speed = automaticSpeeds.add<JsonObject>();
-    speed["enabled"] = cfg.fan.temperature.speedEnabled[i];
-    speed["thresholdC"] = cfg.fan.temperature.thresholdC[i];
-  }
-
-  JsonObject s = doc["sensor"].to<JsonObject>();
-  s["type"] = (uint8_t)cfg.sensor.type;
-  s["gpio"] = cfg.sensor.gpio;
-  s["intervalSec"] = cfg.sensor.intervalSec;
-  s["ntcNominalOhms"] = cfg.sensor.ntcNominalOhms;
-  s["ntcSeriesOhms"] = cfg.sensor.ntcSeriesOhms;
-  s["ntcBeta"] = cfg.sensor.ntcBeta;
-  s["ntcReferenceC"] = cfg.sensor.ntcReferenceC;
-
-  JsonObject ledSensor = doc["ledThermalSensor"].to<JsonObject>();
-  ledSensor["type"] = (uint8_t)cfg.ledThermalSensor.type;
-  ledSensor["gpio"] = cfg.ledThermalSensor.gpio;
-  ledSensor["intervalSec"] = cfg.ledThermalSensor.intervalSec;
-  ledSensor["ntcNominalOhms"] = cfg.ledThermalSensor.ntcNominalOhms;
-  ledSensor["ntcSeriesOhms"] = cfg.ledThermalSensor.ntcSeriesOhms;
-  ledSensor["ntcBeta"] = cfg.ledThermalSensor.ntcBeta;
-  ledSensor["ntcReferenceC"] = cfg.ledThermalSensor.ntcReferenceC;
-
-  JsonObject oled = doc["oled"].to<JsonObject>();
-  oled["enabled"] = cfg.oled.enabled;
-  oled["driver"] = (uint8_t)cfg.oled.driver;
-  oled["sda"] = cfg.oled.sda;
-  oled["scl"] = cfg.oled.scl;
-  oled["width"] = cfg.oled.width;
-  oled["height"] = cfg.oled.height;
-  oled["address"] = cfg.oled.address;
-
-  JsonObject led = doc["ledClock"].to<JsonObject>();
-  led["enabled"] = cfg.ledClock.enabled;
-  led["gpio"] = cfg.ledClock.gpio;
-  led["columns"] = cfg.ledClock.columns;
-  led["rows"] = cfg.ledClock.rows;
-  led["orientation"] = (uint8_t)cfg.ledClock.orientation;
-  led["startCorner"] = (uint8_t)cfg.ledClock.startCorner;
-  led["wiringPattern"] = (uint8_t)cfg.ledClock.wiringPattern;
-  led["reverseOrder"] = cfg.ledClock.reverseOrder;
-  led["clockDurationSec"] = cfg.ledClock.clockDurationSec;
-  led["dateDurationSec"] = cfg.ledClock.dateDurationSec;
-  led["scheduleMode"] = (uint8_t)cfg.ledClock.scheduleMode;
-  led["scheduleStart"] = cfg.ledClock.scheduleStart;
-  led["scheduleEnd"] = cfg.ledClock.scheduleEnd;
-  led["colorMode"] = (uint8_t)cfg.ledClock.colorMode;
-  led["manualColor"] = cfg.ledClock.manualColor;
-  led["brightness"] = cfg.ledClock.brightness;
-  led["brightnessScheduleEnabled"] = cfg.ledClock.brightnessScheduleEnabled;
-  led["brightnessScheduleStart"] = cfg.ledClock.brightnessScheduleStart;
-  led["brightnessScheduleEnd"] = cfg.ledClock.brightnessScheduleEnd;
-  led["scheduledBrightnessPercent"] = cfg.ledClock.scheduledBrightnessPercent;
-  led["thermalProtectionEnabled"] = cfg.ledClock.thermalProtectionEnabled;
-  led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
-
-  JsonObject it = doc["itag"].to<JsonObject>();
-  it["enabled"] = cfg.itagEnabled;
-  it["addr"] = cfg.itagAddr;
+  populateConfigJson(doc, cfg, includeSecrets);
 
   String out;
   const size_t jsonSize = measureJson(doc);
@@ -467,6 +471,23 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveE
     return String();
   }
   return out;
+}
+
+bool writeJson(bool includeSecrets, char* output, size_t capacity, size_t& written) {
+  written = 0;
+  if (!output || capacity == 0) return false;
+  const AppConfig snapshot = get();
+  JsonDocument doc;
+  populateConfigJson(doc, snapshot, includeSecrets);
+  if (doc.overflowed()) return false;
+  const size_t jsonSize = measureJson(doc);
+  if (jsonSize >= capacity) return false;
+  written = serializeJson(doc, output, capacity);
+  if (written != jsonSize) {
+    written = 0;
+    return false;
+  }
+  return true;
 }
 
 String toJson(bool includeSecrets, size_t reserveExtra) {

@@ -5,6 +5,8 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <atomic>
+#include <algorithm>
+#include <cstring>
 #include <new>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -162,6 +164,12 @@ struct ConfigJob {
 
 ConfigJob configJob;
 SemaphoreHandle_t configJobMutex = nullptr;
+constexpr size_t CONFIG_RESPONSE_CAPACITY = 6144;
+char configResponseBuffer[CONFIG_RESPONSE_CAPACITY];
+size_t configResponseLength = 0;
+bool configResponseBusy = false;
+uint32_t configResponseStartedAt = 0;
+portMUX_TYPE configResponseMux = portMUX_INITIALIZER_UNLOCKED;
 
 bool queueConfigSave(const RequestBody* body) {
   if (!configJobMutex || !body) return false;
@@ -323,26 +331,30 @@ String statusJson() {
 }
 
 // Config as shown in the Config tab: secrets blanked, plus board profile and PIN state.
-String configJson() {
-  constexpr size_t CONFIG_METADATA_RESERVE = 320;
-  String out = Config::toJson(false, CONFIG_METADATA_RESERVE);
-  if (out.isEmpty() || !out.endsWith("}")) return String();
-  out.remove(out.length() - 1);
+bool configJson(size_t& length) {
+  if (!Config::writeJson(false, configResponseBuffer, sizeof(configResponseBuffer), length) ||
+      length == 0 || configResponseBuffer[length - 1] != '}') return false;
+  --length;
 
-  char metadata[CONFIG_METADATA_RESERVE];
-  size_t used = snprintf(metadata, sizeof(metadata),
+  size_t remaining = sizeof(configResponseBuffer) - length;
+  size_t used = snprintf(configResponseBuffer + length, remaining,
                          ",\"defaultPin\":%s,\"board\":{\"name\":\"%s\",\"pins\":[",
                          strcmp(Config::get().pin, DEFAULT_PIN) == 0 ? "true" : "false",
                          GpioMap::boardName());
-  if (used >= sizeof(metadata)) return String();
+  if (used >= remaining) return false;
+  length += used;
   for (size_t i = 0; i < GpioMap::allowedCount(); i++) {
-    const int written = snprintf(metadata + used, sizeof(metadata) - used, "%s%d",
+    remaining = sizeof(configResponseBuffer) - length;
+    const int written = snprintf(configResponseBuffer + length, remaining, "%s%d",
                                  i ? "," : "", (int)GpioMap::allowedPin(i));
-    if (written < 0 || (size_t)written >= sizeof(metadata) - used) return String();
-    used += (size_t)written;
+    if (written < 0 || (size_t)written >= remaining) return false;
+    length += (size_t)written;
   }
-  if (!out.concat(metadata) || !out.concat("]}}")) return String();
-  return out;
+  remaining = sizeof(configResponseBuffer) - length;
+  const int written = snprintf(configResponseBuffer + length, remaining, "]}}");
+  if (written < 0 || (size_t)written >= remaining) return false;
+  length += (size_t)written;
+  return true;
 }
 
 void registerRoutes(bool filesystemReady) {
@@ -459,14 +471,50 @@ void registerRoutes(bool filesystemReady) {
   // ---- PIN protected: config, factory reset, iTag tools
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {
     REQUIRE_AUTH(req);
-    String response = configJson();
-    if (response.isEmpty()) {
-      Serial.printf("[web] config response allocation failed, heap=%u largest=%u\n",
+    bool responseAcquired = false;
+    portENTER_CRITICAL(&configResponseMux);
+    if (!configResponseBusy || millis() - configResponseStartedAt >= 30000) {
+      configResponseBusy = true;
+      configResponseStartedAt = millis();
+      responseAcquired = true;
+    }
+    portEXIT_CRITICAL(&configResponseMux);
+    if (!responseAcquired) {
+      return sendError(req, 503, "configuration response is already in progress");
+    }
+    if (!configJson(configResponseLength)) {
+      portENTER_CRITICAL(&configResponseMux);
+      configResponseBusy = false;
+      portEXIT_CRITICAL(&configResponseMux);
+      Serial.printf("[web] config response serialization failed, heap=%u largest=%u\n",
                     (unsigned)ESP.getFreeHeap(),
                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-      return sendError(req, 503, "not enough contiguous memory to load configuration");
+      return sendError(req, 503, "configuration could not be serialized");
     }
-    sendJson(req, 200, response);
+    AsyncWebServerResponse* response = req->beginChunkedResponse(
+        "application/json", [](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+          if (index >= configResponseLength) {
+            portENTER_CRITICAL(&configResponseMux);
+            configResponseBusy = false;
+            portEXIT_CRITICAL(&configResponseMux);
+            return 0;
+          }
+          const size_t count = std::min(maxLen, configResponseLength - index);
+          memcpy(buffer, configResponseBuffer + index, count);
+          if (index + count >= configResponseLength) {
+            portENTER_CRITICAL(&configResponseMux);
+            configResponseBusy = false;
+            portEXIT_CRITICAL(&configResponseMux);
+          }
+          return count;
+        });
+    if (!response) {
+      portENTER_CRITICAL(&configResponseMux);
+      configResponseBusy = false;
+      portEXIT_CRITICAL(&configResponseMux);
+      return sendError(req, 503, "configuration response could not be started");
+    }
+    req->send(response);
   });
 
   server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* req) {
