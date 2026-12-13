@@ -189,14 +189,21 @@ jobs:
             sha256sum full-flash-4MB.bin | cut -d ' ' -f 1
           } > firmware-build-info.txt
 
-      - name: Upload firmware and exact-build debug artifacts
+      - name: Upload flashable firmware
         uses: actions/upload-artifact@v4
         with:
-          name: esp32-home-controller
+          name: full-flash-4MB
+          if-no-files-found: error
+          retention-days: 90
+          path: full-flash-4MB.bin
+
+      - name: Upload debug artifacts (ELF, map, app-only image)
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-home-controller-debug
           if-no-files-found: error
           retention-days: 90
           path: |
-            full-flash-4MB.bin
             firmware-app-only.bin
             firmware.elf
             firmware.map
