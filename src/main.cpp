@@ -142,6 +142,11 @@ void tickNetwork() {
       if (!timeSynced) {
         timeSynced = true;
         Serial.println("NTP synced.");
+        struct tm wall{};
+        localtime_r(&now, &wall);
+        Serial.printf("[time] device clock %04d-%02d-%02d %02d:%02d:%02d (epoch %ld)\n",
+                      wall.tm_year + 1900, wall.tm_mon + 1, wall.tm_mday,
+                      wall.tm_hour, wall.tm_min, wall.tm_sec, (long)now);
       }
       if (static_cast<int32_t>(millis() - mqttRetryAtMs) >= 0) {
         mqttStarted = Mqtt::begin();

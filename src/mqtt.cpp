@@ -269,6 +269,14 @@ bool begin() {
   // Reconnects are driven by Mqtt::tick() with backoff; esp-mqtt must not retry on its own.
   mc.network.disable_auto_reconnect = true;
 
+  {
+    const time_t epoch = time(nullptr);
+    struct tm wall{};
+    localtime_r(&epoch, &wall);
+    Serial.printf("[time] MQTT start clock %04d-%02d-%02d %02d:%02d:%02d\n",
+                  wall.tm_year + 1900, wall.tm_mon + 1, wall.tm_mday,
+                  wall.tm_hour, wall.tm_min, wall.tm_sec);
+  }
   Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\n",
                 cfg.mqtt.scheme, cfg.mqtt.host, cfg.mqtt.port,
                 cfg.mqtt.path, cfg.mqtt.topicPrefix);
