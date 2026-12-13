@@ -5,8 +5,6 @@
 
 #include <Adafruit_NeoPixel.h>
 #include <esp_heap_caps.h>
-#include <ArduinoJson.h>
-#include <WiFi.h>
 #include <memory>
 #include <new>
 #include <time.h>
@@ -16,7 +14,6 @@
 
 namespace {
 
-constexpr uint32_t WEATHER_STALE_AFTER_MS = 6UL * 60UL * 60UL * 1000UL;
 constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
@@ -38,38 +35,7 @@ uint32_t thermalCoolSinceMs = 0;
 portMUX_TYPE thermalMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE controlMux = portMUX_INITIALIZER_UNLOCKED;
 
-enum class Page : uint8_t { Clock, Date, Weather };
-
-struct WeatherSnapshot {
-  bool valid = false;
-  int todayCode = -1;
-  int tomorrowCode = -1;
-  float todayMax = 0.0f;
-  float tomorrowMax = 0.0f;
-  uint32_t updatedAtMs = 0;
-};
-WeatherSnapshot weather;
-portMUX_TYPE weatherMux = portMUX_INITIALIZER_UNLOCKED;
-
-uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
-  return (static_cast<uint32_t>(r) << 16) |
-         (static_cast<uint32_t>(g) << 8) | b;
-}
-
-uint8_t red(uint32_t c) { return static_cast<uint8_t>((c >> 16) & 0xFF); }
-uint8_t green(uint32_t c) { return static_cast<uint8_t>((c >> 8) & 0xFF); }
-uint8_t blue(uint32_t c) { return static_cast<uint8_t>(c & 0xFF); }
-
-WeatherSnapshot weatherCopy() {
-  WeatherSnapshot copy;
-  portENTER_CRITICAL(&weatherMux);
-  copy = weather;
-  portEXIT_CRITICAL(&weatherMux);
-  if (copy.valid && static_cast<uint32_t>(millis() - copy.updatedAtMs) > WEATHER_STALE_AFTER_MS) {
-    copy.valid = false;
-  }
-  return copy;
-}
+enum class Page : uint8_t { Clock, Date };
 
 bool parseTime(const char* value, int& minutes) {
   if (!value || strlen(value) != 5 || value[2] != ':') return false;
@@ -183,19 +149,7 @@ uint32_t currentColor() {
     const uint32_t interval = static_cast<uint32_t>(activeCfg.autoColorIntervalSec) * 1000UL;
     return palette[(millis() / interval) % (sizeof(palette) / sizeof(palette[0]))];
   }
-
-  const WeatherSnapshot w = weatherCopy();
-  if (!w.valid) return activeCfg.colorNormal;
-  if (w.todayCode >= 95) return activeCfg.colorStorm;
-  if ((w.todayCode >= 71 && w.todayCode <= 77) || w.todayCode == 85 || w.todayCode == 86)
-    return activeCfg.colorCold;
-  if ((w.todayCode >= 51 && w.todayCode <= 67) ||
-      (w.todayCode >= 80 && w.todayCode <= 82)) return activeCfg.colorRain;
-  if (w.todayMax >= activeCfg.veryHotAboveC) return activeCfg.colorVeryHot;
-  if (w.todayMax >= activeCfg.hotAboveC) return activeCfg.colorHot;
-  if (w.todayMax < activeCfg.coldBelowC) return activeCfg.colorCold;
-  if (w.todayMax < activeCfg.coolBelowC) return activeCfg.colorCool;
-  return activeCfg.colorNormal;
+  return manual;
 }
 
 void setPixel(int x, int y, uint32_t color) {
@@ -243,34 +197,6 @@ void drawPair(int y, int value, uint32_t color, int logicalWidth) {
   }
 }
 
-void drawMinus(int x, int y, uint32_t color) {
-  for (int col = 0; col < 3; ++col) setPixel(x + col, y + 2, color);
-}
-
-void drawWeatherTemperature(int y, int value, uint32_t color, int logicalWidth) {
-  value = value < -99 ? -99 : (value > 99 ? 99 : value);
-  if (value >= 0) {
-    drawPair(y, value, color, logicalWidth);
-    return;
-  }
-
-  const int magnitude = -value;
-  const int tens = magnitude / 10;
-  const int ones = magnitude % 10;
-  if (logicalWidth >= 11) {
-    const int x = (logicalWidth - 11) / 2;
-    drawMinus(x, y, color);
-    drawDigit(x + 4, y, tens, color);
-    drawDigit(x + 8, y, ones, color);
-    return;
-  }
-
-  const int x = (logicalWidth - 3) / 2;
-  const uint8_t frame = static_cast<uint8_t>((millis() / 1000U) % 3U);
-  if (frame == 0) drawMinus(x, y, color);
-  else drawDigit(x, y, frame == 1 ? tens : ones, color);
-}
-
 void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   const int width = landscape ? activeCfg.rows : activeCfg.columns;
@@ -293,102 +219,13 @@ void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   }
 }
 
-void drawWeatherIcon(int x, int y, int w, int h, int code, uint32_t color) {
-  const uint32_t dim = rgb(red(color) / 3, green(color) / 3, blue(color) / 3);
-  if (code == 0 || code == 1) {
-    const int cx = x + w / 2;
-    const int cy = y + h / 2;
-    for (int i = -2; i <= 2; ++i) {
-      setPixel(cx + i, cy, color);
-      if (h > 4) setPixel(cx, cy + i, color);
-    }
-    setPixel(cx - 1, cy - 1, color);
-    setPixel(cx + 1, cy + 1, color);
-    return;
-  }
-  for (int i = 0; i < w; ++i) {
-    const int yy = y + h / 2 + ((i % 3) == 0 ? -1 : 0);
-    setPixel(x + i, yy, dim);
-  }
-  if (code >= 95) {
-    setPixel(x + w / 2, y + h / 2 + 1, color);
-    setPixel(x + w / 2 - 1, y + h / 2 + 2, color);
-    setPixel(x + w / 2, y + h / 2 + 2, color);
-  } else if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
-    const int cx = x + w / 2;
-    const int cy = y + h / 2;
-    setPixel(cx, cy, color);
-    setPixel(cx - 1, cy - 1, color);
-    setPixel(cx + 1, cy - 1, color);
-    setPixel(cx - 1, cy + 1, color);
-    setPixel(cx + 1, cy + 1, color);
-  } else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-    for (int i = 1; i < w; i += 3) {
-      setPixel(x + i, y + h / 2 + 1, color);
-      setPixel(x + i - 1, y + h / 2 + 2, color);
-    }
-  } else {
-    setPixel(x + 1, y + h / 2 - 1, dim);
-    setPixel(x + w - 2, y + h / 2 - 1, dim);
-  }
-}
-
-void drawWeatherPage(uint32_t color) {
-  const WeatherSnapshot w = weatherCopy();
-  const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
-  const int width = landscape ? activeCfg.rows : activeCfg.columns;
-  const int height = landscape ? activeCfg.columns : activeCfg.rows;
-  clearPixels();
-  if (!w.valid) {
-    if (width >= 3 && height >= 5) {
-      drawDigit((width - 3) / 2, (height - 5) / 2, 0, color);
-      setPixel(width / 2, height / 2, color);
-    }
-    return;
-  }
-
-  // "Icons + temperature" alternates complete frames so the two layers never overlap.
-  const bool showIcons = activeCfg.weatherStyle != LedWeatherStyle::Numeric &&
-      (activeCfg.weatherStyle != LedWeatherStyle::Both || ((millis() / 2000U) % 2U) == 0U);
-  const bool showTemps = activeCfg.weatherStyle != LedWeatherStyle::Icon && !showIcons;
-
-  if (!landscape) {
-    const int panelHeight = height / 2;
-    if (showIcons) {
-      drawWeatherIcon(0, 0, width, panelHeight, w.todayCode, color);
-      drawWeatherIcon(0, panelHeight, width, height - panelHeight, w.tomorrowCode, color);
-    }
-    if (showTemps && panelHeight >= 5) {
-      drawWeatherTemperature((panelHeight - 5) / 2,
-          static_cast<int>(lroundf(w.todayMax)), color, width);
-      drawWeatherTemperature(panelHeight + (height - panelHeight - 5) / 2,
-          static_cast<int>(lroundf(w.tomorrowMax)), color, width);
-    }
-  } else {
-    const int panelWidth = width / 2;
-    if (showIcons) {
-      drawWeatherIcon(0, 0, panelWidth, height, w.todayCode, color);
-      drawWeatherIcon(panelWidth, 0, width - panelWidth, height, w.tomorrowCode, color);
-    }
-    if (showTemps && height >= 5) {
-      drawWeatherTemperature((height - 5) / 2,
-          static_cast<int>(lroundf(w.todayMax)), color, panelWidth);
-      drawWeatherTemperature((height - 5) / 2,
-          static_cast<int>(lroundf(w.tomorrowMax)), color, width - panelWidth);
-    }
-  }
-}
-
 uint32_t pageDuration(Page page) {
   if (page == Page::Clock) return static_cast<uint32_t>(activeCfg.clockDurationSec) * 1000UL;
-  if (page == Page::Date) return static_cast<uint32_t>(activeCfg.dateDurationSec) * 1000UL;
-  return static_cast<uint32_t>(activeCfg.weatherDurationSec) * 1000UL;
+  return static_cast<uint32_t>(activeCfg.dateDurationSec) * 1000UL;
 }
 
 Page nextPage(Page page) {
   if (page == Page::Clock) return Page::Date;
-  // Weather pages are disabled; the cycle is always Clock -> Date -> Clock.
-  if (page == Page::Date) return Page::Clock;
   return Page::Clock;
 }
 
@@ -414,9 +251,7 @@ void render() {
   const time_t now = time(nullptr);
   tm local{};
   const bool synced = now >= 1700000000 && localtime_r(&now, &local);
-  if (currentPage == Page::Weather) {
-    drawWeatherPage(color);
-  } else if (synced) {
+  if (synced) {
     drawNumericPage(local, currentPage == Page::Date, color);
   } else {
     clearPixels();
@@ -479,8 +314,6 @@ bool begin(const LedClockCfg& cfg) {
   lastPage = -1;
   render();
 
-  // Weather is intentionally disabled: the room/LED DHT or DS18B20 sensors
-  // provide temperature, and no HTTPS task is started on the 6 KB stack.
   Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
                 cfg.columns, cfg.rows, count, cfg.gpio, runtimeBrightness);
   return true;
@@ -572,8 +405,8 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
     error = "LED Clock is disabled";
     return false;
   }
-  if (hasMode && (mode < 0 || mode > 2)) {
-    error = "color mode must be 0, 1 or 2";
+  if (hasMode && (mode < 0 || mode > 1)) {
+    error = "color mode must be 0 or 1";
     return false;
   }
   if (hasColor && color > 0xFFFFFFUL) {

@@ -91,9 +91,8 @@ struct OledCfg {
 enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
 enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
 enum class LedWiringPattern : uint8_t { Serpentine = 0, Progressive = 1 };
-enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1, Weather = 2 };
+enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1 };
 enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
-enum class LedWeatherStyle : uint8_t { Icon = 0, Numeric = 1, Both = 2 };
 
 struct LedClockCfg {
   bool enabled = false;
@@ -106,12 +105,6 @@ struct LedClockCfg {
   bool reverseOrder = false;
   uint16_t clockDurationSec = 15;
   uint16_t dateDurationSec = 15;
-  uint16_t weatherDurationSec = 15;
-  bool weatherEnabled = false;
-  LedWeatherStyle weatherStyle = LedWeatherStyle::Icon;
-  float latitude = 0.0f;
-  float longitude = 0.0f;
-  uint16_t weatherRefreshSec = 3600;
   LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
   char scheduleStart[6] = "18:00";
   char scheduleEnd[6] = "06:00";
@@ -124,17 +117,6 @@ struct LedClockCfg {
   uint8_t scheduledBrightnessPercent = 50;
   bool thermalProtectionEnabled = false;
   uint16_t autoColorIntervalSec = 30;
-  float coldBelowC = 18.0f;
-  float coolBelowC = 23.0f;
-  float hotAboveC = 30.0f;
-  float veryHotAboveC = 35.0f;
-  uint32_t colorVeryHot = 0xFF2400;
-  uint32_t colorHot = 0xFF0000;
-  uint32_t colorNormal = 0x00FF40;
-  uint32_t colorCool = 0x00A5FF;
-  uint32_t colorCold = 0x00FFFF;
-  uint32_t colorRain = 0x0080FF;
-  uint32_t colorStorm = 0xA000FF;
 };
 
 struct AppConfig {
@@ -163,6 +145,6 @@ AppConfig get();
 const AppConfig& ref();
 bool save(const AppConfig& cfg);       // persists to NVS
 bool resetToDefaults();                // true only after NVS keys are cleared
-String toJson(bool includeSecrets);
+String toJson(bool includeSecrets, size_t reserveExtra = 0);
 bool fromJson(const char* json, AppConfig& out, String& err);
 }

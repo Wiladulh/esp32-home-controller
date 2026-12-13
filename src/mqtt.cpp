@@ -37,6 +37,10 @@ constexpr std::size_t PENDING_STATE_COUNT = MAX_RELAYS + FAN_MAX_SPEEDS;
 MqttPendingStateQueue<PENDING_STATE_COUNT> pendingStates;
 portMUX_TYPE pendingStatesMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t lastPendingRetryMs = 0;
+char pendingSensorTemp[16] = {};
+char pendingSensorHumidity[16] = {};
+bool sensorTempPending = false;
+bool sensorHumidityPending = false;
 
 String topic(const char* suffix) {
   String base = prefix;
@@ -76,6 +80,28 @@ void flushPendingState(std::size_t index) {
 
 void flushPendingStates() {
   for (std::size_t i = 0; i < PENDING_STATE_COUNT; ++i) flushPendingState(i);
+}
+
+void flushPendingSensors() {
+  if (!client || !isConnected.load(std::memory_order_acquire)) return;
+  if (sensorTempPending) {
+    const String t = topic("sensor/temp");
+    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), pendingSensorTemp, 0, 0, 1, true);
+    if (messageId >= 0) {
+      sensorTempPending = false;
+    } else {
+      Serial.printf("[mqtt] sensor enqueue deferred: topic=%s result=%d\n", t.c_str(), messageId);
+    }
+  }
+  if (sensorHumidityPending) {
+    const String t = topic("sensor/humidity");
+    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), pendingSensorHumidity, 0, 0, 1, true);
+    if (messageId >= 0) {
+      sensorHumidityPending = false;
+    } else {
+      Serial.printf("[mqtt] sensor enqueue deferred: topic=%s result=%d\n", t.c_str(), messageId);
+    }
+  }
 }
 
 void queueState(std::size_t index, const char* suffix, const char* payload) {
@@ -343,19 +369,17 @@ void tick() {
   if (now - lastPendingRetryMs < 1000) return;
   lastPendingRetryMs = now;
   flushPendingStates();
+  flushPendingSensors();
 }
 
 void publishSensor(float tempC, float humidity, bool hasHumidity) {
-  if (!client || !isConnected) return;
-  char buf[16];
-  String t = topic("sensor/temp");
-  snprintf(buf, sizeof(buf), "%.1f", tempC);
-  esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 0, 1, true);
+  snprintf(pendingSensorTemp, sizeof(pendingSensorTemp), "%.1f", tempC);
+  sensorTempPending = true;
   if (hasHumidity) {
-    t = topic("sensor/humidity");
-    snprintf(buf, sizeof(buf), "%.1f", humidity);
-    esp_mqtt_client_enqueue(client, t.c_str(), buf, 0, 0, 1, true);
+    snprintf(pendingSensorHumidity, sizeof(pendingSensorHumidity), "%.1f", humidity);
+    sensorHumidityPending = true;
   }
+  flushPendingSensors();
 }
 
 }  // namespace Mqtt

@@ -14,11 +14,14 @@ read_check = source.index("const size_t bytesRead = prefs.getString(KEY, buffer,
 terminator_check = source.index("buffer[capacity - 1] = '\\0';", read_check)
 assert terminator_check > read_check
 assert "readConfigJson(json)" in source
-assert "readConfigJson(stored)" in source
+assert "verifyConfigJsonInPlace(json, readCapacity, storedLength)" in source
+assert "char* buffer = json.begin();" in source
+assert "configFingerprint(buffer, storedLength) == expectedFingerprint" in source
+assert "readConfigJson(stored)" not in source
 assert 'prefs.getString(KEY, "")' not in source
 assert "prefs.getString(KEY)" not in source
 
-print("NVS config reads use a bounded heap buffer; unsafe String overload is absent.")
+print("NVS config reads are bounded and save verification reuses its JSON buffer.")
 
 
 # Config::begin must not place a full AppConfig copy on the loopTask stack.

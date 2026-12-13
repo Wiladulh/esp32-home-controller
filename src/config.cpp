@@ -61,6 +61,72 @@ bool readConfigJson(String& output) {
   return true;
 }
 
+uint64_t configFingerprint(const char* data, size_t length) {
+  uint64_t hash = 14695981039346656037ULL;
+  for (size_t i = 0; i < length; ++i) {
+    hash ^= static_cast<uint8_t>(data[i]);
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+bool verifyConfigJsonInPlace(String& json, size_t capacity, size_t& storedLength) {
+  const size_t expectedLength = json.length();
+  const uint64_t expectedFingerprint = configFingerprint(json.c_str(), expectedLength);
+  const size_t nvsLength = prefs.getStringLength(KEY);
+  if (nvsLength == 0 || nvsLength > expectedLength + 1 || capacity < expectedLength + 1) {
+    Serial.printf("[cfg] NVS config length mismatch: expected=%u, stored=%u\n",
+                  (unsigned)expectedLength, (unsigned)nvsLength);
+    return false;
+  }
+
+  char* buffer = json.begin();
+  const size_t bytesRead = prefs.getString(KEY, buffer, capacity);
+  buffer[capacity - 1] = '\0';
+  storedLength = strnlen(buffer, capacity);
+  const bool matches = bytesRead > 0 && storedLength == expectedLength &&
+                       configFingerprint(buffer, storedLength) == expectedFingerprint;
+  if (!matches) {
+    Serial.printf("[cfg] NVS config verification failed: bytes=%u, expected=%u, actual=%u\n",
+                  (unsigned)bytesRead, (unsigned)expectedLength, (unsigned)storedLength);
+  }
+  return matches;
+}
+
+bool clearLegacyStateNamespace(const char* name) {
+  Preferences statePrefs;
+  if (!statePrefs.begin(name, false)) {
+    Serial.printf("[cfg] cannot open legacy state namespace %s for reset\n", name);
+    return false;
+  }
+  bool hasLegacyState = statePrefs.isKey("speed") || statePrefs.isKey("manual") ||
+                        statePrefs.isKey("max");
+  for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+    char key[4];
+    snprintf(key, sizeof(key), "s%u", i);
+    hasLegacyState = hasLegacyState || statePrefs.isKey(key);
+    snprintf(key, sizeof(key), "g%u", i);
+    hasLegacyState = hasLegacyState || statePrefs.isKey(key);
+    snprintf(key, sizeof(key), "m%u", i);
+    hasLegacyState = hasLegacyState || statePrefs.isKey(key);
+  }
+  for (uint8_t i = 1; i <= FAN_MAX_SPEEDS; ++i) {
+    char key[4];
+    snprintf(key, sizeof(key), "g%u", i);
+    hasLegacyState = hasLegacyState || statePrefs.isKey(key);
+  }
+  if (!hasLegacyState) {
+    statePrefs.end();
+    return true;
+  }
+  const bool cleared = statePrefs.clear();
+  statePrefs.end();
+  if (!cleared) {
+    Serial.printf("[cfg] cannot clear legacy state namespace %s\n", name);
+  }
+  return cleared;
+}
+
 void writeRelay(JsonObject o, const RelayCfg& r, uint8_t index) {
   o["enabled"] = r.enabled;
   if (r.name[0] != '\0') {
@@ -158,7 +224,7 @@ void readRelay(JsonObjectConst o, RelayCfg& r) {
 
 namespace Config {
 
-String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets);
+String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveExtra = 0);
 
 void begin() {
   if (!configMutex) configMutex = xSemaphoreCreateMutex();
@@ -214,6 +280,18 @@ const AppConfig& ref() { return current; }
 
 bool save(const AppConfig& cfg) {
   String json = toJsonUnlocked(cfg, true);
+  const size_t expectedLength = json.length();
+  if (expectedLength == 0 || expectedLength > MAX_CONFIG_NVS_STRING_SIZE) {
+    Serial.printf("[cfg] serialized config size is invalid: %u bytes\n",
+                  (unsigned)expectedLength);
+    return false;
+  }
+  const size_t readCapacity = expectedLength + 2;
+  if (!json.reserve(readCapacity)) {
+    Serial.printf("[cfg] cannot reserve %u-byte config verification buffer\n",
+                  (unsigned)readCapacity);
+    return false;
+  }
   if (!prefs.begin(NS, false)) {
     Serial.println("[cfg] NVS write namespace open failed");
     return false;
@@ -221,17 +299,21 @@ bool save(const AppConfig& cfg) {
   size_t n = prefs.putString(KEY, json);
   prefs.end();
 
-  // Read back only after a successful write-open. A failed read-open is
-  // treated as a failed save rather than as an empty configuration.
-  String stored;
-  bool readOk = prefs.begin(NS, true);
-  if (readOk) {
-    readOk = readConfigJson(stored);
+  size_t storedLength = 0;
+  bool readOk = false;
+  // Reuse the serialized JSON allocation for read-back verification. Holding
+  // a second 3 KB buffer here can fail on the fragmented heap after WSS starts.
+  const bool readOpened = prefs.begin(NS, true);
+  if (readOpened) {
+    readOk = verifyConfigJsonInPlace(json, readCapacity, storedLength);
     prefs.end();
+  } else {
+    Serial.println("[cfg] NVS read-back namespace open failed");
   }
   Serial.printf("[cfg] save: json=%u bytes, nvs wrote=%u, read back=%u, match=%d\n",
-                (unsigned)json.length(), (unsigned)n, (unsigned)stored.length(), (int)(readOk && stored == json));
-  if (n == 0 || !readOk || stored != json) return false;
+                (unsigned)expectedLength, (unsigned)n, (unsigned)storedLength,
+                (int)(readOk && storedLength == expectedLength));
+  if (n == 0 || !readOk || storedLength != expectedLength) return false;
   if (configMutex) {
     xSemaphoreTake(configMutex, portMAX_DELAY);
     current = cfg;
@@ -256,6 +338,11 @@ bool resetToDefaults() {
     Serial.println("[cfg] NVS reset failed; current config retained");
     return false;
   }
+  const bool relayStateCleared = clearLegacyStateNamespace("relaystate");
+  const bool fanStateCleared = clearLegacyStateNamespace("fanstate");
+  if (!relayStateCleared || !fanStateCleared) {
+    Serial.println("[cfg] configuration reset; legacy output state cleanup was incomplete");
+  }
   if (configMutex) {
     xSemaphoreTake(configMutex, portMAX_DELAY);
     current = AppConfig{};
@@ -268,7 +355,7 @@ bool resetToDefaults() {
   return true;
 }
 
-String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
+String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveExtra) {
   JsonDocument doc;
   doc["pin"] = includeSecrets ? cfg.pin : "";
   doc["apPass"] = includeSecrets ? cfg.apPass : "";
@@ -349,12 +436,6 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   led["reverseOrder"] = cfg.ledClock.reverseOrder;
   led["clockDurationSec"] = cfg.ledClock.clockDurationSec;
   led["dateDurationSec"] = cfg.ledClock.dateDurationSec;
-  led["weatherDurationSec"] = cfg.ledClock.weatherDurationSec;
-  led["weatherEnabled"] = cfg.ledClock.weatherEnabled;
-  led["weatherStyle"] = (uint8_t)cfg.ledClock.weatherStyle;
-  led["latitude"] = cfg.ledClock.latitude;
-  led["longitude"] = cfg.ledClock.longitude;
-  led["weatherRefreshSec"] = cfg.ledClock.weatherRefreshSec;
   led["scheduleMode"] = (uint8_t)cfg.ledClock.scheduleMode;
   led["scheduleStart"] = cfg.ledClock.scheduleStart;
   led["scheduleEnd"] = cfg.ledClock.scheduleEnd;
@@ -367,30 +448,30 @@ String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets) {
   led["scheduledBrightnessPercent"] = cfg.ledClock.scheduledBrightnessPercent;
   led["thermalProtectionEnabled"] = cfg.ledClock.thermalProtectionEnabled;
   led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
-  led["coldBelowC"] = cfg.ledClock.coldBelowC;
-  led["coolBelowC"] = cfg.ledClock.coolBelowC;
-  led["hotAboveC"] = cfg.ledClock.hotAboveC;
-  led["veryHotAboveC"] = cfg.ledClock.veryHotAboveC;
-  led["colorVeryHot"] = cfg.ledClock.colorVeryHot;
-  led["colorHot"] = cfg.ledClock.colorHot;
-  led["colorNormal"] = cfg.ledClock.colorNormal;
-  led["colorCool"] = cfg.ledClock.colorCool;
-  led["colorCold"] = cfg.ledClock.colorCold;
-  led["colorRain"] = cfg.ledClock.colorRain;
-  led["colorStorm"] = cfg.ledClock.colorStorm;
 
   JsonObject it = doc["itag"].to<JsonObject>();
   it["enabled"] = cfg.itagEnabled;
   it["addr"] = cfg.itagAddr;
 
   String out;
-  serializeJson(doc, out);
+  const size_t jsonSize = measureJson(doc);
+  if (!out.reserve(jsonSize + reserveExtra)) {
+    Serial.printf("[cfg] cannot allocate %u-byte JSON response buffer\n",
+                  (unsigned)(jsonSize + reserveExtra));
+    return String();
+  }
+  const size_t written = serializeJson(doc, out);
+  if (written != jsonSize) {
+    Serial.printf("[cfg] JSON serialization incomplete: expected=%u written=%u\n",
+                  (unsigned)jsonSize, (unsigned)written);
+    return String();
+  }
   return out;
 }
 
-String toJson(bool includeSecrets) {
+String toJson(bool includeSecrets, size_t reserveExtra) {
   const AppConfig snapshot = get();
-  return toJsonUnlocked(snapshot, includeSecrets);
+  return toJsonUnlocked(snapshot, includeSecrets, reserveExtra);
 }
 
 // Merges JSON into `out`. Missing keys keep their current value.
@@ -464,12 +545,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["ledClock"]["reverseOrder"], "ledClock.reverseOrder", err) ||
       !checkInt(doc["ledClock"]["clockDurationSec"], 1, 3600, "ledClock.clockDurationSec", err) ||
       !checkInt(doc["ledClock"]["dateDurationSec"], 1, 3600, "ledClock.dateDurationSec", err) ||
-      !checkInt(doc["ledClock"]["weatherDurationSec"], 1, 3600, "ledClock.weatherDurationSec", err) ||
-      !checkBool(doc["ledClock"]["weatherEnabled"], "ledClock.weatherEnabled", err) ||
-      !checkInt(doc["ledClock"]["weatherStyle"], 0, 2, "ledClock.weatherStyle", err) ||
-      !checkFloat(doc["ledClock"]["latitude"], -90.0f, 90.0f, "ledClock.latitude", err) ||
-      !checkFloat(doc["ledClock"]["longitude"], -180.0f, 180.0f, "ledClock.longitude", err) ||
-      !checkInt(doc["ledClock"]["weatherRefreshSec"], 300, 86400, "ledClock.weatherRefreshSec", err) ||
       !checkInt(doc["ledClock"]["scheduleMode"], 0, 2, "ledClock.scheduleMode", err) ||
       !checkString(doc["ledClock"]["scheduleStart"], 6, "ledClock.scheduleStart", err) ||
       !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
@@ -482,17 +557,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 25, 100, "ledClock.scheduledBrightnessPercent", err) ||
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
-      !checkFloat(doc["ledClock"]["coldBelowC"], -40.0f, 60.0f, "ledClock.coldBelowC", err) ||
-      !checkFloat(doc["ledClock"]["coolBelowC"], -40.0f, 60.0f, "ledClock.coolBelowC", err) ||
-      !checkFloat(doc["ledClock"]["hotAboveC"], -40.0f, 80.0f, "ledClock.hotAboveC", err) ||
-      !checkFloat(doc["ledClock"]["veryHotAboveC"], -40.0f, 80.0f, "ledClock.veryHotAboveC", err) ||
-      !checkInt(doc["ledClock"]["colorVeryHot"], 0, 0xFFFFFF, "ledClock.colorVeryHot", err) ||
-      !checkInt(doc["ledClock"]["colorHot"], 0, 0xFFFFFF, "ledClock.colorHot", err) ||
-      !checkInt(doc["ledClock"]["colorNormal"], 0, 0xFFFFFF, "ledClock.colorNormal", err) ||
-      !checkInt(doc["ledClock"]["colorCool"], 0, 0xFFFFFF, "ledClock.colorCool", err) ||
-      !checkInt(doc["ledClock"]["colorCold"], 0, 0xFFFFFF, "ledClock.colorCold", err) ||
-      !checkInt(doc["ledClock"]["colorRain"], 0, 0xFFFFFF, "ledClock.colorRain", err) ||
-      !checkInt(doc["ledClock"]["colorStorm"], 0, 0xFFFFFF, "ledClock.colorStorm", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -560,14 +624,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if ((ledInput["enabled"] | out.ledClock.enabled) && thermalProtectionEnabled &&
         ledSensorType != (int)SensorType::Ds18b20 && ledSensorType != (int)SensorType::Ntc) {
       err = "LED thermal protection requires DS18B20 or calibrated NTC; DHT11/DHT22 are not accepted for the 75 C cutoff";
-      return false;
-    }
-    const float cold = ledInput["coldBelowC"] | out.ledClock.coldBelowC;
-    const float cool = ledInput["coolBelowC"] | out.ledClock.coolBelowC;
-    const float hot = ledInput["hotAboveC"] | out.ledClock.hotAboveC;
-    const float veryHot = ledInput["veryHotAboveC"] | out.ledClock.veryHotAboveC;
-    if (!(cold < cool && cool < hot && hot < veryHot)) {
-      err = "LED weather thresholds must increase: cold < cool < hot < very hot";
       return false;
     }
     const int ledGpio = ledInput["gpio"] | out.ledClock.gpio;
@@ -807,16 +863,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.reverseOrder = led["reverseOrder"] | out.ledClock.reverseOrder;
     out.ledClock.clockDurationSec = led["clockDurationSec"] | out.ledClock.clockDurationSec;
     out.ledClock.dateDurationSec = led["dateDurationSec"] | out.ledClock.dateDurationSec;
-    out.ledClock.weatherDurationSec = led["weatherDurationSec"] | out.ledClock.weatherDurationSec;
-    out.ledClock.weatherEnabled = led["weatherEnabled"] | out.ledClock.weatherEnabled;
-    out.ledClock.weatherStyle = (LedWeatherStyle)(led["weatherStyle"] | (uint8_t)out.ledClock.weatherStyle);
-    out.ledClock.latitude = led["latitude"] | out.ledClock.latitude;
-    out.ledClock.longitude = led["longitude"] | out.ledClock.longitude;
-    out.ledClock.weatherRefreshSec = led["weatherRefreshSec"] | out.ledClock.weatherRefreshSec;
     out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
     if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
-    out.ledClock.colorMode = (LedColorMode)(led["colorMode"] | (uint8_t)out.ledClock.colorMode);
+    const uint8_t savedColorMode = led["colorMode"] | (uint8_t)out.ledClock.colorMode;
+    out.ledClock.colorMode = static_cast<LedColorMode>(
+        savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
     if (brightnessPercent < 25) brightnessPercent = 25;
@@ -828,17 +880,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.scheduledBrightnessPercent = led["scheduledBrightnessPercent"] | out.ledClock.scheduledBrightnessPercent;
     out.ledClock.thermalProtectionEnabled = led["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
     out.ledClock.autoColorIntervalSec = led["autoColorIntervalSec"] | out.ledClock.autoColorIntervalSec;
-    out.ledClock.coldBelowC = led["coldBelowC"] | out.ledClock.coldBelowC;
-    out.ledClock.coolBelowC = led["coolBelowC"] | out.ledClock.coolBelowC;
-    out.ledClock.hotAboveC = led["hotAboveC"] | out.ledClock.hotAboveC;
-    out.ledClock.veryHotAboveC = led["veryHotAboveC"] | out.ledClock.veryHotAboveC;
-    out.ledClock.colorVeryHot = led["colorVeryHot"] | out.ledClock.colorVeryHot;
-    out.ledClock.colorHot = led["colorHot"] | out.ledClock.colorHot;
-    out.ledClock.colorNormal = led["colorNormal"] | out.ledClock.colorNormal;
-    out.ledClock.colorCool = led["colorCool"] | out.ledClock.colorCool;
-    out.ledClock.colorCold = led["colorCold"] | out.ledClock.colorCold;
-    out.ledClock.colorRain = led["colorRain"] | out.ledClock.colorRain;
-    out.ledClock.colorStorm = led["colorStorm"] | out.ledClock.colorStorm;
   }
 
   // Migrate legacy configurations that used the room DS18B20 for LED cutoff.

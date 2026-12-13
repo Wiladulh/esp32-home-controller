@@ -15,6 +15,10 @@ match = re.search(r"constexpr int8_t BOARD_PINS\[\] = \{([^}]+)\};", gpio)
 assert match, "GPIO allowlist declaration missing"
 pins = tuple(int(value.strip()) for value in match.group(1).split(","))
 assert pins == (4, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33), pins
+assert "bool reservedForPsram(int8_t gpio)" in gpio
+assert "psramFound() && (gpio == 16 || gpio == 17)" in gpio
+assert "bool isAllowed(int8_t gpio) { return onBoard(gpio) && !reservedForPsram(gpio); }" in gpio
+assert "if (!isAllowed(BOARD_PINS[i])) continue;" in gpio
 
 assert "cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None" in gpio
 assert "SensorType::Ntc" in gpio

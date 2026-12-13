@@ -324,17 +324,24 @@ String statusJson() {
 
 // Config as shown in the Config tab: secrets blanked, plus board profile and PIN state.
 String configJson() {
-  JsonDocument d;
-  deserializeJson(d, Config::toJson(false).c_str());
-  d["defaultPin"] = strcmp(Config::get().pin, DEFAULT_PIN) == 0;
-  JsonObject b = d["board"].to<JsonObject>();
-  b["name"] = GpioMap::boardName();
-  JsonArray pins = b["pins"].to<JsonArray>();
+  constexpr size_t CONFIG_METADATA_RESERVE = 320;
+  String out = Config::toJson(false, CONFIG_METADATA_RESERVE);
+  if (out.isEmpty() || !out.endsWith("}")) return String();
+  out.remove(out.length() - 1);
+
+  char metadata[CONFIG_METADATA_RESERVE];
+  size_t used = snprintf(metadata, sizeof(metadata),
+                         ",\"defaultPin\":%s,\"board\":{\"name\":\"%s\",\"pins\":[",
+                         strcmp(Config::get().pin, DEFAULT_PIN) == 0 ? "true" : "false",
+                         GpioMap::boardName());
+  if (used >= sizeof(metadata)) return String();
   for (size_t i = 0; i < GpioMap::allowedCount(); i++) {
-    pins.add((int)GpioMap::allowedPin(i));
+    const int written = snprintf(metadata + used, sizeof(metadata) - used, "%s%d",
+                                 i ? "," : "", (int)GpioMap::allowedPin(i));
+    if (written < 0 || (size_t)written >= sizeof(metadata) - used) return String();
+    used += (size_t)written;
   }
-  String out;
-  serializeJson(d, out);
+  if (!out.concat(metadata) || !out.concat("]}}")) return String();
   return out;
 }
 
@@ -452,7 +459,14 @@ void registerRoutes(bool filesystemReady) {
   // ---- PIN protected: config, factory reset, iTag tools
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {
     REQUIRE_AUTH(req);
-    sendJson(req, 200, configJson());
+    String response = configJson();
+    if (response.isEmpty()) {
+      Serial.printf("[web] config response allocation failed, heap=%u largest=%u\n",
+                    (unsigned)ESP.getFreeHeap(),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+      return sendError(req, 503, "not enough contiguous memory to load configuration");
+    }
+    sendJson(req, 200, response);
   });
 
   server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* req) {
@@ -535,6 +549,22 @@ void registerRoutes(bool filesystemReady) {
   });
 
   if (filesystemReady && LittleFS.exists("/index.html")) {
+    server.on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
+      const String acceptEncoding = req->header("Accept-Encoding");
+      AsyncWebServerResponse* response = nullptr;
+      if (acceptEncoding.indexOf("gzip") >= 0 && LittleFS.exists("/index.html.gz")) {
+        response = req->beginResponse(
+            LittleFS.open("/index.html.gz", "r"), "/index.html", "text/html");
+      } else {
+        response = req->beginResponse(LittleFS, "/index.html", "text/html");
+      }
+      if (!response) {
+        sendError(req, 503, "WebUI file response unavailable");
+        return;
+      }
+      response->addHeader("Vary", "Accept-Encoding");
+      req->send(response);
+    });
     server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
   } else {
     auto sendFallback = [](AsyncWebServerRequest* req) {

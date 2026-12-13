@@ -1,7 +1,6 @@
 #include "relay.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
-#include <Preferences.h>
 #include "config.h"
 #include "relay_policy.h"
 #include <time.h>
@@ -26,29 +25,12 @@ struct State {
 State st[MAX_RELAYS];
 Relay::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
-Preferences statePrefs;
-bool statePrefsReady = false;
 
-void persistState(uint8_t index, const State& state) {
-  if (!statePrefsReady || index >= MAX_RELAYS || state.gpio < 0) return;
-  char stateKey[4];
-  char gpioKey[4];
-  snprintf(stateKey, sizeof(stateKey), "s%u", index);
-  snprintf(gpioKey, sizeof(gpioKey), "g%u", index);
-  char manualKey[4];
-  snprintf(manualKey, sizeof(manualKey), "m%u", index);
-  statePrefs.putChar(gpioKey, state.gpio);
-  statePrefs.putBool(stateKey, state.on);
-  statePrefs.putBool(manualKey, state.manualOverride);
-}
-
-void drive(uint8_t index, State& s, bool on) {
-  const bool changed = s.on != on;
+void drive(State& s, bool on) {
   s.on = on;
   if (s.gpio < 0) return;
   const bool level = (on == s.activeHigh);
   digitalWrite(s.gpio, level ? HIGH : LOW);
-  if (changed) persistState(index, s);
 }
 }  // namespace
 
@@ -57,8 +39,6 @@ namespace Relay {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
-  statePrefsReady = statePrefs.begin("relaystate", false);
-  if (!statePrefsReady) Serial.println("[relay] NVS state namespace unavailable; relay state will not persist");
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const AppConfig& cfg = Config::ref();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
@@ -69,29 +49,13 @@ void begin() {
     s.gpio = r.enabled ? r.gpio : -1;
     s.button = r.enabled ? r.buttonGpio : -1;
     s.activeHigh = r.activeHigh;
-    bool restoreOn = false;
-    if (statePrefsReady && s.gpio >= 0) {
-      char stateKey[4];
-      char gpioKey[4];
-      char manualKey[4];
-      snprintf(stateKey, sizeof(stateKey), "s%u", i);
-      snprintf(gpioKey, sizeof(gpioKey), "g%u", i);
-      snprintf(manualKey, sizeof(manualKey), "m%u", i);
-      const bool mappingMatches = statePrefs.getChar(gpioKey, -2) == s.gpio;
-      if (mappingMatches) {
-        restoreOn = statePrefs.getBool(stateKey, false);
-        s.manualOverride = statePrefs.getBool(manualKey, false);
-      }
-    }
     if (s.gpio >= 0) {
-      const bool level = (restoreOn == s.activeHigh);
+      const bool level = !s.activeHigh;
       // Preload the GPIO output latch before enabling output mode. This avoids
-      // both Arduino's digitalWrite-before-pinMode warning and an active-low
-      // relay pulse while the pin changes from input to output.
+      // both Arduino's digitalWrite-before-pinMode warning and a relay pulse
+      // while the pin changes from input to output. Relays always boot OFF.
       gpio_set_level(static_cast<gpio_num_t>(s.gpio), level ? 1 : 0);
       pinMode(s.gpio, OUTPUT);
-      s.on = restoreOn;
-      if (restoreOn) Serial.printf("[relay] restored relay %u ON on GPIO %d\n", i + 1, s.gpio);
     }
     if (s.button >= 0) {
       pinMode(s.button, INPUT_PULLUP);
@@ -123,7 +87,7 @@ void tick() {
           newState = !state.on;
           state.manualOverride = true;
           state.manualOverrideAt = time(nullptr);
-          drive(i, state, newState);
+          drive(state, newState);
           cb = changeCb;
           changed = true;
         }
@@ -144,10 +108,8 @@ bool set(uint8_t index, bool on) {
     st[index].manualOverrideAt = time(nullptr);
     changed = st[index].on != on;
     if (changed) {
-      drive(index, st[index], on);
+      drive(st[index], on);
       cb = changeCb;
-    } else {
-      persistState(index, st[index]);
     }
   }
   const bool enabled = st[index].enabled;
@@ -166,7 +128,7 @@ bool setAutomatic(uint8_t index, bool on) {
   const bool overridden = st[index].manualOverride;
   changed = RelayPolicy::shouldApplyAutomatic(enabled, overridden, current, on);
   if (changed) {
-    drive(index, st[index], on);
+    drive(st[index], on);
     cb = changeCb;
   } else if (enabled && overridden && current != on) {
     Serial.printf("[relay] automatic %s blocked for relay %u; manual override is active\n",
@@ -185,7 +147,6 @@ void clearManualOverrideAtBoundary(uint8_t index, time_t boundary) {
                                              state.manualOverrideAt, boundary)) {
     state.manualOverride = false;
     state.manualOverrideAt = 0;
-    persistState(index, state);
   }
   xSemaphoreGive(stateMutex);
 }

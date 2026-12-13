@@ -122,6 +122,13 @@ void checkFactoryReset() {
 }
 
 void tickNetwork() {
+  if (net == NetState::Online && WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi disconnected; starting station reconnect.");
+    net = NetState::Connecting;
+    wifiStartMs = millis();
+    WiFi.reconnect();
+  }
+
   if (net == NetState::Connecting) {
     if (WiFi.status() == WL_CONNECTED) {
       Serial.printf("WiFi connected, IP %s\n", WiFi.localIP().toString().c_str());

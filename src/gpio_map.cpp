@@ -14,9 +14,16 @@ bool onBoard(int8_t gpio) {
   for (size_t i = 0; i < BOARD_PIN_COUNT; i++) if (BOARD_PINS[i] == gpio) return true;
   return false;
 }
+bool reservedForPsram(int8_t gpio) {
+  return psramFound() && (gpio == 16 || gpio == 17);
+}
 bool claim(std::vector<std::pair<int8_t, String>>& used, int8_t gpio, const String& who,
            String& err, bool shareInput = false) {
-  if (!onBoard(gpio)) {
+  if (!isAllowed(gpio)) {
+    if (reservedForPsram(gpio)) {
+      err = who + ": GPIO " + String((int)gpio) + " is reserved for PSRAM on this board";
+      return false;
+    }
     err = who + ": GPIO " + String((int)gpio) + " is not available on this board";
     return false;
   }
@@ -40,9 +47,22 @@ bool validTime(const char* value) {
 
 namespace GpioMap {
 const char* boardName() { return BOARD_NAME; }
-size_t allowedCount() { return BOARD_PIN_COUNT; }
-int8_t allowedPin(size_t index) { return index < BOARD_PIN_COUNT ? BOARD_PINS[index] : -1; }
-bool isAllowed(int8_t gpio) { return onBoard(gpio); }
+size_t allowedCount() {
+  size_t count = 0;
+  for (size_t i = 0; i < BOARD_PIN_COUNT; ++i) {
+    if (isAllowed(BOARD_PINS[i])) ++count;
+  }
+  return count;
+}
+int8_t allowedPin(size_t index) {
+  size_t availableIndex = 0;
+  for (size_t i = 0; i < BOARD_PIN_COUNT; ++i) {
+    if (!isAllowed(BOARD_PINS[i])) continue;
+    if (availableIndex++ == index) return BOARD_PINS[i];
+  }
+  return -1;
+}
+bool isAllowed(int8_t gpio) { return onBoard(gpio) && !reservedForPsram(gpio); }
 
 bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) {
   warnings.clear();

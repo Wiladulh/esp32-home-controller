@@ -83,6 +83,9 @@ Dropdown GPIO di WebUI hanya berisi pin berikut:
 
 **4, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33** (13 pin)
 
+GPIO16/17 otomatis disembunyikan dan ditolak bila PSRAM terdeteksi karena dapat
+dipakai oleh memori PSRAM pada varian ESP32 tertentu.
+
 Pin yang tidak tersedia dan tidak muncul di dropdown:
 
 | Pin | Alasan |
@@ -132,7 +135,7 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 ## Dashboard dan Config
 
 - **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan, serta kontrol warna/kecerahan LED Clock jika modul aktif.
-- **LED Clock** (opsional, default OFF): matriks WS2812B dengan ukuran dan GPIO yang dapat diatur, tampilan HH/MM/SS → DD/MM/YY → cuaca hari ini/besok, durasi per halaman, mode warna Manual/Automatic/Weather-based, dan jadwal aktif. Batas awal 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32. Detail: `docs/LED_CLOCK_SPEC.md`.
+- **LED Clock** (opsional, default OFF): matriks WS2812B dengan ukuran dan GPIO yang dapat diatur, tampilan HH/MM/SS → DD/MM/YY, durasi per halaman, mode warna Manual/Automatic, dan jadwal aktif. Cuaca dan warna berbasis cuaca tidak didukung. Batas awal 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32. Detail: `docs/LED_CLOCK_SPEC.md`.
 - **Config** (PIN 6 digit): semua pengaturan, termasuk mapping GPIO, WiFi, password AP, MQTT, iTag, sensor, PIN, dan factory reset.
 
 ## MQTT
@@ -182,7 +185,7 @@ src/presence.*    shared PIR input and per-relay hold state
 src/schedule.*    daily schedule engine (WIB) and override arbitration
 src/mqtt.*        esp_mqtt (WSS/WS/TCP)
 src/web.*         AsyncWebServer + JSON API + auth PIN
-src/led_clock.*   WS2812B clock, date, weather, color and schedule
+src/led_clock.*   WS2812B clock, date, color and schedule
 src/led_clock_logic.h pure matrix mapping and schedule helpers
 src/main.cpp      boot, WiFi STA/AP, NTP, factory reset, loop
 data/index.html   WebUI (Inggris): Dashboard + Config

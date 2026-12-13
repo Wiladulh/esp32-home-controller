@@ -1050,7 +1050,7 @@ pre {
                 </div>
               </details>
 
-              <p class="field-note" style="margin-top:12px">Weather pages are disabled in this firmware. Temperature readings come from the room or LED sensors above.</p>
+              <p class="field-note" style="margin-top:12px">Weather display and weather-based color modes are not supported. LED colors can be manual or automatic.</p>
             </div>
           </div>
         </div>
@@ -1109,7 +1109,6 @@ pre {
   let fanSig = "";
   let statusRefreshing = false;
   let ledBrightnessTimer = null;
-  let preservedLed = {};
 
   const root = document.documentElement;
   $("#themeBtn").addEventListener("click", () => {
@@ -1639,7 +1638,6 @@ pre {
     setSel("oledScl", oled.scl ?? -1);
 
     const led = c.ledClock || {};
-    preservedLed = led;
     setChk("ledClockEn", led.enabled);
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
@@ -1658,7 +1656,7 @@ pre {
     setVal("ledBrightnessScheduleEnd", led.brightnessScheduleEnd ?? "06:00");
     setVal("ledScheduledBrightness", led.scheduledBrightnessPercent ?? 50);
     setChk("ledThermalEn", led.thermalProtectionEnabled ?? false);
-    setVal("ledColorMode", led.colorMode === 2 ? 0 : (led.colorMode ?? 0));
+    setVal("ledColorMode", Math.min(1, led.colorMode ?? 0));
     setVal("ledAutoInterval", led.autoColorIntervalSec ?? 30);
     refreshLedConfigFields();
 
@@ -1694,8 +1692,6 @@ pre {
     const ck = (id) => $("#" + id).checked;
     const num = (id) => Number($("#" + id).value);
     const raw = (id) => $("#" + id).value;
-    const keep = (k, d) => (preservedLed[k] ?? d);
-
     if (!v("hostname")) return fail("Hostname is required.");
     if (ck("oledEn") && (num("oledSda") < 0 || num("oledScl") < 0 || num("oledSda") === num("oledScl"))) {
       return fail("OLED requires two different, available SDA and SCL GPIO pins.");
@@ -1851,13 +1847,6 @@ pre {
         reverseOrder: ck("ledReverseOrder"),
         clockDurationSec: num("ledClockDuration"),
         dateDurationSec: num("ledDateDuration"),
-        // weather is disabled in this firmware: stored values are kept as-is
-        weatherDurationSec: keep("weatherDurationSec", 15),
-        weatherEnabled: false,
-        weatherStyle: keep("weatherStyle", 0),
-        latitude: keep("latitude", 0),
-        longitude: keep("longitude", 0),
-        weatherRefreshSec: keep("weatherRefreshSec", 3600),
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),
@@ -1867,18 +1856,7 @@ pre {
         scheduledBrightnessPercent: num("ledScheduledBrightness"),
         thermalProtectionEnabled: ck("ledThermalEn"),
         colorMode: num("ledColorMode"),
-        autoColorIntervalSec: num("ledAutoInterval"),
-        coldBelowC: keep("coldBelowC", 18),
-        coolBelowC: keep("coolBelowC", 23),
-        hotAboveC: keep("hotAboveC", 30),
-        veryHotAboveC: keep("veryHotAboveC", 35),
-        colorCold: keep("colorCold", 0x00ffff),
-        colorCool: keep("colorCool", 0x00a5ff),
-        colorNormal: keep("colorNormal", 0x00ff40),
-        colorHot: keep("colorHot", 0xff0000),
-        colorVeryHot: keep("colorVeryHot", 0xff2400),
-        colorRain: keep("colorRain", 0x0080ff),
-        colorStorm: keep("colorStorm", 0xa000ff)
+        autoColorIntervalSec: num("ledAutoInterval")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
