@@ -4,6 +4,7 @@
 #include "sensor.h"
 
 #include <Adafruit_NeoPixel.h>
+#include <esp_heap_caps.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include <memory>
@@ -457,7 +458,11 @@ bool begin(const LedClockCfg& cfg) {
     Serial.println("[led-clock] allocation failed");
     return false;
   }
+  Serial.printf("[led-clock] heap before begin=%u largest=%u\n", (unsigned)ESP.getFreeHeap(),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
   pixels->begin();
+  Serial.printf("[led-clock] heap after begin=%u largest=%u\n", (unsigned)ESP.getFreeHeap(),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
   if (!pixels->getPixels()) {
     Serial.println("[led-clock] NeoPixel framebuffer allocation failed");
     pixels.reset();

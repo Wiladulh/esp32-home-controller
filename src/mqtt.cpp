@@ -4,6 +4,7 @@
 #include <string.h>
 #include <strings.h>
 #include <algorithm>
+#include <esp_heap_caps.h>
 #include <atomic>
 #include <errno.h>
 #include <freertos/FreeRTOS.h>
@@ -205,7 +206,9 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
       break;
     }
     case MQTT_EVENT_DISCONNECTED:
-      Serial.printf("[mqtt] disconnected; next attempt in %u s\n", (unsigned)(reconnectBackoffMs / 1000));
+      Serial.printf("[mqtt] disconnected; next attempt in %u s, heap=%u largest=%u\n",
+                    (unsigned)(reconnectBackoffMs / 1000), (unsigned)ESP.getFreeHeap(),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
       isConnected = false;
       scheduleReconnect();
       break;
@@ -323,7 +326,8 @@ void tick() {
   if (client && reconnectPending.load(std::memory_order_acquire) &&
       static_cast<int32_t>(millis() - reconnectAtMs.load(std::memory_order_acquire)) >= 0) {
     reconnectPending.store(false, std::memory_order_release);
-    Serial.println("[mqtt] reconnecting");
+    Serial.printf("[mqtt] reconnecting heap=%u largest=%u\n", (unsigned)ESP.getFreeHeap(),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     esp_mqtt_client_reconnect(client);
   }
   if (!client || !isConnected.load(std::memory_order_acquire)) return;
