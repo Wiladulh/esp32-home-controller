@@ -42,21 +42,48 @@ DallasTemperature* ledDs = nullptr;
 SensorCfg roomSensorCfg;
 SensorCfg ledSensorCfg;
 
-bool readSensor(const SensorCfg& sensorCfg, DHT* dhtSensor, DallasTemperature* dsSensor,
-                float& temperature, float& humidity, bool& hasHumidity) {
+// A DS18B20 conversion takes about 750 ms at 12-bit. It is started in one tick and read
+// in a later tick, so loop() never waits on the bus.
+constexpr uint32_t DS_CONVERSION_MS = 750;
+constexpr float DS_POWER_ON_C = 85.0f;  // value reported before the first conversion
+
+struct DsWait {
+  bool pending = false;
+  uint32_t requestedMs = 0;
+};
+DsWait roomDsWait;
+DsWait ledDsWait;
+
+enum class ReadState : uint8_t { Ok, Fail, Pending };
+
+ReadState readDs(DallasTemperature* dsSensor, DsWait& wait, float& temperature) {
+  if (!wait.pending) {
+    dsSensor->requestTemperatures();  // waitForConversion is off, so this returns at once
+    wait.pending = true;
+    wait.requestedMs = millis();
+    return ReadState::Pending;
+  }
+  if (millis() - wait.requestedMs < DS_CONVERSION_MS) return ReadState::Pending;
+  wait.pending = false;
+  temperature = dsSensor->getTempCByIndex(0);
+  if (temperature == DEVICE_DISCONNECTED_C || !isfinite(temperature)) return ReadState::Fail;
+  if (fabsf(temperature - DS_POWER_ON_C) < 0.05f) return ReadState::Fail;
+  return ReadState::Ok;
+}
+
+ReadState readSensor(const SensorCfg& sensorCfg, DHT* dhtSensor, DallasTemperature* dsSensor,
+                     DsWait& dsWait, float& temperature, float& humidity, bool& hasHumidity) {
   const SensorType sensorType = sensorCfg.type;
   hasHumidity = false;
   if ((sensorType == SensorType::Dht22 || sensorType == SensorType::Dht11) && dhtSensor) {
     temperature = dhtSensor->readTemperature();
     humidity = dhtSensor->readHumidity();
-    if (isnan(temperature) || isnan(humidity)) return false;
+    if (isnan(temperature) || isnan(humidity)) return ReadState::Fail;
     hasHumidity = true;
-    return true;
+    return ReadState::Ok;
   }
   if (sensorType == SensorType::Ds18b20 && dsSensor) {
-    dsSensor->requestTemperatures();
-    temperature = dsSensor->getTempCByIndex(0);
-    return temperature != DEVICE_DISCONNECTED_C && isfinite(temperature);
+    return readDs(dsSensor, dsWait, temperature);
   }
   if (sensorType == SensorType::Ntc && sensorCfg.gpio >= 0) {
     analogSetPinAttenuation((uint8_t)sensorCfg.gpio, ADC_11db);
@@ -71,11 +98,11 @@ bool readSensor(const SensorCfg& sensorCfg, DHT* dhtSensor, DallasTemperature* d
     double nextTemperature = 0.0;
     if (!NtcLogic::resistanceFromDivider(measuredMv, 3300.0, sensorCfg.ntcSeriesOhms, resistance) ||
         !NtcLogic::temperatureC(resistance, sensorCfg.ntcNominalOhms, sensorCfg.ntcBeta,
-                                sensorCfg.ntcReferenceC, nextTemperature)) return false;
+                                sensorCfg.ntcReferenceC, nextTemperature)) return ReadState::Fail;
     temperature = (float)nextTemperature;
-    return true;
+    return ReadState::Ok;
   }
-  return false;
+  return ReadState::Fail;
 }
 }  // namespace
 
@@ -84,7 +111,7 @@ namespace Sensor {
 void begin(bool ledClockEnabled) {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
   const SensorCfg& c = cfg.sensor;
   roomSensorCfg = c;
   ledSensorCfg = cfg.ledThermalSensor;
@@ -103,7 +130,10 @@ void begin(bool ledClockEnabled) {
     oneWire = new (std::nothrow) OneWire(pin);
     if (oneWire) {
       ds = new (std::nothrow) DallasTemperature(oneWire);
-      if (ds) ds->begin();
+      if (ds) {
+        ds->begin();
+        ds->setWaitForConversion(false);
+      }
     }
   }
 
@@ -124,6 +154,8 @@ void begin(bool ledClockEnabled) {
   ledLastReadMs = 0;
   ledLastSuccessMs = 0;
   ledLastReadOk = false;
+  roomDsWait = DsWait{};
+  ledDsWait = DsWait{};
 
   if (!ledAliasesRoom && (ledType == SensorType::Dht22 || ledType == SensorType::Dht11) && ledPin >= 0) {
     ledDht = new (std::nothrow) DHT(ledPin, ledType == SensorType::Dht11 ? DHT11 : DHT22);
@@ -132,23 +164,30 @@ void begin(bool ledClockEnabled) {
     ledOneWire = new (std::nothrow) OneWire(ledPin);
     if (ledOneWire) {
       ledDs = new (std::nothrow) DallasTemperature(ledOneWire);
-      if (ledDs) ledDs->begin();
+      if (ledDs) {
+        ledDs->begin();
+        ledDs->setWaitForConversion(false);
+      }
     }
   }
 }
 
 void tick() {
   const uint32_t now = millis();
-  if (type != SensorType::None && pin >= 0 && stateMutex &&
-      ((!haveReading && (lastReadMs == 0 || now - lastReadMs >= 2000)) ||
-       (haveReading && now - lastReadMs >= intervalMs))) {
+  // A DS18B20 read is due 750 ms after its conversion was started, not on the normal interval.
+  const bool roomDue = roomDsWait.pending
+      ? now - roomDsWait.requestedMs >= DS_CONVERSION_MS
+      : ((!haveReading && (lastReadMs == 0 || now - lastReadMs >= 2000)) ||
+         (haveReading && now - lastReadMs >= intervalMs));
+  if (type != SensorType::None && pin >= 0 && stateMutex && roomDue) {
     lastReadMs = now;
     xSemaphoreTake(stateMutex, portMAX_DELAY);
     lastReadOk = false;
     xSemaphoreGive(stateMutex);
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    if (readSensor(roomSensorCfg, dht, ds, nextTemp, nextHumidity, nextHasHumidity)) {
+    if (readSensor(roomSensorCfg, dht, ds, roomDsWait, nextTemp, nextHumidity, nextHasHumidity) ==
+        ReadState::Ok) {
       ReadingCb cb;
       xSemaphoreTake(stateMutex, portMAX_DELAY);
       tempC = nextTemp;
@@ -166,8 +205,11 @@ void tick() {
   bool readLedSensor = false;
   if (!ledAliasesRoom && ledType != SensorType::None && ledPin >= 0 && stateMutex) {
     xSemaphoreTake(stateMutex, portMAX_DELAY);
-    if ((!ledHaveReading && (ledLastReadMs == 0 || now - ledLastReadMs >= 2000)) ||
-        (ledHaveReading && now - ledLastReadMs >= ledIntervalMs)) {
+    const bool ledDue = ledDsWait.pending
+        ? now - ledDsWait.requestedMs >= DS_CONVERSION_MS
+        : ((!ledHaveReading && (ledLastReadMs == 0 || now - ledLastReadMs >= 2000)) ||
+           (ledHaveReading && now - ledLastReadMs >= ledIntervalMs));
+    if (ledDue) {
       ledLastReadMs = now;
       ledLastReadOk = false;
       readLedSensor = true;
@@ -177,7 +219,8 @@ void tick() {
   if (readLedSensor) {
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    const bool ok = readSensor(ledSensorCfg, ledDht, ledDs, nextTemp, nextHumidity, nextHasHumidity);
+    const bool ok = readSensor(ledSensorCfg, ledDht, ledDs, ledDsWait, nextTemp, nextHumidity,
+                               nextHasHumidity) == ReadState::Ok;
     xSemaphoreTake(stateMutex, portMAX_DELAY);
     if (ok) {
       ledTempC = nextTemp;

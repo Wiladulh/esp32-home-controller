@@ -3,6 +3,7 @@
 #include "mqtt_ca.h"
 #include <string.h>
 #include <strings.h>
+#include <algorithm>
 #include <atomic>
 #include <errno.h>
 #include <freertos/FreeRTOS.h>
@@ -13,6 +14,21 @@
 #include "relay.h"
 
 namespace {
+
+// esp-mqtt retries every fixed interval, and each attempt is a full WSS/TLS handshake.
+// Those attempts fragment the heap, so the client reconnects on its own schedule:
+// 5 s, doubling up to 5 min. The backoff is reset after a successful connection.
+constexpr uint32_t MQTT_RETRY_MIN_MS = 5000;
+constexpr uint32_t MQTT_RETRY_MAX_MS = 300000;
+uint32_t reconnectBackoffMs = MQTT_RETRY_MIN_MS;  // touched only from the MQTT event task
+std::atomic<uint32_t> reconnectAtMs{0};
+std::atomic<bool> reconnectPending{false};
+
+void scheduleReconnect() {
+  reconnectAtMs.store(millis() + reconnectBackoffMs, std::memory_order_release);
+  reconnectPending.store(true, std::memory_order_release);
+  reconnectBackoffMs = std::min(reconnectBackoffMs * 2, MQTT_RETRY_MAX_MS);
+}
 esp_mqtt_client_handle_t client = nullptr;
 std::atomic<bool> isConnected{false};
 String prefix;
@@ -176,6 +192,8 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
     case MQTT_EVENT_CONNECTED: {
       Serial.println("[mqtt] connected");
       isConnected = true;
+      reconnectBackoffMs = MQTT_RETRY_MIN_MS;
+      reconnectPending.store(false, std::memory_order_release);
       String st = topic("status");
       const int statusId = esp_mqtt_client_enqueue(client, st.c_str(), "online", 0, 1, 1, true);
       if (statusId < 0) Serial.printf("[mqtt] status enqueue failed: result=%d\n", statusId);
@@ -187,8 +205,9 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
       break;
     }
     case MQTT_EVENT_DISCONNECTED:
-      Serial.println("[mqtt] disconnected; ESP-MQTT reconnect is enabled");
+      Serial.printf("[mqtt] disconnected; next attempt in %u s\n", (unsigned)(reconnectBackoffMs / 1000));
       isConnected = false;
+      scheduleReconnect();
       break;
     case MQTT_EVENT_ERROR:
       logMqttError(e->error_handle);
@@ -244,7 +263,8 @@ bool begin() {
   mc.session.last_will.qos = 1;
   mc.session.last_will.retain = 1;
   mc.session.keepalive = 30;
-  mc.network.reconnect_timeout_ms = 5000;
+  // Reconnects are driven by Mqtt::tick() with backoff; esp-mqtt must not retry on its own.
+  mc.network.disable_auto_reconnect = true;
 
   Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\n",
                 cfg.mqtt.scheme, cfg.mqtt.host, cfg.mqtt.port,
@@ -300,6 +320,12 @@ void publishFan(uint8_t speed) {
 }
 
 void tick() {
+  if (client && reconnectPending.load(std::memory_order_acquire) &&
+      static_cast<int32_t>(millis() - reconnectAtMs.load(std::memory_order_acquire)) >= 0) {
+    reconnectPending.store(false, std::memory_order_release);
+    Serial.println("[mqtt] reconnecting");
+    esp_mqtt_client_reconnect(client);
+  }
   if (!client || !isConnected.load(std::memory_order_acquire)) return;
   const uint32_t now = millis();
   if (now - lastPendingRetryMs < 1000) return;

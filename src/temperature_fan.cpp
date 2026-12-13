@@ -21,7 +21,7 @@ void begin() {
 
 void tick() {
   if (!initialized) return;
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
   const TemperatureFanCfg& automatic = cfg.fan.temperature;
   if (!automatic.enabled || !cfg.fan.enabled || !Fan::isEnabled()) {
     selectedSpeed.store(0, std::memory_order_release);

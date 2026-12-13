@@ -60,7 +60,7 @@ void begin() {
   statePrefsReady = statePrefs.begin("relaystate", false);
   if (!statePrefsReady) Serial.println("[relay] NVS state namespace unavailable; relay state will not persist");
   xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     State& s = st[i];
     const RelayCfg& r = cfg.relays[i];

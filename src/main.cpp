@@ -3,6 +3,8 @@
 //             -> NTP -> MQTT (WSS, bundle verification) -> WebUI -> iTag / sensor.
 #include <Arduino.h>
 #include <WiFi.h>
+#include <memory>
+#include <new>
 #include <LittleFS.h>
 #include <esp_chip_info.h>
 #include <esp_flash.h>
@@ -39,9 +41,6 @@ constexpr uint32_t MQTT_RETRY_MS = 5000;
 bool safeMode = false;
 uint32_t resetHoldStart = 0;
 
-// Keep the large configuration snapshots out of setup()/loopTask's stack.
-AppConfig bootConfig;
-AppConfig validationConfig;
 
 void logChipInfo() {
   esp_chip_info_t info;
@@ -176,6 +175,16 @@ void setup() {
   Config::begin();
 
   // Safety: validate the GPIO map before touching any pin.
+  // Setup-only snapshots live on the heap and are freed when setup() returns.
+  std::unique_ptr<AppConfig> bootHolder(new (std::nothrow) AppConfig());
+  std::unique_ptr<AppConfig> validationHolder(new (std::nothrow) AppConfig());
+  if (!bootHolder || !validationHolder) {
+    Serial.println("[boot] not enough memory for configuration snapshot; restarting");
+    delay(2000);
+    ESP.restart();
+  }
+  AppConfig& bootConfig = *bootHolder;
+  AppConfig& validationConfig = *validationHolder;
   String err;
   std::vector<String> warnings;
   bootConfig = Config::get();

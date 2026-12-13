@@ -157,6 +157,10 @@ struct AppConfig {
 namespace Config {
 void begin();                          // load from NVS or defaults
 AppConfig get();
+// Read-only view of the current config without a copy. Only the loop task may use it:
+// save() and resetToDefaults() also run there, so no writer can race with this reader.
+// Other tasks (web, MQTT, BLE) must keep using get().
+const AppConfig& ref();
 bool save(const AppConfig& cfg);       // persists to NVS
 bool resetToDefaults();                // true only after NVS keys are cleared
 String toJson(bool includeSecrets);

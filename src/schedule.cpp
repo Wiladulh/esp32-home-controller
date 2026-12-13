@@ -21,7 +21,7 @@ void tick() {
   if (!initialized) begin();
 
   const time_t now = time(nullptr);
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
 
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     const auto& relay = cfg.relays[i];
