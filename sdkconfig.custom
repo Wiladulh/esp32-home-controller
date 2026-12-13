@@ -6,3 +6,6 @@ CONFIG_MQTT_TRANSPORT_WEBSOCKET=y
 CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_STACK_SIZE=1792
+# Allocate TLS TX/RX buffers per record instead of holding them for the whole
+# WSS session. ESP-IDF measures roughly 20 KB less heap per TLS connection.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y

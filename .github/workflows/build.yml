@@ -88,6 +88,9 @@ jobs:
       - name: Check weather is disabled
         run: python test/weather_disabled_regression.py
 
+      - name: Check request body pool and TLS buffer guards
+        run: python test/web_body_pool_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
