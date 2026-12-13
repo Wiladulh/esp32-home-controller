@@ -9,3 +9,7 @@ CONFIG_ESP_COREDUMP_STACK_SIZE=1792
 # Allocate TLS TX/RX buffers per record instead of holding them for the whole
 # WSS session. ESP-IDF measures roughly 20 KB less heap per TLS connection.
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+# TLS record buffers: 16 KB inbound and outbound by default. The broker's records fit in
+# 4 KB, and MQTT payloads here are small. A smaller buffer cuts the heap needed per handshake.
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048
