@@ -552,9 +552,11 @@ void registerRoutes(bool filesystemReady) {
     server.on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
       const String acceptEncoding = req->header("Accept-Encoding");
       AsyncWebServerResponse* response = nullptr;
+      bool gzipResponse = false;
       if (acceptEncoding.indexOf("gzip") >= 0 && LittleFS.exists("/index.html.gz")) {
-        response = req->beginResponse(
-            LittleFS.open("/index.html.gz", "r"), "/index.html", "text/html");
+        File compressedFile = LittleFS.open("/index.html.gz", "r");
+        response = req->beginResponse(compressedFile, String("/index.html"), "text/html");
+        gzipResponse = true;
       } else {
         response = req->beginResponse(LittleFS, "/index.html", "text/html");
       }
@@ -563,6 +565,7 @@ void registerRoutes(bool filesystemReady) {
         return;
       }
       response->addHeader("Vary", "Accept-Encoding");
+      if (gzipResponse) response->addHeader("Content-Encoding", "gzip");
       req->send(response);
     });
     server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");

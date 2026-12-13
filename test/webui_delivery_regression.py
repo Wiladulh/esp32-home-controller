@@ -13,8 +13,10 @@ root_handler = web.index('server.on("/", HTTP_GET')
 static_handler = web.index('server.serveStatic("/", LittleFS, "/")')
 assert root_handler < static_handler
 assert 'req->header("Accept-Encoding")' in web
-assert 'LittleFS.open("/index.html.gz", "r"), "/index.html", "text/html"' in web
+assert 'File compressedFile = LittleFS.open("/index.html.gz", "r")' in web
+assert 'req->beginResponse(compressedFile, String("/index.html"), "text/html")' in web
 assert 'response->addHeader("Vary", "Accept-Encoding")' in web
+assert 'response->addHeader("Content-Encoding", "gzip")' in web
 assert "gzip.compress(source.read_bytes(), compresslevel=9, mtime=0)" in workflow
 assert "pio run -e esp32dev -t buildfs" in workflow
 
