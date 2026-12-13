@@ -356,20 +356,48 @@ select option { background: #0b1424; color: var(--text); }
 .row-split { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
 .field-note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
 .swatch-row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
-.palette-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 14px; }
-.palette-head label { margin: 0; }
+.led-top { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.led-top label { margin-top: 0; }
+.led-bright { margin-top: 12px; }
+.led-swatch-btn {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 8px 12px;
+  background: var(--input); color: var(--text); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); cursor: pointer; text-align: left; font: inherit;
+}
+.led-swatch-btn:hover { box-shadow: var(--glow-blue); }
+.led-dot {
+  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%;
+  background: var(--led, #ffffff); box-shadow: 0 0 14px var(--led, #ffffff), inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+.led-swatch-text { display: flex; flex-direction: column; gap: 2px; }
+.led-swatch-text b { font-size: 13px; }
+.led-swatch-text small { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; }
+.color-dialog {
+  width: min(440px, calc(100vw - 28px)); max-height: 88vh; overflow: auto;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); padding: 16px; box-shadow: var(--glow-blue), 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+.color-dialog::backdrop { background: rgba(2, 6, 15, 0.72); backdrop-filter: blur(3px); }
+.cd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cd-head h3 { margin: 0; font-size: 16px; }
 .palette {
-  display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 8px;
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 12px 10px; justify-items: center; margin: 14px 0 4px;
 }
 .palette button {
-  aspect-ratio: 1 / 1; min-height: 34px; width: 100%; padding: 0; cursor: pointer;
-  border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.12);
-  transition: transform 0.1s, box-shadow 0.15s, border-color 0.15s;
+  width: 100%; max-width: 40px; aspect-ratio: 1 / 1; padding: 0; cursor: pointer; border-radius: 50%;
+  background: var(--c); border: 2px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 10px var(--c);
+  transition: transform 0.12s, box-shadow 0.15s;
 }
-.palette button:hover { transform: scale(1.06); }
-.palette button:active { transform: scale(0.94); }
-.palette button.picked { border-color: #fff; box-shadow: 0 0 0 2px var(--bg), 0 0 14px currentColor; }
-@media (min-width: 640px) { .palette { grid-template-columns: repeat(14, 1fr); } }
+.palette button:hover { transform: scale(1.12); }
+.palette button:active { transform: scale(0.92); }
+.palette button.picked { border-color: #fff; box-shadow: 0 0 0 3px var(--bg), 0 0 16px 3px var(--c); }
+.cd-custom { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cd-custom label { margin: 0; }
+.cd-custom input[type="color"] {
+  width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid var(--line-strong); cursor: pointer; background: none;
+}
+@media (min-width: 640px) { .palette { grid-template-columns: repeat(8, 1fr); } }
 @media (min-width: 640px) { .swatch-row { grid-template-columns: repeat(3, 1fr); } }
 
 /* ---------- lists / code ---------- */
@@ -480,12 +508,25 @@ pre {
       </div>
     </div>
 
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title"><span class="badge">RLY</span><h2>Relays</h2></div>
+        <span class="pill" id="activeCount">0 ON</span>
+      </div>
+      <div class="relay-grid" id="relays"></div>
+      <p class="muted hidden" id="noRelays">No relays enabled. Set them up in the Config tab.</p>
+    </div>
+
     <div class="card hidden" id="ledDashboardCard">
       <div class="card-header">
-        <div class="card-title"><span class="badge">LED</span><h2>LED clock · color &amp; brightness</h2></div>
+        <div class="card-title"><span class="badge">LED</span><h2>LED clock</h2></div>
         <span class="pill info">LIVE</span>
       </div>
-      <div class="row3">
+      <div class="led-top">
+        <button type="button" class="led-swatch-btn" id="ledColorOpen" aria-haspopup="dialog">
+          <span class="led-dot" id="ledSwatchDot" aria-hidden="true"></span>
+          <span class="led-swatch-text"><b>Manual color</b><small id="ledSwatchHex">#FFFFFF</small></span>
+        </button>
         <div>
           <label for="ledDashMode">Color mode</label>
           <select id="ledDashMode">
@@ -493,14 +534,10 @@ pre {
             <option value="1">Automatic</option>
           </select>
         </div>
-        <div>
-          <label for="ledDashColor">Manual color</label>
-          <input id="ledDashColor" type="color" value="#ffffff">
-        </div>
-        <div>
-          <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">50</span>%</label>
-          <input id="ledDashBrightness" type="range" min="25" max="100" step="1" value="50">
-        </div>
+      </div>
+      <div class="led-bright">
+        <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">50</span>%</label>
+        <input id="ledDashBrightness" type="range" min="25" max="100" step="1" value="50">
       </div>
       <div class="actions">
         <button type="button" class="btn secondary small" data-led-color="#ffffff">White</button>
@@ -510,76 +547,78 @@ pre {
         <button type="button" class="btn secondary small" data-led-color="#ff00ff">Purple</button>
         <button type="button" class="btn secondary small" data-led-color="#ff9a00">Orange</button>
       </div>
-      <div class="palette-head"><label>Color grid</label><span class="muted" id="ledPaletteHex">Tap a swatch</span></div>
-      <div class="palette" id="ledPalette" role="group" aria-label="LED color grid">
-        <button type="button" data-led-color="#ffffff" style="background:#ffffff;color:#ffffff" aria-label="Color #ffffff" title="#ffffff"></button>
-        <button type="button" data-led-color="#fff1d0" style="background:#fff1d0;color:#fff1d0" aria-label="Color #fff1d0" title="#fff1d0"></button>
-        <button type="button" data-led-color="#d0ebff" style="background:#d0ebff;color:#d0ebff" aria-label="Color #d0ebff" title="#d0ebff"></button>
-        <button type="button" data-led-color="#c7cdd6" style="background:#c7cdd6;color:#c7cdd6" aria-label="Color #c7cdd6" title="#c7cdd6"></button>
-        <button type="button" data-led-color="#8b95a5" style="background:#8b95a5;color:#8b95a5" aria-label="Color #8b95a5" title="#8b95a5"></button>
-        <button type="button" data-led-color="#4b5563" style="background:#4b5563;color:#4b5563" aria-label="Color #4b5563" title="#4b5563"></button>
-        <button type="button" data-led-color="#1f2937" style="background:#1f2937;color:#1f2937" aria-label="Color #1f2937" title="#1f2937"></button>
-        <button type="button" data-led-color="#111827" style="background:#111827;color:#111827" aria-label="Color #111827" title="#111827"></button>
-        <button type="button" data-led-color="#ff0000" style="background:#ff0000;color:#ff0000" aria-label="Color #ff0000" title="#ff0000"></button>
-        <button type="button" data-led-color="#ffbf00" style="background:#ffbf00;color:#ffbf00" aria-label="Color #ffbf00" title="#ffbf00"></button>
-        <button type="button" data-led-color="#80ff00" style="background:#80ff00;color:#80ff00" aria-label="Color #80ff00" title="#80ff00"></button>
-        <button type="button" data-led-color="#00ff40" style="background:#00ff40;color:#00ff40" aria-label="Color #00ff40" title="#00ff40"></button>
-        <button type="button" data-led-color="#00ffff" style="background:#00ffff;color:#00ffff" aria-label="Color #00ffff" title="#00ffff"></button>
-        <button type="button" data-led-color="#0040ff" style="background:#0040ff;color:#0040ff" aria-label="Color #0040ff" title="#0040ff"></button>
-        <button type="button" data-led-color="#7f00ff" style="background:#7f00ff;color:#7f00ff" aria-label="Color #7f00ff" title="#7f00ff"></button>
-        <button type="button" data-led-color="#ff00bf" style="background:#ff00bf;color:#ff00bf" aria-label="Color #ff00bf" title="#ff00bf"></button>
-        <button type="button" data-led-color="#c20000" style="background:#c20000;color:#c20000" aria-label="Color #c20000" title="#c20000"></button>
-        <button type="button" data-led-color="#c29100" style="background:#c29100;color:#c29100" aria-label="Color #c29100" title="#c29100"></button>
-        <button type="button" data-led-color="#61c200" style="background:#61c200;color:#61c200" aria-label="Color #61c200" title="#61c200"></button>
-        <button type="button" data-led-color="#00c230" style="background:#00c230;color:#00c230" aria-label="Color #00c230" title="#00c230"></button>
-        <button type="button" data-led-color="#00c2c2" style="background:#00c2c2;color:#00c2c2" aria-label="Color #00c2c2" title="#00c2c2"></button>
-        <button type="button" data-led-color="#0030c2" style="background:#0030c2;color:#0030c2" aria-label="Color #0030c2" title="#0030c2"></button>
-        <button type="button" data-led-color="#6100c2" style="background:#6100c2;color:#6100c2" aria-label="Color #6100c2" title="#6100c2"></button>
-        <button type="button" data-led-color="#c20091" style="background:#c20091;color:#c20091" aria-label="Color #c20091" title="#c20091"></button>
-        <button type="button" data-led-color="#850000" style="background:#850000;color:#850000" aria-label="Color #850000" title="#850000"></button>
-        <button type="button" data-led-color="#856300" style="background:#856300;color:#856300" aria-label="Color #856300" title="#856300"></button>
-        <button type="button" data-led-color="#428500" style="background:#428500;color:#428500" aria-label="Color #428500" title="#428500"></button>
-        <button type="button" data-led-color="#008521" style="background:#008521;color:#008521" aria-label="Color #008521" title="#008521"></button>
-        <button type="button" data-led-color="#008585" style="background:#008585;color:#008585" aria-label="Color #008585" title="#008585"></button>
-        <button type="button" data-led-color="#002185" style="background:#002185;color:#002185" aria-label="Color #002185" title="#002185"></button>
-        <button type="button" data-led-color="#420085" style="background:#420085;color:#420085" aria-label="Color #420085" title="#420085"></button>
-        <button type="button" data-led-color="#850063" style="background:#850063;color:#850063" aria-label="Color #850063" title="#850063"></button>
-        <button type="button" data-led-color="#ff4747" style="background:#ff4747;color:#ff4747" aria-label="Color #ff4747" title="#ff4747"></button>
-        <button type="button" data-led-color="#ffd147" style="background:#ffd147;color:#ffd147" aria-label="Color #ffd147" title="#ffd147"></button>
-        <button type="button" data-led-color="#a3ff47" style="background:#a3ff47;color:#a3ff47" aria-label="Color #a3ff47" title="#a3ff47"></button>
-        <button type="button" data-led-color="#47ff75" style="background:#47ff75;color:#47ff75" aria-label="Color #47ff75" title="#47ff75"></button>
-        <button type="button" data-led-color="#47ffff" style="background:#47ffff;color:#47ffff" aria-label="Color #47ffff" title="#47ffff"></button>
-        <button type="button" data-led-color="#4775ff" style="background:#4775ff;color:#4775ff" aria-label="Color #4775ff" title="#4775ff"></button>
-        <button type="button" data-led-color="#a347ff" style="background:#a347ff;color:#a347ff" aria-label="Color #a347ff" title="#a347ff"></button>
-        <button type="button" data-led-color="#ff47d1" style="background:#ff47d1;color:#ff47d1" aria-label="Color #ff47d1" title="#ff47d1"></button>
-        <button type="button" data-led-color="#ff8f8f" style="background:#ff8f8f;color:#ff8f8f" aria-label="Color #ff8f8f" title="#ff8f8f"></button>
-        <button type="button" data-led-color="#ffe38f" style="background:#ffe38f;color:#ffe38f" aria-label="Color #ffe38f" title="#ffe38f"></button>
-        <button type="button" data-led-color="#c7ff8f" style="background:#c7ff8f;color:#c7ff8f" aria-label="Color #c7ff8f" title="#c7ff8f"></button>
-        <button type="button" data-led-color="#8fffab" style="background:#8fffab;color:#8fffab" aria-label="Color #8fffab" title="#8fffab"></button>
-        <button type="button" data-led-color="#8fffff" style="background:#8fffff;color:#8fffff" aria-label="Color #8fffff" title="#8fffff"></button>
-        <button type="button" data-led-color="#8fabff" style="background:#8fabff;color:#8fabff" aria-label="Color #8fabff" title="#8fabff"></button>
-        <button type="button" data-led-color="#c78fff" style="background:#c78fff;color:#c78fff" aria-label="Color #c78fff" title="#c78fff"></button>
-        <button type="button" data-led-color="#ff8fe3" style="background:#ff8fe3;color:#ff8fe3" aria-label="Color #ff8fe3" title="#ff8fe3"></button>
-        <button type="button" data-led-color="#f5d6d6" style="background:#f5d6d6;color:#f5d6d6" aria-label="Color #f5d6d6" title="#f5d6d6"></button>
-        <button type="button" data-led-color="#f5edd6" style="background:#f5edd6;color:#f5edd6" aria-label="Color #f5edd6" title="#f5edd6"></button>
-        <button type="button" data-led-color="#e6f5d6" style="background:#e6f5d6;color:#e6f5d6" aria-label="Color #e6f5d6" title="#e6f5d6"></button>
-        <button type="button" data-led-color="#d6f5de" style="background:#d6f5de;color:#d6f5de" aria-label="Color #d6f5de" title="#d6f5de"></button>
-        <button type="button" data-led-color="#d6f5f5" style="background:#d6f5f5;color:#d6f5f5" aria-label="Color #d6f5f5" title="#d6f5f5"></button>
-        <button type="button" data-led-color="#d6def5" style="background:#d6def5;color:#d6def5" aria-label="Color #d6def5" title="#d6def5"></button>
-        <button type="button" data-led-color="#e5d6f5" style="background:#e5d6f5;color:#e5d6f5" aria-label="Color #e5d6f5" title="#e5d6f5"></button>
-        <button type="button" data-led-color="#f5d6ed" style="background:#f5d6ed;color:#f5d6ed" aria-label="Color #f5d6ed" title="#f5d6ed"></button>
-      </div>
       <p class="field-note">Brightness schedule can override this value during its time window. Thermal protection always has priority.</p>
       <p class="field-note" id="ledThermalStatus">Thermal protection: disabled</p>
-    </div>
 
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title"><span class="badge">RLY</span><h2>Relays</h2></div>
-        <span class="pill" id="activeCount">0 ON</span>
-      </div>
-      <div class="relay-grid" id="relays"></div>
-      <p class="muted hidden" id="noRelays">No relays enabled. Set them up in the Config tab.</p>
+      <dialog id="colorDialog" class="color-dialog" aria-labelledby="colorDialogTitle">
+        <div class="cd-head">
+          <h3 id="colorDialogTitle">Pick LED color</h3>
+          <button type="button" class="btn secondary small" id="ledColorClose">Done</button>
+        </div>
+        <p class="field-note">Tap a circle. The LED clock changes right away.</p>
+        <div class="palette" id="ledPalette" role="group" aria-label="LED color circles">
+        <button type="button" data-led-color="#ffffff" style="--c:#ffffff" aria-label="Color #ffffff" title="#ffffff"></button>
+        <button type="button" data-led-color="#fff1d0" style="--c:#fff1d0" aria-label="Color #fff1d0" title="#fff1d0"></button>
+        <button type="button" data-led-color="#d0ebff" style="--c:#d0ebff" aria-label="Color #d0ebff" title="#d0ebff"></button>
+        <button type="button" data-led-color="#c7cdd6" style="--c:#c7cdd6" aria-label="Color #c7cdd6" title="#c7cdd6"></button>
+        <button type="button" data-led-color="#8b95a5" style="--c:#8b95a5" aria-label="Color #8b95a5" title="#8b95a5"></button>
+        <button type="button" data-led-color="#4b5563" style="--c:#4b5563" aria-label="Color #4b5563" title="#4b5563"></button>
+        <button type="button" data-led-color="#1f2937" style="--c:#1f2937" aria-label="Color #1f2937" title="#1f2937"></button>
+        <button type="button" data-led-color="#111827" style="--c:#111827" aria-label="Color #111827" title="#111827"></button>
+        <button type="button" data-led-color="#ff0000" style="--c:#ff0000" aria-label="Color #ff0000" title="#ff0000"></button>
+        <button type="button" data-led-color="#ffbf00" style="--c:#ffbf00" aria-label="Color #ffbf00" title="#ffbf00"></button>
+        <button type="button" data-led-color="#80ff00" style="--c:#80ff00" aria-label="Color #80ff00" title="#80ff00"></button>
+        <button type="button" data-led-color="#00ff40" style="--c:#00ff40" aria-label="Color #00ff40" title="#00ff40"></button>
+        <button type="button" data-led-color="#00ffff" style="--c:#00ffff" aria-label="Color #00ffff" title="#00ffff"></button>
+        <button type="button" data-led-color="#0040ff" style="--c:#0040ff" aria-label="Color #0040ff" title="#0040ff"></button>
+        <button type="button" data-led-color="#7f00ff" style="--c:#7f00ff" aria-label="Color #7f00ff" title="#7f00ff"></button>
+        <button type="button" data-led-color="#ff00bf" style="--c:#ff00bf" aria-label="Color #ff00bf" title="#ff00bf"></button>
+        <button type="button" data-led-color="#c20000" style="--c:#c20000" aria-label="Color #c20000" title="#c20000"></button>
+        <button type="button" data-led-color="#c29100" style="--c:#c29100" aria-label="Color #c29100" title="#c29100"></button>
+        <button type="button" data-led-color="#61c200" style="--c:#61c200" aria-label="Color #61c200" title="#61c200"></button>
+        <button type="button" data-led-color="#00c230" style="--c:#00c230" aria-label="Color #00c230" title="#00c230"></button>
+        <button type="button" data-led-color="#00c2c2" style="--c:#00c2c2" aria-label="Color #00c2c2" title="#00c2c2"></button>
+        <button type="button" data-led-color="#0030c2" style="--c:#0030c2" aria-label="Color #0030c2" title="#0030c2"></button>
+        <button type="button" data-led-color="#6100c2" style="--c:#6100c2" aria-label="Color #6100c2" title="#6100c2"></button>
+        <button type="button" data-led-color="#c20091" style="--c:#c20091" aria-label="Color #c20091" title="#c20091"></button>
+        <button type="button" data-led-color="#850000" style="--c:#850000" aria-label="Color #850000" title="#850000"></button>
+        <button type="button" data-led-color="#856300" style="--c:#856300" aria-label="Color #856300" title="#856300"></button>
+        <button type="button" data-led-color="#428500" style="--c:#428500" aria-label="Color #428500" title="#428500"></button>
+        <button type="button" data-led-color="#008521" style="--c:#008521" aria-label="Color #008521" title="#008521"></button>
+        <button type="button" data-led-color="#008585" style="--c:#008585" aria-label="Color #008585" title="#008585"></button>
+        <button type="button" data-led-color="#002185" style="--c:#002185" aria-label="Color #002185" title="#002185"></button>
+        <button type="button" data-led-color="#420085" style="--c:#420085" aria-label="Color #420085" title="#420085"></button>
+        <button type="button" data-led-color="#850063" style="--c:#850063" aria-label="Color #850063" title="#850063"></button>
+        <button type="button" data-led-color="#ff4747" style="--c:#ff4747" aria-label="Color #ff4747" title="#ff4747"></button>
+        <button type="button" data-led-color="#ffd147" style="--c:#ffd147" aria-label="Color #ffd147" title="#ffd147"></button>
+        <button type="button" data-led-color="#a3ff47" style="--c:#a3ff47" aria-label="Color #a3ff47" title="#a3ff47"></button>
+        <button type="button" data-led-color="#47ff75" style="--c:#47ff75" aria-label="Color #47ff75" title="#47ff75"></button>
+        <button type="button" data-led-color="#47ffff" style="--c:#47ffff" aria-label="Color #47ffff" title="#47ffff"></button>
+        <button type="button" data-led-color="#4775ff" style="--c:#4775ff" aria-label="Color #4775ff" title="#4775ff"></button>
+        <button type="button" data-led-color="#a347ff" style="--c:#a347ff" aria-label="Color #a347ff" title="#a347ff"></button>
+        <button type="button" data-led-color="#ff47d1" style="--c:#ff47d1" aria-label="Color #ff47d1" title="#ff47d1"></button>
+        <button type="button" data-led-color="#ff8f8f" style="--c:#ff8f8f" aria-label="Color #ff8f8f" title="#ff8f8f"></button>
+        <button type="button" data-led-color="#ffe38f" style="--c:#ffe38f" aria-label="Color #ffe38f" title="#ffe38f"></button>
+        <button type="button" data-led-color="#c7ff8f" style="--c:#c7ff8f" aria-label="Color #c7ff8f" title="#c7ff8f"></button>
+        <button type="button" data-led-color="#8fffab" style="--c:#8fffab" aria-label="Color #8fffab" title="#8fffab"></button>
+        <button type="button" data-led-color="#8fffff" style="--c:#8fffff" aria-label="Color #8fffff" title="#8fffff"></button>
+        <button type="button" data-led-color="#8fabff" style="--c:#8fabff" aria-label="Color #8fabff" title="#8fabff"></button>
+        <button type="button" data-led-color="#c78fff" style="--c:#c78fff" aria-label="Color #c78fff" title="#c78fff"></button>
+        <button type="button" data-led-color="#ff8fe3" style="--c:#ff8fe3" aria-label="Color #ff8fe3" title="#ff8fe3"></button>
+        <button type="button" data-led-color="#f5d6d6" style="--c:#f5d6d6" aria-label="Color #f5d6d6" title="#f5d6d6"></button>
+        <button type="button" data-led-color="#f5edd6" style="--c:#f5edd6" aria-label="Color #f5edd6" title="#f5edd6"></button>
+        <button type="button" data-led-color="#e6f5d6" style="--c:#e6f5d6" aria-label="Color #e6f5d6" title="#e6f5d6"></button>
+        <button type="button" data-led-color="#d6f5de" style="--c:#d6f5de" aria-label="Color #d6f5de" title="#d6f5de"></button>
+        <button type="button" data-led-color="#d6f5f5" style="--c:#d6f5f5" aria-label="Color #d6f5f5" title="#d6f5f5"></button>
+        <button type="button" data-led-color="#d6def5" style="--c:#d6def5" aria-label="Color #d6def5" title="#d6def5"></button>
+        <button type="button" data-led-color="#e5d6f5" style="--c:#e5d6f5" aria-label="Color #e5d6f5" title="#e5d6f5"></button>
+        <button type="button" data-led-color="#f5d6ed" style="--c:#f5d6ed" aria-label="Color #f5d6ed" title="#f5d6ed"></button>
+        </div>
+        <div class="cd-custom">
+          <label for="ledDashColor">Custom color</label>
+          <input id="ledDashColor" type="color" value="#ffffff">
+        </div>
+      </dialog>
     </div>
 
     <div class="card hidden" id="fanCard">
@@ -1261,6 +1300,7 @@ pre {
     if (led.enabled) {
       if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode === 2 ? 0 : (led.mode ?? 0));
       if (document.activeElement !== $("#ledDashColor")) setVal("ledDashColor", "#" + Number(led.color ?? 0xffffff).toString(16).padStart(6, "0").slice(-6));
+      window.syncLedSwatch && window.syncLedSwatch();
       if (document.activeElement !== $("#ledDashBrightness")) {
         setVal("ledDashBrightness", led.brightness ?? 50);
         setText("ledDashBrightnessValue", led.brightness ?? 50);
@@ -1879,10 +1919,25 @@ pre {
   }
 
   $("#ledThermalSensorType").addEventListener("change", refreshPinOptions);
-  document.querySelectorAll("#ledPalette button").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll("#ledPalette button").forEach((x) => x.classList.toggle("picked", x === b));
-    $("#ledPaletteHex").textContent = b.dataset.ledColor.toUpperCase();
-  }));
+  function syncLedSwatch() {
+    const hex = $("#ledDashColor").value.toUpperCase();
+    const dot = $("#ledSwatchDot");
+    if (dot) dot.style.setProperty("--led", hex);
+    setText("ledSwatchHex", hex);
+    document.querySelectorAll("#ledPalette button").forEach((b) =>
+      b.classList.toggle("picked", b.dataset.ledColor.toLowerCase() === hex.toLowerCase()));
+  }
+  window.syncLedSwatch = syncLedSwatch;
+  const colorDialog = $("#colorDialog");
+  $("#ledColorOpen").addEventListener("click", () => {
+    syncLedSwatch();
+    if (colorDialog.showModal) colorDialog.showModal(); else colorDialog.setAttribute("open", "");
+  });
+  $("#ledColorClose").addEventListener("click", () => colorDialog.close());
+  colorDialog.addEventListener("click", (e) => { if (e.target === colorDialog) colorDialog.close(); });
+  document.querySelectorAll("#ledPalette button").forEach((b) => b.addEventListener("click", syncLedSwatch));
+  $("#ledDashColor").addEventListener("input", syncLedSwatch);
+  syncLedSwatch();
   $("#cfgForm").addEventListener("change", refreshPinOptions);
   $("#cfgForm").addEventListener("input", refreshPinOptions);
   ["ledColumns", "ledRows"].forEach((id) => $("#" + id).addEventListener("input", refreshLedConfigFields));
