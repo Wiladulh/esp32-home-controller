@@ -19,7 +19,7 @@ bool reservedForPsram(int8_t gpio) {
 }
 bool claim(std::vector<std::pair<int8_t, String>>& used, int8_t gpio, const String& who,
            String& err, bool shareInput = false) {
-  if (!isAllowed(gpio)) {
+  if (!GpioMap::isAllowed(gpio)) {
     if (reservedForPsram(gpio)) {
       err = who + ": GPIO " + String((int)gpio) + " is reserved for PSRAM on this board";
       return false;
