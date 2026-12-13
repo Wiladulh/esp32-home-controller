@@ -5,9 +5,6 @@
 
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
-#include <HTTPClient.h>
-#include <NetworkClientSecure.h>
-#include <esp_crt_bundle.h>
 #include <WiFi.h>
 #include <memory>
 #include <new>
@@ -18,16 +15,6 @@
 
 namespace {
 
-class BuiltinCaBundleClient final : public NetworkClientSecure {
- public:
-  void useBuiltinCaBundle() {
-    sslclient->bundle_attach_cb = &esp_crt_bundle_attach;
-    _use_ca_bundle = true;
-    _use_insecure = false;
-  }
-};
-constexpr uint32_t WEATHER_MAX_RESPONSE = 4096;
-constexpr uint32_t WEATHER_RETRY_MIN_MS = 300000;
 constexpr uint32_t WEATHER_STALE_AFTER_MS = 6UL * 60UL * 60UL * 1000UL;
 constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
@@ -62,7 +49,6 @@ struct WeatherSnapshot {
 };
 WeatherSnapshot weather;
 portMUX_TYPE weatherMux = portMUX_INITIALIZER_UNLOCKED;
-TaskHandle_t weatherTaskHandle = nullptr;
 
 uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
   return (static_cast<uint32_t>(r) << 16) |
@@ -82,90 +68,6 @@ WeatherSnapshot weatherCopy() {
     copy.valid = false;
   }
   return copy;
-}
-
-[[maybe_unused]] bool fetchWeather(const LedClockCfg& cfg, WeatherSnapshot& result) {
-  if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) return false;
-  char url[256];
-  const int n = snprintf(url, sizeof(url),
-      "https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f"
-      "&daily=weather_code,temperature_2m_max&forecast_days=2&timezone=auto",
-      cfg.latitude, cfg.longitude);
-  if (n <= 0 || static_cast<size_t>(n) >= sizeof(url)) return false;
-
-  BuiltinCaBundleClient tlsClient;
-  tlsClient.setHandshakeTimeout(5);
-  tlsClient.useBuiltinCaBundle();
-
-  HTTPClient http;
-  http.setConnectTimeout(3500);
-  http.setTimeout(4500);
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(tlsClient, String(url))) return false;
-
-  const int status = http.GET();
-  if (status != HTTP_CODE_OK) {
-    http.end();
-    return false;
-  }
-  const int responseLength = http.getSize();
-  if (responseLength <= 0 || static_cast<uint32_t>(responseLength) > WEATHER_MAX_RESPONSE) {
-    http.end();
-    return false;
-  }
-  String body = http.getString();
-  http.end();
-  if (body.length() == 0 || body.length() > WEATHER_MAX_RESPONSE) return false;
-
-  JsonDocument doc;
-  const DeserializationError parseError =
-      deserializeJson(doc, body, DeserializationOption::NestingLimit(8));
-  if (parseError) return false;
-  JsonArrayConst codes = doc["daily"]["weather_code"].as<JsonArrayConst>();
-  JsonArrayConst maxima = doc["daily"]["temperature_2m_max"].as<JsonArrayConst>();
-  if (codes.size() < 2 || maxima.size() < 2 ||
-      !codes[0].is<int>() || !codes[1].is<int>() ||
-      !maxima[0].is<float>() || !maxima[1].is<float>()) return false;
-
-  const float today = maxima[0].as<float>();
-  const float tomorrow = maxima[1].as<float>();
-  if (!isfinite(today) || !isfinite(tomorrow) ||
-      today < -90.0f || today > 70.0f ||
-      tomorrow < -90.0f || tomorrow > 70.0f) return false;
-
-  result.valid = true;
-  result.todayCode = codes[0].as<int>();
-  result.tomorrowCode = codes[1].as<int>();
-  result.todayMax = today;
-  result.tomorrowMax = tomorrow;
-  result.updatedAtMs = millis();
-  return true;
-}
-
-bool scheduleAllows(const LedClockCfg& cfg);
-
-[[maybe_unused]] void weatherTask(void*) {
-  uint32_t nextAttempt = 0;
-  for (;;) {
-    const LedClockCfg cfg = Config::get().ledClock;
-    if (cfg.enabled && cfg.weatherEnabled && scheduleAllows(cfg) &&
-        WiFi.status() == WL_CONNECTED &&
-        static_cast<int32_t>(millis() - nextAttempt) >= 0) {
-      WeatherSnapshot fresh;
-      if (fetchWeather(cfg, fresh)) {
-        portENTER_CRITICAL(&weatherMux);
-        weather = fresh;
-        portEXIT_CRITICAL(&weatherMux);
-        nextAttempt = millis() + static_cast<uint32_t>(cfg.weatherRefreshSec) * 1000UL;
-        Serial.printf("[led-clock] weather updated: code=%d/%d, max=%.1f/%.1f C\n",
-                      fresh.todayCode, fresh.tomorrowCode, fresh.todayMax, fresh.tomorrowMax);
-      } else {
-        nextAttempt = millis() + WEATHER_RETRY_MIN_MS;
-        Serial.println("[led-clock] weather refresh failed; retaining last-known data");
-      }
-    }
-    vTaskDelay(pdMS_TO_TICKS(5000));
-  }
 }
 
 bool parseTime(const char* value, int& minutes) {

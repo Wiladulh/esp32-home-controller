@@ -210,6 +210,8 @@ AppConfig get() {
   return snapshot;
 }
 
+const AppConfig& ref() { return current; }
+
 bool save(const AppConfig& cfg) {
   String json = toJsonUnlocked(cfg, true);
   if (!prefs.begin(NS, false)) {

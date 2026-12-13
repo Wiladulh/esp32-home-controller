@@ -19,7 +19,7 @@ portMUX_TYPE presenceMux = portMUX_INITIALIZER_UNLOCKED;
 
 namespace Presence {
 void begin() {
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
   initializedCount = 0;
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     states[i] = RelayPresence{};

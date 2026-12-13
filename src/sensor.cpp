@@ -84,7 +84,7 @@ namespace Sensor {
 void begin(bool ledClockEnabled) {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
   const SensorCfg& c = cfg.sensor;
   roomSensorCfg = c;
   ledSensorCfg = cfg.ledThermalSensor;

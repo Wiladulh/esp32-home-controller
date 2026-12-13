@@ -71,7 +71,7 @@ void begin() {
   statePrefsReady = statePrefs.begin("fanstate", false);
   if (!statePrefsReady) Serial.println("[fan] NVS state namespace unavailable; fan state will not persist");
   xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const AppConfig cfg = Config::get();
+  const AppConfig& cfg = Config::ref();
   const FanCfg& f = cfg.fan;
   enabled = f.enabled;
   maxSpd = f.maxSpeed;

@@ -82,6 +82,10 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
   }
   if (cfg.sensor.type != SensorType::None) {
     if (cfg.sensor.gpio < 0) { err = "Room sensor: GPIO is not set"; return false; }
+    if (cfg.sensor.type == SensorType::Ntc && !isAdc1Pin(cfg.sensor.gpio)) {
+      err = "Room NTC sensor requires an ADC1 GPIO (GPIO32 or GPIO33); ADC2 is unavailable with Wi-Fi";
+      return false;
+    }
     if (!claim(used, cfg.sensor.gpio, "Room sensor", err)) return false;
   }
   if (cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None) {
