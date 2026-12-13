@@ -1,6 +1,6 @@
 #include "mqtt.h"
 #include <mqtt_client.h>
-#include <esp_crt_bundle.h>
+#include "mqtt_ca.h"
 #include <string.h>
 #include <strings.h>
 #include <atomic>
@@ -227,9 +227,11 @@ bool begin() {
 
   esp_mqtt_client_config_t mc = {};
   mc.broker.address.uri = uri.c_str();
-  // Verify server certificate with the built-in public root bundle (no user CA file).
+  // Verify the broker with the pinned ISRG Root X1. The built-in bundle could not validate
+  // the current Let's Encrypt YE1 chain (signature check failed on the bundle entry).
   if (uri.startsWith("wss://") || uri.startsWith("mqtts://")) {
-    mc.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+    mc.broker.verification.certificate = kMqttBrokerCaPem;
+    mc.broker.verification.certificate_len = sizeof(kMqttBrokerCaPem);
   }
   if (cfg.mqtt.user[0] != '\0') {
     mc.credentials.username = cfg.mqtt.user;

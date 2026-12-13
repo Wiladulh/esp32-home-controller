@@ -95,8 +95,35 @@ struct RequestBody {
   bool tooLarge = false;
 };
 
+// Body buffers live in static storage, not on the heap. A 4 KB heap allocation per
+// request failed once the WSS/TLS connection had fragmented the heap, and the
+// device then answered 503 "request body capacity unavailable".
 constexpr uint8_t MAX_ACTIVE_BODIES = 2;
-std::atomic<uint8_t> activeBodies{0};
+RequestBody bodyPool[MAX_ACTIVE_BODIES];
+std::atomic<bool> bodyInUse[MAX_ACTIVE_BODIES]{};
+
+RequestBody* acquireRequestBody() {
+  for (uint8_t i = 0; i < MAX_ACTIVE_BODIES; i++) {
+    bool expected = false;
+    if (bodyInUse[i].compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+      bodyPool[i].data[0] = '\0';
+      bodyPool[i].length = 0;
+      bodyPool[i].tooLarge = false;
+      return &bodyPool[i];
+    }
+  }
+  return nullptr;
+}
+
+void releaseBodySlot(RequestBody* body) {
+  if (!body) return;
+  for (uint8_t i = 0; i < MAX_ACTIVE_BODIES; i++) {
+    if (&bodyPool[i] == body) {
+      bodyInUse[i].store(false, std::memory_order_release);
+      return;
+    }
+  }
+}
 
 SemaphoreHandle_t bodyMutex = nullptr;
 
@@ -114,19 +141,12 @@ RequestBody* takeRequestBody(AsyncWebServerRequest* req) {
 }
 
 void releaseRequestBody(AsyncWebServerRequest* req) {
-  auto* body = takeRequestBody(req);
-  if (!body) return;
-  delete body;
-  activeBodies.fetch_sub(1, std::memory_order_acq_rel);
+  releaseBodySlot(takeRequestBody(req));
 }
 
 struct RequestBodyGuard {
   RequestBody* body;
-  ~RequestBodyGuard() {
-    if (!body) return;
-    delete body;
-    activeBodies.fetch_sub(1, std::memory_order_acq_rel);
-  }
+  ~RequestBodyGuard() { releaseBodySlot(body); }
 };
 
 enum class ConfigJobState : uint8_t { Idle, Queued, Processing, Succeeded, Failed };
@@ -180,15 +200,8 @@ bool queueFactoryReset() {
 void bodyChunk(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
   if (!bodyMutex) return;
   if (index == 0) {
-    if (activeBodies.fetch_add(1, std::memory_order_acq_rel) >= MAX_ACTIVE_BODIES) {
-      activeBodies.fetch_sub(1, std::memory_order_acq_rel);
-      return;
-    }
-    auto* state = new (std::nothrow) RequestBody();
-    if (!state) {
-      activeBodies.fetch_sub(1, std::memory_order_acq_rel);
-      return;
-    }
+    RequestBody* state = acquireRequestBody();
+    if (!state) return;  // both slots busy: the handler answers 503 for this request
     state->tooLarge = total > MAX_BODY;
     xSemaphoreTake(bodyMutex, portMAX_DELAY);
     req->_tempObject = state;

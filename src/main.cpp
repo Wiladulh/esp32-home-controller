@@ -6,6 +6,7 @@
 #include <LittleFS.h>
 #include <esp_chip_info.h>
 #include <esp_flash.h>
+#include <esp_heap_caps.h>
 #include <time.h>
 #include "config.h"
 #include "gpio_map.h"
@@ -76,6 +77,9 @@ void startWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(cfg.hostname);
   WiFi.setAutoReconnect(true);
+  // Modem sleep adds large, variable latency to LAN traffic (ping and WebUI). Mains-powered
+  // device, so keep the radio awake.
+  WiFi.setSleep(false);
   WiFi.begin(cfg.wifi.ssid, cfg.wifi.pass);
   wifiStartMs = millis();
   net = NetState::Connecting;
@@ -256,9 +260,23 @@ void setup() {
   }
 }
 
+// Periodic health line: RSSI, free heap and largest free block (fragmentation).
+// Helps tell weak signal apart from heap starvation when the WebUI or ping is slow.
+static void logDiagnostics() {
+  static uint32_t lastMs = 0;
+  if (millis() - lastMs < 60000) return;
+  lastMs = millis();
+  const int rssi = WiFi.isConnected() ? WiFi.RSSI() : 0;
+  Serial.printf("[diag] rssi=%d heap=%u min=%u largest=%u mqtt=%d\n",
+                rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+                Mqtt::connected() ? 1 : 0);
+}
+
 void loop() {
   checkFactoryReset();
   tickNetwork();
+  logDiagnostics();
   Mqtt::tick();
 
   if (!safeMode) {
