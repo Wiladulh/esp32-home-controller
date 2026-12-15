@@ -1130,12 +1130,21 @@ pre {
     if (o.body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers["Authorization"] = "Bearer " + token;
     const method = o.method || (o.body !== undefined ? "POST" : "GET");
-    const res = await fetch(path, {
-      method: method,
-      headers: headers,
-      body: o.body !== undefined ? JSON.stringify(o.body) : undefined,
-      cache: "no-store"
-    });
+    // A request that never answers must not hang the dashboard (status polling waits on it).
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+    let res;
+    try {
+      res = await fetch(path, {
+        method: method,
+        headers: headers,
+        body: o.body !== undefined ? JSON.stringify(o.body) : undefined,
+        cache: "no-store",
+        signal: controller ? controller.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     let data = {};
     try { data = await res.json(); } catch (e) { data = {}; }
     if (res.status === 401 && token) {
@@ -1320,7 +1329,8 @@ pre {
   }
 
   async function refreshStatus() {
-    if (statusRefreshing) return;
+    // Hidden tabs (and phones with the screen off) do not need status polling.
+    if (document.hidden || statusRefreshing) return;
     statusRefreshing = true;
     try {
       const s = await api("/api/status");
@@ -2067,6 +2077,7 @@ pre {
   showTab("dash");
   refreshStatus();
   setInterval(refreshStatus, 3000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
 })();
 </script>
 </body>

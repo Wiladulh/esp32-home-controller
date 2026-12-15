@@ -146,7 +146,8 @@ uint32_t currentColor() {
     static const uint32_t palette[] = {
       0xFF2020, 0xFF9A00, 0xD8FF00, 0x00E070, 0x008CFF, 0xB000FF
     };
-    const uint32_t interval = static_cast<uint32_t>(activeCfg.autoColorIntervalSec) * 1000UL;
+    const uint32_t intervalSec = activeCfg.autoColorIntervalSec > 0 ? activeCfg.autoColorIntervalSec : 1U;
+    const uint32_t interval = intervalSec * 1000UL;
     return palette[(millis() / interval) % (sizeof(palette) / sizeof(palette[0]))];
   }
   return manual;

@@ -10,6 +10,8 @@ constexpr uint32_t CLICK_WINDOW_MS = 400;
 constexpr uint32_t RECONNECT_MIN_MS = 2000;
 constexpr uint32_t RECONNECT_MAX_MS = 60000;
 constexpr size_t RAW_KEEP = 20;
+constexpr size_t FOUND_MAX = 32;          // scan results kept; nearby advertisers cannot grow the list
+constexpr uint32_t CONNECT_GUARD_MS = 20000;  // a connect that never reports back is cancelled
 
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 SemaphoreHandle_t dataMutex = nullptr;
@@ -30,6 +32,7 @@ uint32_t requestedScanMs = 0;
 
 uint32_t reconnectDelay = RECONNECT_MIN_MS;
 uint32_t nextAttemptMs = 0;
+uint32_t connectStartMs = 0;
 
 std::vector<ITag::Found> found;
 std::vector<ITag::RawEvent> raw;
@@ -78,7 +81,7 @@ class ScanCb : public NimBLEScanCallbacks {
         return;
       }
     }
-    found.push_back({String(n.c_str()), addr, dev->getRSSI()});
+    if (found.size() < FOUND_MAX) found.push_back({String(n.c_str()), addr, dev->getRSSI()});
     xSemaphoreGive(dataMutex);
   }
   void onScanEnd(const NimBLEScanResults&, int) override {
@@ -135,6 +138,7 @@ bool startConnect() {
   if (connecting.load(std::memory_order_acquire)) return true;
 
   NimBLEAddress addr(cfg.itagAddr, BLE_ADDR_PUBLIC);
+  connectStartMs = millis();
   connecting.store(true, std::memory_order_release);
   if (!client->connect(addr, true, true, true)) {
     connecting.store(false, std::memory_order_release);
@@ -244,6 +248,28 @@ void tick() {
     }
   }
 
+  // NimBLE holds a large amount of RAM. Scanning may start it while iTag is disabled, so it is
+  // released again as soon as nothing needs it.
+  if (bleInit && !Config::ref().itagEnabled && !scanning() && !scanRequested &&
+      (!client || !client->isConnected())) {
+    NimBLEDevice::deinit(true);
+    bleInit = false;
+    client = nullptr;
+    notifyChr = nullptr;
+    connecting.store(false, std::memory_order_release);
+    connectedState.store(false, std::memory_order_release);
+    connectReady.store(false, std::memory_order_release);
+    connectFailed.store(false, std::memory_order_release);
+    Serial.println("[ble] stack released; iTag is disabled");
+  }
+
+  // A connect that never reports back is cancelled and retried with backoff.
+  if (connecting.load(std::memory_order_acquire) && now - connectStartMs > CONNECT_GUARD_MS) {
+    if (client) client->cancelConnect();
+    connecting.store(false, std::memory_order_release);
+    connectFailed.store(true, std::memory_order_release);
+  }
+
   // Finish connection work in the loop after NimBLE reports its async result.
   if (connectFailed.exchange(false, std::memory_order_acq_rel)) {
     nextAttemptMs = now + reconnectDelay;
@@ -261,7 +287,7 @@ void tick() {
   }
 
   // Start a non-blocking connection attempt; a failed attempt is retried with backoff.
-  if (Config::get().itagEnabled && !connected() &&
+  if (Config::ref().itagEnabled && !connected() &&
       !connecting.load(std::memory_order_acquire) && !scanning() &&
       static_cast<int32_t>(now - nextAttemptMs) >= 0) {
     if (!startConnect()) {

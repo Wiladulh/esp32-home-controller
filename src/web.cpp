@@ -59,8 +59,14 @@ bool sessionValid(AsyncWebServerRequest* req) {
   if (!header.startsWith("Bearer ")) return false;
   const String supplied = header.substring(7);
 
+  // The token is compared under the mutex (login rewrites it) and without an early exit.
   xSemaphoreTake(authMutex, portMAX_DELAY);
-  bool valid = session.token.length() > 0 && supplied == session.token;
+  uint8_t difference = session.token.length() == supplied.length() ? 0 : 1;
+  const size_t length = std::min(supplied.length(), session.token.length());
+  for (size_t i = 0; i < length; ++i) {
+    difference |= static_cast<uint8_t>(supplied[i] ^ session.token[i]);
+  }
+  bool valid = session.token.length() > 0 && difference == 0;
   if (valid && millis() - session.lastMs > SESSION_IDLE_MS) {
     session.token = "";
     valid = false;
@@ -95,6 +101,7 @@ struct RequestBody {
   char data[MAX_BODY + 1]{};
   size_t length = 0;
   bool tooLarge = false;
+  uint32_t ticket = 0;  // identifies the current owner; stale releases are ignored
 };
 
 // Body buffers live in static storage, not on the heap. A 4 KB heap allocation per
@@ -104,6 +111,8 @@ constexpr uint8_t MAX_ACTIVE_BODIES = 2;
 RequestBody bodyPool[MAX_ACTIVE_BODIES];
 std::atomic<bool> bodyInUse[MAX_ACTIVE_BODIES]{};
 
+std::atomic<uint32_t> nextBodyTicket{1};
+
 RequestBody* acquireRequestBody() {
   for (uint8_t i = 0; i < MAX_ACTIVE_BODIES; i++) {
     bool expected = false;
@@ -111,17 +120,23 @@ RequestBody* acquireRequestBody() {
       bodyPool[i].data[0] = '\0';
       bodyPool[i].length = 0;
       bodyPool[i].tooLarge = false;
+      bodyPool[i].ticket = nextBodyTicket.fetch_add(1, std::memory_order_relaxed);
       return &bodyPool[i];
     }
   }
   return nullptr;
 }
 
-void releaseBodySlot(RequestBody* body) {
+// Releases a slot only if `ticket` still owns it. A late disconnect callback for an
+// earlier request therefore cannot free a slot that another request now holds.
+void releaseBodySlot(RequestBody* body, uint32_t ticket) {
   if (!body) return;
   for (uint8_t i = 0; i < MAX_ACTIVE_BODIES; i++) {
     if (&bodyPool[i] == body) {
-      bodyInUse[i].store(false, std::memory_order_release);
+      if (bodyPool[i].ticket == ticket) {
+        bodyPool[i].ticket = 0;
+        bodyInUse[i].store(false, std::memory_order_release);
+      }
       return;
     }
   }
@@ -142,13 +157,13 @@ RequestBody* takeRequestBody(AsyncWebServerRequest* req) {
   return body;
 }
 
-void releaseRequestBody(AsyncWebServerRequest* req) {
-  releaseBodySlot(takeRequestBody(req));
-}
-
 struct RequestBodyGuard {
   RequestBody* body;
-  ~RequestBodyGuard() { releaseBodySlot(body); }
+  uint32_t ticket;
+  explicit RequestBodyGuard(RequestBody* b) : body(b), ticket(b ? b->ticket : 0) {}
+  ~RequestBodyGuard() { releaseBodySlot(body, ticket); }
+  RequestBodyGuard(const RequestBodyGuard&) = delete;
+  RequestBodyGuard& operator=(const RequestBodyGuard&) = delete;
 };
 
 enum class ConfigJobState : uint8_t { Idle, Queued, Processing, Succeeded, Failed };
@@ -165,11 +180,20 @@ struct ConfigJob {
 ConfigJob configJob;
 SemaphoreHandle_t configJobMutex = nullptr;
 constexpr size_t CONFIG_RESPONSE_CAPACITY = 6144;
+constexpr uint32_t CONFIG_RESPONSE_TIMEOUT_MS = 10000;
 char configResponseBuffer[CONFIG_RESPONSE_CAPACITY];
 size_t configResponseLength = 0;
 bool configResponseBusy = false;
+uint32_t configResponseGeneration = 0;
 uint32_t configResponseStartedAt = 0;
 portMUX_TYPE configResponseMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Ends the busy state only for the response that still owns the buffer.
+void finishConfigResponse(uint32_t generation) {
+  portENTER_CRITICAL(&configResponseMux);
+  if (generation == configResponseGeneration) configResponseBusy = false;
+  portEXIT_CRITICAL(&configResponseMux);
+}
 
 bool queueConfigSave(const RequestBody* body) {
   if (!configJobMutex || !body) return false;
@@ -205,17 +229,29 @@ bool queueFactoryReset() {
   return true;
 }
 
+bool jsonContentType(AsyncWebServerRequest* req) {
+  if (!req->hasHeader("Content-Type")) return false;
+  String contentType = req->header("Content-Type");
+  const int parameterStart = contentType.indexOf(';');
+  if (parameterStart >= 0) contentType = contentType.substring(0, parameterStart);
+  contentType.trim();
+  return contentType.equalsIgnoreCase("application/json");
+}
+
 void bodyChunk(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
   if (!bodyMutex) return;
   if (index == 0) {
+    // Only JSON bodies reserve a slot. Other content types are rejected by bodyUsable().
+    if (!jsonContentType(req)) return;
     RequestBody* state = acquireRequestBody();
     if (!state) return;  // both slots busy: the handler answers 503 for this request
     state->tooLarge = total > MAX_BODY;
+    const uint32_t ticket = state->ticket;
     xSemaphoreTake(bodyMutex, portMAX_DELAY);
     req->_tempObject = state;
-    req->onDisconnect([req]() { releaseRequestBody(req); });
+    // Captures only the slot and its ticket, never the request object.
+    req->onDisconnect([state, ticket]() { releaseBodySlot(state, ticket); });
     xSemaphoreGive(bodyMutex);
-    Serial.printf("[web] body start, total=%u, heap=%u\n", (unsigned)total, (unsigned)ESP.getFreeHeap());
   }
 
   xSemaphoreTake(bodyMutex, portMAX_DELAY);
@@ -239,11 +275,7 @@ bool bodyUsable(AsyncWebServerRequest* req, const RequestBody* body) {
   const size_t received = body ? body->length : 0;
   Serial.printf("[web] %s content-length=%u received=%u\n", req->url().c_str(),
                 (unsigned)req->contentLength(), (unsigned)received);
-  String contentType = req->header("Content-Type");
-  const int parameterStart = contentType.indexOf(';');
-  if (parameterStart >= 0) contentType = contentType.substring(0, parameterStart);
-  contentType.trim();
-  if (!req->hasHeader("Content-Type") || !contentType.equalsIgnoreCase("application/json")) {
+  if (!jsonContentType(req)) {
     sendError(req, 415, "content-type must be application/json");
     return false;
   }
@@ -360,7 +392,7 @@ bool configJson(size_t& length) {
 void registerRoutes(bool filesystemReady) {
   // ---- Public: dashboard (works without PIN, so family can switch things when MQTT or iTag fails)
   server.on("/api/login", HTTP_POST, [](AsyncWebServerRequest* req) {
-    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
     JsonDocument in;
     if (deserializeJson(in, bodyGuard.body->data) || !in["pin"].is<const char*>()) {
@@ -415,7 +447,7 @@ void registerRoutes(bool filesystemReady) {
   });
 
   server.on("/api/relay", HTTP_POST, [](AsyncWebServerRequest* req) {
-    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
     JsonDocument in;
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
@@ -426,7 +458,7 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   server.on("/api/fan", HTTP_POST, [](AsyncWebServerRequest* req) {
-    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
     JsonDocument in;
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
@@ -437,16 +469,18 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   server.on("/api/fan/auto", HTTP_POST, [](AsyncWebServerRequest* req) {
+    RequestBodyGuard bodyGuard(takeRequestBody(req));
+    if (!bodyUsable(req, bodyGuard.body)) return;
     const AppConfig cfg = Config::get();
     if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::resumeAuto()) {
       return sendError(req, 409, "temperature-based fan automation is not enabled");
     }
     sendJson(req, 200, "{\"ok\":true}");
-  });
+  }, nullptr, bodyChunk);
 
   // Dashboard-only LED appearance controls; these do not change GPIO or configuration.
   server.on("/api/led-control", HTTP_POST, [](AsyncWebServerRequest* req) {
-    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
     JsonDocument in;
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
@@ -471,54 +505,51 @@ void registerRoutes(bool filesystemReady) {
   // ---- PIN protected: config, factory reset, iTag tools
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {
     REQUIRE_AUTH(req);
-    bool responseAcquired = false;
+    // A newer request supersedes a stalled stream after the timeout. The older stream
+    // sees a different generation and ends, so two responses never share the buffer.
+    uint32_t generation = 0;
+    bool busy = false;
     portENTER_CRITICAL(&configResponseMux);
-    if (!configResponseBusy || millis() - configResponseStartedAt >= 30000) {
+    busy = configResponseBusy && millis() - configResponseStartedAt < CONFIG_RESPONSE_TIMEOUT_MS;
+    if (!busy) {
+      generation = ++configResponseGeneration;
       configResponseBusy = true;
       configResponseStartedAt = millis();
-      responseAcquired = true;
     }
     portEXIT_CRITICAL(&configResponseMux);
-    if (!responseAcquired) {
-      return sendError(req, 503, "configuration response is already in progress");
-    }
+    if (busy) return sendError(req, 503, "configuration response is already in progress");
+
     if (!configJson(configResponseLength)) {
-      portENTER_CRITICAL(&configResponseMux);
-      configResponseBusy = false;
-      portEXIT_CRITICAL(&configResponseMux);
+      finishConfigResponse(generation);
       Serial.printf("[web] config response serialization failed, heap=%u largest=%u\n",
                     (unsigned)ESP.getFreeHeap(),
                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
       return sendError(req, 503, "configuration could not be serialized");
     }
     AsyncWebServerResponse* response = req->beginChunkedResponse(
-        "application/json", [](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+        "application/json", [generation](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+          portENTER_CRITICAL(&configResponseMux);
+          const bool owner = generation == configResponseGeneration;
+          portEXIT_CRITICAL(&configResponseMux);
+          if (!owner) return 0;
           if (index >= configResponseLength) {
-            portENTER_CRITICAL(&configResponseMux);
-            configResponseBusy = false;
-            portEXIT_CRITICAL(&configResponseMux);
+            finishConfigResponse(generation);
             return 0;
           }
           const size_t count = std::min(maxLen, configResponseLength - index);
           memcpy(buffer, configResponseBuffer + index, count);
-          if (index + count >= configResponseLength) {
-            portENTER_CRITICAL(&configResponseMux);
-            configResponseBusy = false;
-            portEXIT_CRITICAL(&configResponseMux);
-          }
+          if (index + count >= configResponseLength) finishConfigResponse(generation);
           return count;
         });
     if (!response) {
-      portENTER_CRITICAL(&configResponseMux);
-      configResponseBusy = false;
-      portEXIT_CRITICAL(&configResponseMux);
+      finishConfigResponse(generation);
       return sendError(req, 503, "configuration response could not be started");
     }
     req->send(response);
   });
 
   server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* req) {
-    RequestBodyGuard bodyGuard{takeRequestBody(req)};
+    RequestBodyGuard bodyGuard(takeRequestBody(req));
     REQUIRE_AUTH(req);
     if (!bodyUsable(req, bodyGuard.body)) return;
     if (!queueConfigSave(bodyGuard.body)) {
@@ -648,9 +679,13 @@ void processConfigJob() {
                 (unsigned)ESP.getFreeHeap());
   String err;
   bool saved = false;
+  bool restartNeeded = false;
   if (type == ConfigJobType::FactoryReset) {
     saved = Config::resetToDefaults();
+    restartNeeded = saved;  // a reset returns every setting to its boot-time value
     if (!saved) err = "factory reset failed";
+  } else if (Config::loadFailed()) {
+    err = "stored configuration could not be read; use factory reset before saving";
   } else {
     AppConfig next = Config::get();
     Serial.println("[cfg] parsing submitted configuration");
@@ -663,8 +698,10 @@ void processConfigJob() {
         Serial.printf("[cfg] GPIO validation failed: %s\n", err.c_str());
       } else {
         Serial.println("[cfg] validation passed; writing and verifying NVS");
+        restartNeeded = Config::needsRestart(Config::ref(), next);
         saved = Config::save(next);
-        Serial.printf("[cfg] NVS save result: %s\n", saved ? "success" : "failure");
+        Serial.printf("[cfg] NVS save result: %s, restart %s\n", saved ? "success" : "failure",
+                      restartNeeded ? "required" : "not required");
         if (!saved) err = "save failed, config not changed";
       }
     }
@@ -680,7 +717,7 @@ void processConfigJob() {
     strlcpy(configJob.error, err.c_str(), sizeof(configJob.error));
   }
   xSemaphoreGive(configJobMutex);
-  if (saved) Web::requestRestart(8000);
+  if (saved && restartNeeded) Web::requestRestart(8000);
 }
 
 }  // namespace

@@ -13,6 +13,14 @@ uint8_t maxSpd = 3;
 int8_t pins[FAN_MAX_SPEEDS] = {-1, -1, -1};
 bool activeHigh = true;
 bool manualOverrideActive = false;
+uint32_t manualSetAtMs = 0;
+// A manual speed (MQTT, WebUI or iTag) holds for this long, then temperature control resumes.
+constexpr uint32_t MANUAL_OVERRIDE_MS = 60UL * 60UL * 1000UL;
+
+void markManual() {
+  manualOverrideActive = true;
+  manualSetAtMs = millis();
+}
 
 bool pendingActive = false;
 uint8_t pendingSpeed = 0;
@@ -72,6 +80,7 @@ void begin() {
   pendingSpeed = 0;
   pendingAtMs = millis();
   manualOverrideActive = false;
+  manualSetAtMs = 0;
   xSemaphoreGive(stateMutex);
 }
 
@@ -81,6 +90,9 @@ void tick() {
   uint8_t completedSpeed = 0;
   bool changed = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
+  if (manualOverrideActive && millis() - manualSetAtMs >= MANUAL_OVERRIDE_MS) {
+    manualOverrideActive = false;
+  }
   if (pendingActive && millis() - pendingAtMs >= TRANSITION_MS) {
     pendingActive = false;
     if (pendingSpeed > 0) writeRelay(pendingSpeed, true);
@@ -99,9 +111,7 @@ bool setSpeed(uint8_t target) {
   bool notify = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const bool accepted = scheduleSpeedLocked(target, cb, notify);
-  if (accepted) {
-    manualOverrideActive = true;
-  }
+  if (accepted) markManual();
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
   return accepted;
@@ -115,9 +125,7 @@ bool setSpeedIfCurrent(uint8_t expectedSpeed, uint8_t targetSpeed) {
   const uint8_t current = pendingActive ? pendingSpeed : speed;
   const bool accepted = current == expectedSpeed &&
                         scheduleSpeedLocked(targetSpeed, cb, notify);
-  if (accepted) {
-    manualOverrideActive = true;
-  }
+  if (accepted) markManual();
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
   return accepted;
@@ -213,9 +221,7 @@ void handleClicks(uint8_t clicks) {
       shouldChange = true;
     }
   }
-  if (shouldChange && scheduleSpeedLocked(target, cb, notify)) {
-    manualOverrideActive = true;
-  }
+  if (shouldChange && scheduleSpeedLocked(target, cb, notify)) markManual();
   xSemaphoreGive(stateMutex);
   if (notify && cb) cb(0);
 }

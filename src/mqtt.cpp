@@ -240,6 +240,12 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
       break;
     case MQTT_EVENT_ERROR:
       logMqttError(e->error_handle);
+      // A failed connect or TLS handshake may be reported only as an error event. Retry
+      // from here too, unless a retry is already scheduled.
+      if (!isConnected.load(std::memory_order_acquire) &&
+          !reconnectPending.load(std::memory_order_acquire)) {
+        scheduleReconnect();
+      }
       break;
     case MQTT_EVENT_DATA:
       handleCommand(e->topic, e->topic_len, e->data, e->data_len, e->retain);

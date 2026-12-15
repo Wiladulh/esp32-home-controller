@@ -15,6 +15,11 @@ Adafruit_GFX* canvas = nullptr;
 bool useSh1106 = false;
 bool ready = false;
 int lastDrawKey = -1;
+uint8_t oledAddress = 0x3C;
+uint8_t i2cFailures = 0;
+// Three failed frames in a row disable the OLED. Without this, Adafruit's display() retries
+// every 1 KB transfer and blocks loop() for seconds on a missing or miswired panel.
+constexpr uint8_t OLED_MAX_FAILURES = 3;
 
 constexpr uint8_t SEG_A = 0x01;
 constexpr uint8_t SEG_B = 0x02;
@@ -41,6 +46,17 @@ void clearCanvas() {
 }
 
 void flushDisplay() {
+  if (!ready) return;
+  // Adafruit's display() ignores I2C errors, so probe the panel first.
+  Wire.beginTransmission(oledAddress);
+  if (Wire.endTransmission() != 0) {
+    if (++i2cFailures >= OLED_MAX_FAILURES) {
+      ready = false;
+      Serial.println("[oled] disabled: panel did not answer on I2C; check SDA/SCL, pull-ups and address");
+    }
+    return;
+  }
+  i2cFailures = 0;
   if (useSh1106 && sh1106Display) sh1106Display->display();
   else if (ssdDisplay) ssdDisplay->display();
 }
@@ -151,6 +167,8 @@ bool begin(OledDriver driver, int8_t sda, int8_t scl, uint8_t address,
   Wire.setClock(100000);
 
   useSh1106 = driver == OledDriver::Sh1106;
+  oledAddress = address;
+  i2cFailures = 0;
   if (useSh1106) {
     sh1106Display.reset(new (std::nothrow) Adafruit_SH1106G(width, height, &Wire, -1));
     if (!sh1106Display || !sh1106Display->begin(address, false)) {

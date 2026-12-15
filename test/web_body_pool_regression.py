@@ -20,7 +20,8 @@ checks = [
     ("no per-request heap RequestBody", "new (std::nothrow) RequestBody" not in web),
     ("no activeBodies counter left", "activeBodies" not in web),
     ("bodyChunk acquires from pool", "RequestBody* state = acquireRequestBody();" in web),
-    ("guard releases slot", "~RequestBodyGuard() { releaseBodySlot(body); }" in web),
+    ("guard releases only its own ticket", "~RequestBodyGuard() { releaseBodySlot(body, ticket); }" in web),
+    ("disconnect callback does not capture the request", "req->onDisconnect([state, ticket]() { releaseBodySlot(state, ticket); });" in web),
     ("no delete of request body", re.search(r"\bdelete\s+(state|body)\b", web) is None),
     ("TLS dynamic buffers enabled", re.search(r"^CONFIG_MBEDTLS_DYNAMIC_BUFFER=y$", sdk, re.M) is not None),
 ]

@@ -6,6 +6,7 @@
 #include "temperature_fan_logic.h"
 
 #include <atomic>
+#include <Arduino.h>
 
 namespace {
 std::atomic<uint8_t> selectedSpeed{0};
@@ -27,7 +28,15 @@ void tick() {
     selectedSpeed.store(0, std::memory_order_release);
     return;
   }
-  if (Fan::manualOverride() || !Sensor::isFresh()) return;
+  if (Fan::manualOverride()) return;
+  // Without a fresh reading the fan goes to its maximum speed instead of freezing at the last
+  // speed. A cooling fan that stops during an outage would let the room keep heating.
+  const bool fresh = Sensor::isFresh();
+  static bool reportedStale = false;
+  if (!fresh && !reportedStale) {
+    Serial.println("[fan] room sensor stale; automatic fan goes to maximum speed");
+  }
+  reportedStale = !fresh;
 
   TemperatureFanLogic::Config logic;
   logic.maxSpeed = cfg.fan.maxSpeed;
@@ -39,8 +48,10 @@ void tick() {
   if (!TemperatureFanLogic::validConfig(logic) ||
       !TemperatureFanLogic::hasEnabledSpeed(logic)) return;
 
-  const uint8_t selected = TemperatureFanLogic::evaluate(
-      selectedSpeed.load(std::memory_order_acquire), Sensor::lastTemp(), logic);
+  const uint8_t selected = fresh
+      ? TemperatureFanLogic::evaluate(selectedSpeed.load(std::memory_order_acquire),
+                                      Sensor::lastTemp(), logic)
+      : logic.maxSpeed;
   selectedSpeed.store(selected, std::memory_order_release);
   if (Fan::isTransitioning()) return;
 
@@ -50,9 +61,10 @@ void tick() {
 }
 
 bool active() {
+  // Called from the web task as well, so it uses the copying accessor, not ref().
   const AppConfig cfg = Config::get();
   return cfg.fan.enabled && cfg.fan.temperature.enabled &&
-         Fan::isEnabled() && !Fan::manualOverride() && Sensor::isFresh();
+         Fan::isEnabled() && !Fan::manualOverride();
 }
 
 uint8_t targetSpeed() {

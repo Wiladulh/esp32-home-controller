@@ -10,6 +10,8 @@
 #include <esp_flash.h>
 #include <esp_heap_caps.h>
 #include <time.h>
+#include <driver/gpio.h>
+#include <string.h>
 #include "config.h"
 #include "gpio_map.h"
 #include "relay.h"
@@ -30,8 +32,9 @@ constexpr uint32_t NTP_TIMEOUT_MS = 30000;
 constexpr uint32_t FACTORY_RESET_HOLD_MS = 5000;
 constexpr uint8_t FACTORY_RESET_PIN = 0;   // BOOT button on DevKit boards
 
-enum class NetState { Connecting, Ap, Online };
+enum class NetState { Connecting, Online };
 NetState net = NetState::Connecting;
+bool apActive = false;  // softAP runs while station is down; it stops once station reconnects
 uint32_t wifiStartMs = 0;
 uint32_t timeWaitStartMs = 0;
 bool timeSynced = false;
@@ -56,14 +59,46 @@ void logChipInfo() {
 }
 
 void startAp() {
+  if (apActive) return;
   // Open AP is never allowed. Password comes from config (default 11111111).
   const AppConfig& cfg = Config::get();
   const char* pw = strlen(cfg.apPass) >= 8 ? cfg.apPass : "11111111";
   String ssid = String("ESP32-Setup-") + String((uint32_t)(ESP.getEfuseMac() & 0xFFFF), HEX);
-  WiFi.mode(WIFI_AP);
+  // AP+STA: the station keeps retrying in the background, so a router that comes back
+  // later brings the device back online without a reboot.
+  WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(ssid.c_str(), pw);
-  net = NetState::Ap;
+  apActive = true;
   Serial.printf("AP mode: SSID %s, open http://192.168.4.1\n", ssid.c_str());
+}
+
+void stopAp() {
+  if (!apActive) return;
+  WiFi.softAPdisconnect(true);
+  apActive = false;
+  Serial.println("WiFi station connected; setup AP stopped.");
+}
+
+// TLS certificate checks need a valid clock. Plain MQTT and WS do not, so they start at once.
+bool mqttNeedsClock() {
+  const char* scheme = Config::ref().mqtt.scheme;
+  return strcmp(scheme, "wss") == 0 || strcmp(scheme, "mqtts") == 0;
+}
+
+// Safe mode leaves the normal output setup out. Relays and fans still get their OFF level
+// on pins that are on the board allow-list, so an unusable config cannot leave them floating.
+void forceSafeOutputsOff(const AppConfig& cfg) {
+  auto driveOff = [](int8_t gpio, bool activeHigh) {
+    if (gpio < 0 || !GpioMap::isAllowed(gpio)) return;
+    gpio_set_level(static_cast<gpio_num_t>(gpio), activeHigh ? 0 : 1);
+    pinMode(gpio, OUTPUT);
+  };
+  for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+    if (cfg.relays[i].enabled) driveOff(cfg.relays[i].gpio, cfg.relays[i].activeHigh);
+  }
+  if (cfg.fan.enabled) {
+    for (uint8_t i = 0; i < FAN_MAX_SPEEDS; ++i) driveOff(cfg.fan.speedGpio[i], cfg.fan.activeHigh);
+  }
 }
 
 void startWifi() {
@@ -133,28 +168,30 @@ void tickNetwork() {
     if (WiFi.status() == WL_CONNECTED) {
       Serial.printf("WiFi connected, IP %s\n", WiFi.localIP().toString().c_str());
       net = NetState::Online;
+      stopAp();
       configTzTime("WIB-7", "pool.ntp.org", "time.google.com");
       timeWaitStartMs = millis();
-    } else if (millis() - wifiStartMs > WIFI_TIMEOUT_MS) {
-      Serial.println("WiFi timeout, falling back to AP.");
-      WiFi.disconnect(true);
+    } else if (!apActive && millis() - wifiStartMs > WIFI_TIMEOUT_MS) {
+      // The station keeps retrying in the background while the setup AP is up.
+      Serial.println("WiFi not connected yet, starting setup AP (station retries continue).");
       startAp();
     }
   }
 
-  // Start MQTT once the clock is valid. TLS certificate validity needs correct time.
+  // Start MQTT once the clock is valid for TLS. Plain MQTT and WS start without NTP.
   if (net == NetState::Online && !mqttStarted) {
     time_t now = time(nullptr);
-    if (now > 1700000000) {
-      if (!timeSynced) {
-        timeSynced = true;
-        Serial.println("NTP synced.");
-        struct tm wall{};
-        localtime_r(&now, &wall);
-        Serial.printf("[time] device clock %04d-%02d-%02d %02d:%02d:%02d (epoch %ld)\n",
-                      wall.tm_year + 1900, wall.tm_mon + 1, wall.tm_mday,
-                      wall.tm_hour, wall.tm_min, wall.tm_sec, (long)now);
-      }
+    const bool clockValid = now > 1700000000;
+    if (clockValid && !timeSynced) {
+      timeSynced = true;
+      Serial.println("NTP synced.");
+      struct tm wall{};
+      localtime_r(&now, &wall);
+      Serial.printf("[time] device clock %04d-%02d-%02d %02d:%02d:%02d (epoch %ld)\n",
+                    wall.tm_year + 1900, wall.tm_mon + 1, wall.tm_mday,
+                    wall.tm_hour, wall.tm_min, wall.tm_sec, (long)now);
+    }
+    if (clockValid || !mqttNeedsClock()) {
       if (static_cast<int32_t>(millis() - mqttRetryAtMs) >= 0) {
         mqttStarted = Mqtt::begin();
         if (!mqttStarted) {
@@ -163,7 +200,7 @@ void tickNetwork() {
         }
       }
     } else if (millis() - timeWaitStartMs > NTP_TIMEOUT_MS) {
-      // keep waiting, but do not block forever; retry NTP
+      // keep waiting for TLS, but do not block forever; retry NTP
       configTzTime("WIB-7", "pool.ntp.org", "time.google.com");
       timeWaitStartMs = millis();
     }
@@ -241,6 +278,7 @@ void setup() {
   for (auto& w : warnings) Serial.printf("GPIO warning: %s\n", w.c_str());
 
   // Outputs go OFF before anything else. Relay::begin drives every relay to OFF first.
+  if (safeMode) forceSafeOutputsOff(bootConfig);
   if (!safeMode) {
     Relay::begin();
     Fan::begin();

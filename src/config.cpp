@@ -13,6 +13,7 @@
 namespace {
 Preferences prefs;
 AppConfig current;
+bool configLoadFailed = false;  // stored JSON unreadable or rejected: saves are refused
 SemaphoreHandle_t configMutex = nullptr;
 portMUX_TYPE configMux = portMUX_INITIALIZER_UNLOCKED;
 constexpr const char* NS = "cfg";
@@ -70,26 +71,32 @@ uint64_t configFingerprint(const char* data, size_t length) {
   return hash;
 }
 
-bool verifyConfigJsonInPlace(String& json, size_t capacity, size_t& storedLength) {
-  const size_t expectedLength = json.length();
-  const uint64_t expectedFingerprint = configFingerprint(json.c_str(), expectedLength);
-  const size_t nvsLength = prefs.getStringLength(KEY);
-  if (nvsLength == 0 || nvsLength > expectedLength + 1 || capacity < expectedLength + 1) {
-    Serial.printf("[cfg] NVS config length mismatch: expected=%u, stored=%u\n",
-                  (unsigned)expectedLength, (unsigned)nvsLength);
+bool storeConfigString(const char* json) {
+  if (!prefs.begin(NS, false)) {
+    Serial.println("[cfg] NVS write namespace open failed");
     return false;
   }
+  const size_t written = prefs.putString(KEY, json);
+  prefs.end();
+  return written > 0;
+}
 
-  char* buffer = json.begin();
+// Reads the stored value into `buffer` (reused) and compares length and hash with the
+// expected JSON. No second copy of the configuration is allocated.
+bool verifyConfigString(char* buffer, size_t capacity, size_t expectedLength,
+                        uint64_t expectedFingerprint) {
+  if (!prefs.begin(NS, true)) {
+    Serial.println("[cfg] NVS read-back namespace open failed");
+    return false;
+  }
   const size_t bytesRead = prefs.getString(KEY, buffer, capacity);
+  prefs.end();
   buffer[capacity - 1] = '\0';
-  storedLength = strnlen(buffer, capacity);
+  const size_t storedLength = strnlen(buffer, capacity);
   const bool matches = bytesRead > 0 && storedLength == expectedLength &&
                        configFingerprint(buffer, storedLength) == expectedFingerprint;
-  if (!matches) {
-    Serial.printf("[cfg] NVS config verification failed: bytes=%u, expected=%u, actual=%u\n",
-                  (unsigned)bytesRead, (unsigned)expectedLength, (unsigned)storedLength);
-  }
+  Serial.printf("[cfg] save: expected=%u bytes, read back=%u bytes, match=%d\n",
+                (unsigned)expectedLength, (unsigned)storedLength, (int)matches);
   return matches;
 }
 
@@ -322,7 +329,23 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   it["addr"] = cfg.itagAddr;
 }
 
-String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveExtra = 0);
+
+bool writeJsonFor(const AppConfig& cfg, bool includeSecrets, char* output, size_t capacity,
+                  size_t& written) {
+  written = 0;
+  if (!output || capacity == 0) return false;
+  JsonDocument doc;
+  populateConfigJson(doc, cfg, includeSecrets);
+  if (doc.overflowed()) return false;
+  const size_t jsonSize = measureJson(doc);
+  if (jsonSize >= capacity) return false;
+  written = serializeJson(doc, output, capacity);
+  if (written != jsonSize) {
+    written = 0;
+    return false;
+  }
+  return true;
+}
 
 void begin() {
   if (!configMutex) configMutex = xSemaphoreCreateMutex();
@@ -336,15 +359,22 @@ void begin() {
   String json;
   const bool readOk = readConfigJson(json);
   prefs.end();
-  if (!readOk || json.length() == 0) {
+  if (!readOk) {
+    // Unreadable NVS value: run on defaults, but refuse saves so the stored copy is not overwritten.
+    configLoadFailed = true;
     current = AppConfig{};
     return;
   }
-  // AppConfig is large. Keep the parsed copy off loopTask's 8 KB stack:
+  if (json.length() == 0) {
+    current = AppConfig{};
+    return;
+  }
+  // AppConfig is large. Keep the parsed copy off loopTask's 12 KB stack:
   // Config::begin() calls fromJson(), which has its own validation stack frame.
   AppConfig* loaded = new (std::nothrow) AppConfig{};
   if (!loaded) {
-    Serial.println("[cfg] cannot allocate configuration object; using defaults");
+    Serial.println("[cfg] cannot allocate configuration object; saves are refused");
+    configLoadFailed = true;
     current = AppConfig{};
     return;
   }
@@ -354,7 +384,8 @@ void begin() {
   if (parsed) {
     current = *loaded;
   } else {
-    Serial.printf("[cfg] stored configuration is invalid: %s; using defaults\n", err.c_str());
+    Serial.printf("[cfg] stored configuration is invalid: %s; saves are refused until factory reset\n", err.c_str());
+    configLoadFailed = true;
     current = AppConfig{};
   }
   delete loaded;
@@ -376,42 +407,92 @@ AppConfig get() {
 
 const AppConfig& ref() { return current; }
 
-bool save(const AppConfig& cfg) {
-  String json = toJsonUnlocked(cfg, true);
-  const size_t expectedLength = json.length();
-  if (expectedLength == 0 || expectedLength > MAX_CONFIG_NVS_STRING_SIZE) {
-    Serial.printf("[cfg] serialized config size is invalid: %u bytes\n",
-                  (unsigned)expectedLength);
-    return false;
-  }
-  const size_t readCapacity = expectedLength + 2;
-  if (!json.reserve(readCapacity)) {
-    Serial.printf("[cfg] cannot reserve %u-byte config verification buffer\n",
-                  (unsigned)readCapacity);
-    return false;
-  }
-  if (!prefs.begin(NS, false)) {
-    Serial.println("[cfg] NVS write namespace open failed");
-    return false;
-  }
-  size_t n = prefs.putString(KEY, json);
-  prefs.end();
+bool loadFailed() { return configLoadFailed; }
 
-  size_t storedLength = 0;
-  bool readOk = false;
-  // Reuse the serialized JSON allocation for read-back verification. Holding
-  // a second 3 KB buffer here can fail on the fragmented heap after WSS starts.
-  const bool readOpened = prefs.begin(NS, true);
-  if (readOpened) {
-    readOk = verifyConfigJsonInPlace(json, readCapacity, storedLength);
-    prefs.end();
-  } else {
-    Serial.println("[cfg] NVS read-back namespace open failed");
+// Restart is needed only when a setting is read once by a begin() function (GPIO setup,
+// network, MQTT, sensors, LED buffer). Everything else is read live, so saving it keeps
+// relay and fan state.
+namespace {
+bool ledEqual(const LedClockCfg& a, const LedClockCfg& b) {
+  return a.enabled == b.enabled && a.gpio == b.gpio && a.columns == b.columns &&
+         a.rows == b.rows && a.orientation == b.orientation &&
+         a.startCorner == b.startCorner && a.wiringPattern == b.wiringPattern &&
+         a.reverseOrder == b.reverseOrder && a.clockDurationSec == b.clockDurationSec &&
+         a.dateDurationSec == b.dateDurationSec && a.scheduleMode == b.scheduleMode &&
+         strcmp(a.scheduleStart, b.scheduleStart) == 0 &&
+         strcmp(a.scheduleEnd, b.scheduleEnd) == 0 && a.colorMode == b.colorMode &&
+         a.manualColor == b.manualColor && a.brightness == b.brightness &&
+         a.brightnessScheduleEnabled == b.brightnessScheduleEnabled &&
+         strcmp(a.brightnessScheduleStart, b.brightnessScheduleStart) == 0 &&
+         strcmp(a.brightnessScheduleEnd, b.brightnessScheduleEnd) == 0 &&
+         a.scheduledBrightnessPercent == b.scheduledBrightnessPercent &&
+         a.thermalProtectionEnabled == b.thermalProtectionEnabled &&
+         a.autoColorIntervalSec == b.autoColorIntervalSec;
+}
+bool sensorEqual(const SensorCfg& a, const SensorCfg& b) {
+  return a.type == b.type && a.gpio == b.gpio && a.intervalSec == b.intervalSec &&
+         a.ntcNominalOhms == b.ntcNominalOhms && a.ntcSeriesOhms == b.ntcSeriesOhms &&
+         a.ntcBeta == b.ntcBeta && a.ntcReferenceC == b.ntcReferenceC;
+}
+bool mqttEqual(const MqttCfg& a, const MqttCfg& b) {
+  return a.enabled == b.enabled && strcmp(a.scheme, b.scheme) == 0 &&
+         strcmp(a.host, b.host) == 0 && a.port == b.port && strcmp(a.path, b.path) == 0 &&
+         strcmp(a.user, b.user) == 0 && strcmp(a.pass, b.pass) == 0 &&
+         strcmp(a.topicPrefix, b.topicPrefix) == 0;
+}
+}  // namespace
+
+bool needsRestart(const AppConfig& before, const AppConfig& after) {
+  if (strcmp(before.hostname, after.hostname) != 0 || strcmp(before.apPass, after.apPass) != 0 ||
+      strcmp(before.wifi.ssid, after.wifi.ssid) != 0 || strcmp(before.wifi.pass, after.wifi.pass) != 0 ||
+      !mqttEqual(before.mqtt, after.mqtt)) return true;
+  for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+    const RelayCfg& a = before.relays[i];
+    const RelayCfg& b = after.relays[i];
+    if (a.enabled != b.enabled || a.gpio != b.gpio || a.buttonGpio != b.buttonGpio ||
+        a.activeHigh != b.activeHigh || a.humanDetector.enabled != b.humanDetector.enabled ||
+        a.humanDetector.gpio != b.humanDetector.gpio || a.humanDetector.holdSec != b.humanDetector.holdSec) {
+      return true;
+    }
   }
-  Serial.printf("[cfg] save: json=%u bytes, nvs wrote=%u, read back=%u, match=%d\n",
-                (unsigned)expectedLength, (unsigned)n, (unsigned)storedLength,
-                (int)(readOk && storedLength == expectedLength));
-  if (n == 0 || !readOk || storedLength != expectedLength) return false;
+  if (before.fan.enabled != after.fan.enabled || before.fan.maxSpeed != after.fan.maxSpeed ||
+      before.fan.activeHigh != after.fan.activeHigh) return true;
+  for (uint8_t i = 0; i < FAN_MAX_SPEEDS; ++i) {
+    if (before.fan.speedGpio[i] != after.fan.speedGpio[i]) return true;
+  }
+  if (!sensorEqual(before.sensor, after.sensor) ||
+      !sensorEqual(before.ledThermalSensor, after.ledThermalSensor)) return true;
+  if (before.oled.enabled != after.oled.enabled || before.oled.driver != after.oled.driver ||
+      before.oled.sda != after.oled.sda || before.oled.scl != after.oled.scl ||
+      before.oled.width != after.oled.width || before.oled.height != after.oled.height ||
+      before.oled.address != after.oled.address) return true;
+  return !ledEqual(before.ledClock, after.ledClock);
+}
+
+bool save(const AppConfig& cfg) {
+  if (configLoadFailed) {
+    Serial.println("[cfg] save refused: stored configuration could not be read; factory reset first");
+    return false;
+  }
+  // Static, not heap: a 4 KB allocation fails once TLS has fragmented the heap.
+  static char buffer[MAX_CONFIG_NVS_STRING_SIZE + 1];
+  size_t expectedLength = 0;
+  if (!writeJsonFor(cfg, true, buffer, sizeof(buffer), expectedLength) ||
+      expectedLength == 0 || expectedLength > MAX_CONFIG_NVS_STRING_SIZE) {
+    Serial.println("[cfg] serialized config is invalid or too large");
+    return false;
+  }
+  const uint64_t expectedFingerprint = configFingerprint(buffer, expectedLength);
+  if (!storeConfigString(buffer)) return false;
+  if (!verifyConfigString(buffer, sizeof(buffer), expectedLength, expectedFingerprint)) {
+    // Put the running configuration back so NVS and RAM agree after a failed save.
+    const AppConfig running = get();
+    size_t runningLength = 0;
+    if (writeJsonFor(running, true, buffer, sizeof(buffer), runningLength)) {
+      storeConfigString(buffer);
+    }
+    return false;
+  }
   if (configMutex) {
     xSemaphoreTake(configMutex, portMAX_DELAY);
     current = cfg;
@@ -441,6 +522,7 @@ bool resetToDefaults() {
   if (!relayStateCleared || !fanStateCleared) {
     Serial.println("[cfg] configuration reset; legacy output state cleanup was incomplete");
   }
+  configLoadFailed = false;
   if (configMutex) {
     xSemaphoreTake(configMutex, portMAX_DELAY);
     current = AppConfig{};
@@ -453,46 +535,8 @@ bool resetToDefaults() {
   return true;
 }
 
-String toJsonUnlocked(const AppConfig& cfg, bool includeSecrets, size_t reserveExtra) {
-  JsonDocument doc;
-  populateConfigJson(doc, cfg, includeSecrets);
-
-  String out;
-  const size_t jsonSize = measureJson(doc);
-  if (!out.reserve(jsonSize + reserveExtra)) {
-    Serial.printf("[cfg] cannot allocate %u-byte JSON response buffer\n",
-                  (unsigned)(jsonSize + reserveExtra));
-    return String();
-  }
-  const size_t written = serializeJson(doc, out);
-  if (written != jsonSize) {
-    Serial.printf("[cfg] JSON serialization incomplete: expected=%u written=%u\n",
-                  (unsigned)jsonSize, (unsigned)written);
-    return String();
-  }
-  return out;
-}
-
 bool writeJson(bool includeSecrets, char* output, size_t capacity, size_t& written) {
-  written = 0;
-  if (!output || capacity == 0) return false;
-  const AppConfig snapshot = get();
-  JsonDocument doc;
-  populateConfigJson(doc, snapshot, includeSecrets);
-  if (doc.overflowed()) return false;
-  const size_t jsonSize = measureJson(doc);
-  if (jsonSize >= capacity) return false;
-  written = serializeJson(doc, output, capacity);
-  if (written != jsonSize) {
-    written = 0;
-    return false;
-  }
-  return true;
-}
-
-String toJson(bool includeSecrets, size_t reserveExtra) {
-  const AppConfig snapshot = get();
-  return toJsonUnlocked(snapshot, includeSecrets, reserveExtra);
+  return writeJsonFor(get(), includeSecrets, output, capacity, written);
 }
 
 // Merges JSON into `out`. Missing keys keep their current value.
@@ -625,7 +669,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     const char* brightnessStart = ledInput["brightnessScheduleStart"] | out.ledClock.brightnessScheduleStart;
     const char* brightnessEnd = ledInput["brightnessScheduleEnd"] | out.ledClock.brightnessScheduleEnd;
     const bool thermalProtectionEnabled = ledInput["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
-    const int ledSensorType = doc["ledThermalSensor"]["type"] | (thermalProtectionEnabled ? (uint8_t)out.sensor.type : (uint8_t)out.ledThermalSensor.type);
+    // Validate the type that will actually be stored for the LED sensor.
+    const int ledSensorType = doc["ledThermalSensor"]["type"] | (uint8_t)out.ledThermalSensor.type;
     auto validClockTime = [](const char* value) {
       if (!value || strlen(value) != 5 || value[2] != ':') return false;
       if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||

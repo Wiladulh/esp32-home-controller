@@ -181,13 +181,11 @@ void tick() {
          (haveReading && now - lastReadMs >= intervalMs));
   if (type != SensorType::None && pin >= 0 && stateMutex && roomDue) {
     lastReadMs = now;
-    xSemaphoreTake(stateMutex, portMAX_DELAY);
-    lastReadOk = false;
-    xSemaphoreGive(stateMutex);
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    if (readSensor(roomSensorCfg, dht, ds, roomDsWait, nextTemp, nextHumidity, nextHasHumidity) ==
-        ReadState::Ok) {
+    const ReadState state =
+        readSensor(roomSensorCfg, dht, ds, roomDsWait, nextTemp, nextHumidity, nextHasHumidity);
+    if (state == ReadState::Ok) {
       ReadingCb cb;
       xSemaphoreTake(stateMutex, portMAX_DELAY);
       tempC = nextTemp;
@@ -199,6 +197,12 @@ void tick() {
       cb = readingCb;
       xSemaphoreGive(stateMutex);
       if (cb) cb(nextTemp, nextHumidity, nextHasHumidity);
+    } else if (state == ReadState::Fail) {
+      // Only a failed read marks the sensor stale. A pending DS18B20 conversion keeps the last
+      // good reading valid, so the fan logic does not see a false outage every interval.
+      xSemaphoreTake(stateMutex, portMAX_DELAY);
+      lastReadOk = false;
+      xSemaphoreGive(stateMutex);
     }
   }
 
@@ -211,7 +215,6 @@ void tick() {
            (ledHaveReading && now - ledLastReadMs >= ledIntervalMs));
     if (ledDue) {
       ledLastReadMs = now;
-      ledLastReadOk = false;
       readLedSensor = true;
     }
     xSemaphoreGive(stateMutex);
@@ -219,14 +222,16 @@ void tick() {
   if (readLedSensor) {
     float nextTemp = 0, nextHumidity = 0;
     bool nextHasHumidity = false;
-    const bool ok = readSensor(ledSensorCfg, ledDht, ledDs, ledDsWait, nextTemp, nextHumidity,
-                               nextHasHumidity) == ReadState::Ok;
+    const ReadState state = readSensor(ledSensorCfg, ledDht, ledDs, ledDsWait, nextTemp,
+                                       nextHumidity, nextHasHumidity);
     xSemaphoreTake(stateMutex, portMAX_DELAY);
-    if (ok) {
+    if (state == ReadState::Ok) {
       ledTempC = nextTemp;
       ledLastSuccessMs = now;
       ledLastReadOk = true;
       ledHaveReading = true;
+    } else if (state == ReadState::Fail) {
+      ledLastReadOk = false;
     }
     xSemaphoreGive(stateMutex);
   }
