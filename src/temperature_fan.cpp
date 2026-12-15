@@ -9,6 +9,8 @@
 #include <Arduino.h>
 
 namespace {
+// Speed used while the room sensor has no fresh reading (speed 1 of the fan).
+constexpr uint8_t kStaleFanSpeed = 1;
 std::atomic<uint8_t> selectedSpeed{0};
 bool initialized = false;
 }
@@ -29,12 +31,12 @@ void tick() {
     return;
   }
   if (Fan::manualOverride()) return;
-  // Without a fresh reading the fan goes to its maximum speed instead of freezing at the last
-  // speed. A cooling fan that stops during an outage would let the room keep heating.
+  // Without a fresh reading the fan goes to its first speed instead of freezing at the last
+  // speed, so it keeps moving air without running at full power on an unknown temperature.
   const bool fresh = Sensor::isFresh();
   static bool reportedStale = false;
   if (!fresh && !reportedStale) {
-    Serial.println("[fan] room sensor stale; automatic fan goes to maximum speed");
+    Serial.println("[fan] room sensor stale; automatic fan goes to speed 1");
   }
   reportedStale = !fresh;
 
@@ -51,7 +53,7 @@ void tick() {
   const uint8_t selected = fresh
       ? TemperatureFanLogic::evaluate(selectedSpeed.load(std::memory_order_acquire),
                                       Sensor::lastTemp(), logic)
-      : logic.maxSpeed;
+      : kStaleFanSpeed;
   selectedSpeed.store(selected, std::memory_order_release);
   if (Fan::isTransitioning()) return;
 

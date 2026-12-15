@@ -46,7 +46,7 @@ checks = [
         "RequestBodyGuard bodyGuard(takeRequestBody(req));\n    if (!bodyUsable(req, bodyGuard.body)) return;\n    const AppConfig cfg = Config::get();\n    if (!cfg.fan.enabled" in web),
     # Fan / sensor
     ("manual fan override expires", "MANUAL_OVERRIDE_MS = 60UL * 60UL * 1000UL" in fan),
-    ("stale room sensor drives fan to maximum", "const uint8_t selected = fresh" in temperature and "logic.maxSpeed" in temperature),
+    ("stale room sensor drives fan to speed 1", "const uint8_t selected = fresh" in temperature and "kStaleFanSpeed = 1" in temperature),
     ("pending DS18B20 conversion keeps last good reading", "only a failed read marks" in sensor.lower() or "Only a failed read marks" in sensor),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
