@@ -94,6 +94,9 @@ jobs:
       - name: Check nothrow allocation overrides
         run: python test/alloc_guard_regression.py
 
+      - name: Check MQTT trust anchors
+        run: python test/mqtt_ca_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
