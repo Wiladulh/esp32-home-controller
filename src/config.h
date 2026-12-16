@@ -71,9 +71,18 @@ struct MqttCfg {
   bool enabled = true;
 };
 
+// Build-time test defaults (never committed): set FW_TEST_WIFI_SSID / FW_TEST_WIFI_PASS
+// in the environment before `pio run`. Empty = normal behaviour (set up via AP).
+#ifndef FW_TEST_WIFI_SSID
+#define FW_TEST_WIFI_SSID ""
+#endif
+#ifndef FW_TEST_WIFI_PASS
+#define FW_TEST_WIFI_PASS ""
+#endif
+
 struct WifiCfg {
-  char ssid[SECRET_LEN] = "";
-  char pass[SECRET_LEN] = "";
+  char ssid[SECRET_LEN] = FW_TEST_WIFI_SSID;
+  char pass[SECRET_LEN] = FW_TEST_WIFI_PASS;
 };
 
 enum class OledDriver : uint8_t { Ssd1306 = 0, Ssd1315 = 1, Sh1106 = 2 };

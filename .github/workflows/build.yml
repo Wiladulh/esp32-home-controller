@@ -117,6 +117,9 @@ jobs:
           echo "UV_CONSTRAINT=$RUNNER_TEMP/uv-constraints.txt" >> "$GITHUB_ENV"
 
       - name: Build firmware
+        env:
+          FW_TEST_WIFI_SSID: ${{ secrets.FW_TEST_WIFI_SSID }}
+          FW_TEST_WIFI_PASS: ${{ secrets.FW_TEST_WIFI_PASS }}
         run: pio run -e esp32dev
 
       - name: Collect compiler stack-usage reports
