@@ -56,6 +56,11 @@ checks = [
     ("MQTT error event schedules a retry", "case MQTT_EVENT_ERROR:" in mqtt and "scheduleReconnect();\n      }" in mqtt),
     ("LED automatic colour interval never zero", "intervalSec = activeCfg.autoColorIntervalSec > 0" in led),
     ("OLED probes the bus and stops after repeated failures", "OLED_MAX_FAILURES" in oled and "Wire.endTransmission() != 0" in oled),
+    # Heap pressure with TLS MQTT (WebUI stalls when the largest free block is small)
+    ("status JSON is serialized into a fixed buffer", "static char out[STATUS_JSON_CAPACITY];" in web and "serializeJson(d, out, sizeof(out))" in web),
+    ("status reports the largest free block", "d[\"heapLargest\"]" in web),
+    ("MQTT buffers and task stack are explicit", "mc.buffer.out_size = 512;" in mqtt and "mc.task.stack_size = 6144;" in mqtt),
+    ("MQTT logs heap before start and after connect", "[mqtt] heap before start" in mqtt and "[mqtt] connected heap=" in mqtt),
     # Docs / WebUI
     ("README matches retained relay/fan publishes", "status retained" in readme and "status tidak retained" not in readme),
     ("WebUI requests time out", "AbortController" in index and "setTimeout(() => controller.abort(), 8000)" in index),

@@ -295,10 +295,13 @@ bool bodyUsable(AsyncWebServerRequest* req, const RequestBody* body) {
   return true;
 }
 
+constexpr size_t STATUS_JSON_CAPACITY = 2048;
+
 String statusJson() {
   const AppConfig& cfg = Config::get();
   JsonDocument d;
   d["heapInternal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  d["heapLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   d["mqtt"] = Mqtt::connected();
   d["itag"] = ITag::connected();
   d["itagEnabled"] = cfg.itagEnabled;
@@ -357,9 +360,13 @@ String statusJson() {
     s["humidity"] = Sensor::lastHumidity();
   }
 
-  String out;
-  serializeJson(d, out);
-  return out;
+  // Serialize into a fixed buffer. serializeJson(String) grows its string in steps, and each
+  // step needs a larger contiguous block, which a fragmented heap cannot provide.
+  static char out[STATUS_JSON_CAPACITY];
+  if (d.overflowed()) return String("{\"error\":\"status too large\"}");
+  const size_t written = serializeJson(d, out, sizeof(out));
+  if (written == 0 || written >= sizeof(out)) return String("{\"error\":\"status too large\"}");
+  return String(out);  // one exact-size allocation
 }
 
 // Config as shown in the Config tab: secrets blanked, plus board profile and PIN state.

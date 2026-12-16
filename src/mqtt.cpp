@@ -217,7 +217,9 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
   esp_mqtt_event_handle_t e = (esp_mqtt_event_handle_t)data;
   switch (id) {
     case MQTT_EVENT_CONNECTED: {
-      Serial.println("[mqtt] connected");
+      Serial.printf("[mqtt] connected heap=%u largest=%u\n",
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
       isConnected = true;
       reconnectBackoffMs = MQTT_RETRY_MIN_MS;
       reconnectPending.store(false, std::memory_order_release);
@@ -281,6 +283,10 @@ bool begin() {
 
   esp_mqtt_client_config_t mc = {};
   mc.broker.address.uri = uri.c_str();
+  // Sizes are explicit: esp-mqtt takes these blocks from the same heap as the WebUI.
+  mc.task.stack_size = 6144;   // the TLS handshake runs on this stack; do not lower it
+  mc.buffer.size = 1024;       // receive buffer
+  mc.buffer.out_size = 512;    // publish buffer; the payloads here are short
   // Verify the broker with the pinned ISRG Root X1. The built-in bundle could not validate
   // the current Let's Encrypt YE1 chain (signature check failed on the bundle entry).
   if (uri.startsWith("wss://") || uri.startsWith("mqtts://")) {
@@ -312,6 +318,9 @@ bool begin() {
   Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\n",
                 cfg.mqtt.scheme, cfg.mqtt.host, cfg.mqtt.port,
                 cfg.mqtt.path, cfg.mqtt.topicPrefix);
+  Serial.printf("[mqtt] heap before start=%u largest=%u\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
   client = esp_mqtt_client_init(&mc);
   if (!client) {
     Serial.println("[mqtt] esp_mqtt_client_init failed");
