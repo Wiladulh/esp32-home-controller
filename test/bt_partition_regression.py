@@ -36,3 +36,11 @@ for a, b in zip(rows, rows[1:]):
 assert rows[-1][2] + rows[-1][3] <= 0x400000, "partitions exceed 4 MB"
 
 print("PASS Bluetooth guard, custom partition table, and alignment are consistent")
+
+# The app image offset used when merging full-flash-4MB.bin must match the factory partition.
+factory_offset = next(r[2] for r in rows if r[1] == "factory")
+workflow = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+merge_line = next(l for l in workflow.splitlines() if "$B/firmware.bin" in l)
+merge_offset = int(merge_line.split()[0], 16)
+assert merge_offset == factory_offset, f"merge offset {hex(merge_offset)} != factory {hex(factory_offset)}"
+print("PASS merge offset matches factory partition")
