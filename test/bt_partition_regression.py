@@ -15,6 +15,9 @@ assert "#include <NimBLEDevice.h>" in itag_cpp.split("#if CONFIG_BT_ENABLED", 1)
 itag_h = (root / "src" / "itag.h").read_text(encoding="utf-8")
 assert "#if CONFIG_BT_ENABLED" in itag_h and "inline void begin(ClickCb) {}" in itag_h, "itag.h must provide stubs when Bluetooth is off"
 
+pio = (root / "platformio.ini").read_text(encoding="utf-8")
+assert "NimBLE" not in pio, "NimBLE-Arduino must not be in lib_deps while Bluetooth is off"
+
 rows = []
 for line in (root / "partitions.csv").read_text(encoding="utf-8").splitlines():
     line = line.strip()
