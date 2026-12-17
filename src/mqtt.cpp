@@ -117,17 +117,20 @@ void subscribeTopic(const String& name) {
   if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
+// Command topics are separate from state topics (rN / fN). A device that subscribes to its own
+// state topic receives its own publishes as commands, which is what caused the ON/OFF loop.
+// Commands: rN/set and fN/set. Legacy relayN and fanN are still accepted as commands.
 void subscribeAll() {
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     if (!Relay::isEnabled(i)) continue;
     const String n = String(i + 1);
-    subscribeTopic("r" + n);
+    subscribeTopic("r" + n + "/set");
     subscribeTopic("relay" + n);
   }
   if (Fan::isEnabled()) {
     for (uint8_t speed = 1; speed <= Fan::maxSpeed(); speed++) {
       const String n = String(speed);
-      subscribeTopic("f" + n);
+      subscribeTopic("f" + n + "/set");
       subscribeTopic("fan" + n);
     }
   }
@@ -149,6 +152,46 @@ int parseOnOff(const char* p, int len) {
   return -1;
 }
 
+// Minimum time between two accepted commands for the same output. A command faster than this is
+// dropped, so a fast toggle loop from any sender cannot flip a relay or fan many times per second.
+constexpr uint32_t COMMAND_MIN_INTERVAL_MS = 500;
+uint32_t lastCommandMs[MAX_RELAYS + FAN_MAX_SPEEDS] = {};
+
+bool commandAllowed(size_t slot) {
+  const uint32_t now = millis();
+  if (lastCommandMs[slot] != 0 && now - lastCommandMs[slot] < COMMAND_MIN_INTERVAL_MS) return false;
+  lastCommandMs[slot] = now == 0 ? 1 : now;
+  return true;
+}
+
+// rN/set or legacy relayN, N = 1..8
+bool isRelayCommand(const String& rest, uint8_t& index) {
+  if (rest.length() == 6 && rest.startsWith("r") && rest.endsWith("/set") &&
+      rest[1] >= '1' && rest[1] <= '8') {
+    index = rest[1] - '1';
+    return true;
+  }
+  if (rest.length() == 6 && rest.startsWith("relay") && rest[5] >= '1' && rest[5] <= '8') {
+    index = rest[5] - '1';
+    return true;
+  }
+  return false;
+}
+
+// fN/set or legacy fanN, N = 1..3 (speed)
+bool isFanCommand(const String& rest, uint8_t& speed) {
+  if (rest.length() == 6 && rest.startsWith("f") && rest.endsWith("/set") &&
+      rest[1] >= '1' && rest[1] <= '3') {
+    speed = rest[1] - '0';
+    return true;
+  }
+  if (rest.length() == 4 && rest.startsWith("fan") && rest[3] >= '1' && rest[3] <= '3') {
+    speed = rest[3] - '0';
+    return true;
+  }
+  return false;
+}
+
 void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retained) {
   // Never execute broker-retained commands replayed during (re)subscription.
   if (retained) return;
@@ -165,32 +208,34 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   if (!sTopic.startsWith(topicRoot)) return;
   String rest = sTopic.substring(topicRoot.length());
 
-  const bool relayTopic = rest.length() == 2 && rest[0] == 'r' &&
-                          rest[1] >= '1' && rest[1] <= '8';
-  const bool legacyRelayTopic = rest.length() == 6 && rest.startsWith("relay") &&
-                                rest[5] >= '1' && rest[5] <= '8';
-  if (relayTopic || legacyRelayTopic) {
-    const uint8_t index = (relayTopic ? rest[1] : rest[5]) - '1';
+  // Bare rN / fN are state topics, not commands. Only rN/set, fN/set and the legacy relayN / fanN count.
+  uint8_t index = 0;
+  if (isRelayCommand(rest, index)) {
     if (!Relay::isEnabled(index)) return;
     const int value = parseOnOff(d, dlen);
-    if (value >= 0 && Relay::get(index) != (value == 1)) {
-      Serial.printf("[mqtt] command relay %u -> %s on topic %s\n",
-                    index + 1, value ? "ON" : "OFF", tb);
-      Relay::set(index, value == 1);
+    if (value < 0 || Relay::get(index) == (value == 1)) return;
+    if (!commandAllowed(index)) {
+      Serial.printf("[mqtt] command relay %u ignored: faster than %u ms\n", index + 1, COMMAND_MIN_INTERVAL_MS);
+      return;
     }
+    Serial.printf("[mqtt] command relay %u -> %s on topic %s\n", index + 1, value ? "ON" : "OFF", tb);
+    Relay::set(index, value == 1);
     return;
   }
 
-  const bool fanTopic = rest.length() == 2 && rest[0] == 'f' &&
-                        rest[1] >= '1' && rest[1] <= '3';
-  const bool legacyFanTopic = rest.length() == 4 && rest.startsWith("fan") &&
-                              rest[3] >= '1' && rest[3] <= '3';
-  if (fanTopic || legacyFanTopic) {
-    const uint8_t speed = (fanTopic ? rest[1] : rest[3]) - '0';
+  uint8_t speed = 0;
+  if (isFanCommand(rest, speed)) {
     if (!Fan::isEnabled() || speed > Fan::maxSpeed()) return;
     const int value = parseOnOff(d, dlen);
-    if (value == 1 && Fan::getCommandedSpeed() != speed) Fan::setSpeed(speed);
-    else if (value == 0 && Fan::getCommandedSpeed() == speed) Fan::setSpeedIfCurrent(speed, 0);
+    const bool change = (value == 1 && Fan::getCommandedSpeed() != speed) ||
+                        (value == 0 && Fan::getCommandedSpeed() == speed);
+    if (!change) return;
+    if (!commandAllowed(MAX_RELAYS + speed - 1)) {
+      Serial.printf("[mqtt] command fan %u ignored: faster than %u ms\n", speed, COMMAND_MIN_INTERVAL_MS);
+      return;
+    }
+    if (value == 1) Fan::setSpeed(speed);
+    else Fan::setSpeedIfCurrent(speed, 0);
   }
 }
 

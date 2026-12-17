@@ -144,8 +144,14 @@ Host broker MQTT kosong secara default. Isi host, scheme, port, dan path milik A
 
 | Topik | Arah | Payload |
 |---|---|---|
-| `{prefix}/relay1` … `{prefix}/relay8` | perintah dan status relay | `on` / `off` (juga `1` / `0`); status retained |
-| `{prefix}/fan1` … `{prefix}/fan3` | perintah dan status fan | `on` memilih speed tersebut; `off` menghentikan fan hanya jika speed itu sedang aktif; status retained |
+| `{prefix}/r1` … `{prefix}/r8` | status relay (retained, hanya dipublish) | `on` / `off` |
+| `{prefix}/r1/set` … `{prefix}/r8/set` | perintah relay | `on` / `off` (juga `1` / `0`) |
+| `{prefix}/relay1` … `{prefix}/relay8` | perintah relay (kompatibilitas lama) | sama dengan `/set` |
+| `{prefix}/f1` … `{prefix}/f3` | status fan (retained, hanya dipublish) | `on` untuk speed yang aktif, `off` untuk yang lain |
+| `{prefix}/f1/set` … `{prefix}/f3/set` | perintah fan | `on` memilih speed tersebut; `off` menghentikan fan hanya jika speed itu sedang aktif |
+| `{prefix}/fan1` … `{prefix}/fan3` | perintah fan (kompatibilitas lama) | sama dengan `/set` |
+
+Perintah untuk relay atau speed yang sama yang datang kurang dari 500 ms setelah perintah sebelumnya diabaikan, dan tercatat di log serial. Ini mencegah loop cepat dari pengirim mana pun. Status tidak pernah dibaca sebagai perintah.
 | `{prefix}/sensor/temp` | sensor (retained) | angka desimal, °C |
 | `{prefix}/sensor/humidity` | sensor (retained) | angka desimal, % (DHT22 saja) |
 | `{prefix}/status` | LWT (retained) | `online` / `offline` |

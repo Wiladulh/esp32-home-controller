@@ -100,6 +100,9 @@ jobs:
       - name: Check Bluetooth guard and partition layout
         run: python test/bt_partition_regression.py
 
+      - name: Check MQTT command topics and rate limit
+        run: python test/mqtt_command_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
