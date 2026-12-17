@@ -62,7 +62,7 @@ checks = [
     ("MQTT buffers and task stack are explicit", "mc.buffer.out_size = 512;" in mqtt and "mc.task.stack_size = 6144;" in mqtt),
     ("MQTT logs heap before start and after connect", "[mqtt] heap before start" in mqtt and "[mqtt] connected heap=" in mqtt),
     # Docs / WebUI
-    ("README matches retained relay/fan publishes", "retained, hanya dipublish" in readme and "status tidak retained" not in readme),
+    ("README matches retained relay/fan publishes", "retained, dipublish firmware" in readme and "status tidak retained" not in readme),
     ("WebUI requests time out", "AbortController" in index and "setTimeout(() => controller.abort(), 8000)" in index),
     ("WebUI pauses status polling when hidden", "document.hidden" in index),
 ]

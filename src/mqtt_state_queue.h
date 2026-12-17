@@ -51,7 +51,7 @@ class MqttPendingStateQueue {
 
  private:
   struct Slot {
-    char suffix[4] = {};
+    char suffix[16] = {};
     char payload[4] = {};
     std::uint32_t revision = 0;
     bool pending = false;

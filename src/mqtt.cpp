@@ -55,7 +55,7 @@ String topic(const char* suffix) {
 void flushPendingState(std::size_t index) {
   if (!client || !isConnected.load(std::memory_order_acquire)) return;
   while (true) {
-    char suffix[4] = {};
+    char suffix[16] = {};
     char payload[4] = {};
     std::uint32_t revision = 0;
     portENTER_CRITICAL(&pendingStatesMux);
@@ -117,9 +117,9 @@ void subscribeTopic(const String& name) {
   if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
-// Command topics are separate from state topics (rN / fN). A device that subscribes to its own
-// state topic receives its own publishes as commands, which is what caused the ON/OFF loop.
-// Commands: rN/set and fN/set. Legacy relayN and fanN are still accepted as commands.
+// Status and commands share rN/set and fN/set so a single-topic MQTT app works. Echoes of the
+// device's own status are harmless: an echo equal to the current output state is ignored, and
+// retained messages are never executed. Legacy relayN and fanN are still accepted as commands.
 void subscribeAll() {
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     if (!Relay::isEnabled(i)) continue;
@@ -402,16 +402,18 @@ bool connected() { return isConnected.load(std::memory_order_acquire); }
 
 void publishRelay(uint8_t index, bool on) {
   if (index >= MAX_RELAYS) return;
-  char suffix[4];
-  snprintf(suffix, sizeof(suffix), "r%u", index + 1);
+  // Status and commands share rN/set: the firmware publishes the retained state here, and the
+  // app reads and writes the same topic. Retained and unchanged messages are ignored on receive.
+  char suffix[16];
+  snprintf(suffix, sizeof(suffix), "r%u/set", index + 1);
   queueState(index, suffix, on ? "on" : "off");
 }
 
 void publishFan(uint8_t speed) {
   const uint8_t maximum = Fan::maxSpeed();
   for (uint8_t index = 1; index <= maximum && index <= FAN_MAX_SPEEDS; ++index) {
-    char suffix[4];
-    snprintf(suffix, sizeof(suffix), "f%u", index);
+    char suffix[16];
+    snprintf(suffix, sizeof(suffix), "f%u/set", index);
     queueState(MAX_RELAYS + index - 1, suffix, speed == index ? "on" : "off");
   }
 }
