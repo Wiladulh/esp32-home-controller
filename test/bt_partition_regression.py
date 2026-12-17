@@ -1,0 +1,35 @@
+"""Checks Bluetooth-off guards, the custom partition table, and app partition alignment."""
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+
+sdk = (root / "sdkconfig.custom").read_text(encoding="utf-8")
+assert "# CONFIG_BT_ENABLED is not set" in sdk, "Bluetooth must be disabled in sdkconfig.custom"
+assert "CONFIG_PARTITION_TABLE_CUSTOM=y" in sdk, "custom partition table must be enabled"
+assert 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"' in sdk
+
+itag_cpp = (root / "src" / "itag.cpp").read_text(encoding="utf-8")
+assert "#if CONFIG_BT_ENABLED" in itag_cpp and "#endif  // CONFIG_BT_ENABLED" in itag_cpp, "itag.cpp must be guarded"
+assert "#include <NimBLEDevice.h>" in itag_cpp.split("#if CONFIG_BT_ENABLED", 1)[1], "NimBLE include must sit inside the guard"
+
+itag_h = (root / "src" / "itag.h").read_text(encoding="utf-8")
+assert "#if CONFIG_BT_ENABLED" in itag_h and "inline void begin(ClickCb) {}" in itag_h, "itag.h must provide stubs when Bluetooth is off"
+
+rows = []
+for line in (root / "partitions.csv").read_text(encoding="utf-8").splitlines():
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    f = [x.strip() for x in line.split(",")]
+    rows.append((f[0], f[2], int(f[3], 16), int(f[4], 16)))
+
+for name, sub, offset, size in rows:
+    if sub in ("factory", "ota_0", "ota_1"):
+        assert offset % 0x10000 == 0, f"{name} must start on a 64 KB boundary, got {hex(offset)}"
+
+rows.sort(key=lambda r: r[2])
+for a, b in zip(rows, rows[1:]):
+    assert a[2] + a[3] <= b[2], f"{a[0]} overlaps {b[0]}"
+assert rows[-1][2] + rows[-1][3] <= 0x400000, "partitions exceed 4 MB"
+
+print("PASS Bluetooth guard, custom partition table, and alignment are consistent")

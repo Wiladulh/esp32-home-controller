@@ -97,6 +97,9 @@ jobs:
       - name: Check MQTT trust anchors
         run: python test/mqtt_ca_regression.py
 
+      - name: Check Bluetooth guard and partition layout
+        run: python test/bt_partition_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware

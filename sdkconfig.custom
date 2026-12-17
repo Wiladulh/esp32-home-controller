@@ -14,3 +14,11 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096
 # MQTT publishes are capped at 512 bytes (mqtt.cpp out_size), so 1 KB outbound records are enough.
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=1024
+
+# Bluetooth is not used (iTag is not built yet). Disabling it returns the BT controller
+# DRAM reservation (CONFIG_BTDM_RESERVE_DRAM, about 56 KB). itag.cpp is compiled only when this is enabled.
+# CONFIG_BT_ENABLED is not set
+
+# Use partitions.csv (4 MB, single app with coredump). Without this the platform table was used.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

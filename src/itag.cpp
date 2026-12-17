@@ -1,4 +1,6 @@
 #include "itag.h"
+
+#if CONFIG_BT_ENABLED
 #include <NimBLEDevice.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
@@ -308,3 +310,5 @@ void tick() {
 }
 
 }  // namespace ITag
+
+#endif  // CONFIG_BT_ENABLED
