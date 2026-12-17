@@ -25,6 +25,7 @@
 #include "web.h"
 #include "oled_clock.h"
 #include "led_clock.h"
+#include <freertos/task.h>
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -326,10 +327,17 @@ static void logDiagnostics() {
   if (millis() - lastMs < 60000) return;
   lastMs = millis();
   const int rssi = WiFi.isConnected() ? WiFi.RSSI() : 0;
+  // Lowest free stack ever seen (bytes) for the loop task and the AsyncTCP service task.
+  // Use these to size the stacks from measurement instead of guessing.
+  static TaskHandle_t asyncTask = nullptr;
+  if (!asyncTask) asyncTask = xTaskGetHandle("async_tcp");
+  const uint32_t loopStackFree = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
+  const uint32_t asyncStackFree = asyncTask ? uxTaskGetStackHighWaterMark(asyncTask) * sizeof(StackType_t) : 0;
   Serial.printf("[diag] rssi=%d heap=%u min=%u largest=%u mqtt=%d\n",
                 rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                 Mqtt::connected() ? 1 : 0);
+  Serial.printf("[diag] stack_free loop=%u async_tcp=%u\n", (unsigned)loopStackFree, (unsigned)asyncStackFree);
 }
 
 void loop() {

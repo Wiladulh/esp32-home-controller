@@ -12,4 +12,5 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 # TLS record buffers: 16 KB inbound and outbound by default. The broker's records fit in
 # 4 KB, and MQTT payloads here are small. A smaller buffer cuts the heap needed per handshake.
 CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096
-CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048
+# MQTT publishes are capped at 512 bytes (mqtt.cpp out_size), so 1 KB outbound records are enough.
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=1024
