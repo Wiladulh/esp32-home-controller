@@ -50,6 +50,12 @@ inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscap
   return index;
 }
 
+// Top row of stacked 3x5 line `line` (0..2). The three lines are spread evenly over the full
+// height, so taller matrices use every row: 15 rows -> 0,5,10 and 24 rows -> 0,9,19.
+inline int stackedLineY(uint8_t rows, uint8_t line) {
+  return static_cast<int>(line) * (static_cast<int>(rows) - 5) / 2;
+}
+
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {
   if (currentMinute < 0 || currentMinute >= 1440 ||
       startMinute < 0 || startMinute >= 1440 ||

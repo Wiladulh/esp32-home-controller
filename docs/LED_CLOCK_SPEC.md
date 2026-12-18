@@ -51,7 +51,7 @@ Date page uses three vertically stacked numeric rows:
 - MM
 - YY
 
-Both layouts adapt to Portrait/Landscape and configured matrix dimensions. Avoid silently clipping digits; use a legible compact font or scrolling when the matrix is too small.
+Both layouts adapt to Portrait/Landscape and configured matrix dimensions. The three stacked lines are spread evenly over the full height (for example 24 rows: rows 0-4, 9-13, 19-23), so an 8x24 matrix with three 8x8 panels shows one line per panel. Avoid silently clipping digits; use a legible compact font or scrolling when the matrix is too small.
 
 ## RGB color and brightness
 

@@ -71,6 +71,21 @@ int main() {
     }
   }
 
+  // Stacked numeric lines use the full height and never overlap.
+  assert(stackedLineY(15, 0) == 0 && stackedLineY(15, 1) == 5 && stackedLineY(15, 2) == 10);
+  assert(stackedLineY(24, 0) == 0 && stackedLineY(24, 1) == 9 && stackedLineY(24, 2) == 19);
+  for (uint8_t rows = 15; rows <= 32; ++rows) {
+    assert(stackedLineY(rows, 0) == 0);
+    assert(stackedLineY(rows, 2) + 5 == rows);  // bottom line ends on the last row
+    assert(stackedLineY(rows, 1) - stackedLineY(rows, 0) >= 5);
+    assert(stackedLineY(rows, 2) - stackedLineY(rows, 1) >= 5);
+  }
+  // 8x24 matrix: each line sits inside one 8-row panel, so the seconds line lands on panel 3.
+  for (int line = 0; line < 3; ++line) {
+    const int top = stackedLineY(24, static_cast<uint8_t>(line));
+    assert(top / 8 == (top + 4) / 8);
+  }
+
   assert(!scheduleAllows(1079, 1080, 360));
   assert(scheduleAllows(1080, 1080, 360));
   assert(scheduleAllows(1439, 1080, 360));

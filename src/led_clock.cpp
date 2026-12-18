@@ -209,7 +209,10 @@ void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   };
   clearPixels();
   if (height >= 15) {
-    for (int i = 0; i < 3; ++i) drawPair(i * 5, values[i], color, width);
+    for (int i = 0; i < 3; ++i) {
+      drawPair(LedClockLogic::stackedLineY(static_cast<uint8_t>(height), static_cast<uint8_t>(i)),
+               values[i], color, width);
+    }
   } else if (height >= 5) {
     const int slot = static_cast<int>((millis() / 1000U) % 3U);
     drawPair((height - 5) / 2, values[slot], color, width);
