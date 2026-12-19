@@ -622,7 +622,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleEnd"], 6, "ledClock.brightnessScheduleEnd", err) ||
-      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 25, 100, "ledClock.scheduledBrightnessPercent", err) ||
+      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 3, 100, "ledClock.scheduledBrightnessPercent", err) ||
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
@@ -941,7 +941,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     out.ledClock.manualDateColor = led["manualDateColor"] | out.ledClock.manualDateColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
-    if (brightnessPercent < 25) brightnessPercent = 25;
+    if (brightnessPercent < 3) brightnessPercent = 3;
     if (brightnessPercent > 100) brightnessPercent = 100;
     out.ledClock.brightness = static_cast<uint8_t>(brightnessPercent);
     out.ledClock.brightnessScheduleEnabled = led["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;

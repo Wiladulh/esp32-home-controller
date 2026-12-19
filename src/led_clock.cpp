@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 3;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
 // Dashboard changes are saved to NVS once no further change arrives for this long.
@@ -205,9 +205,9 @@ void drawPairAt(int x, int y, int value, uint32_t color) {
 void drawGlyph5x7(int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
   for (int row = 0; row < LedClockLogic::BIG_GLYPH_H; ++row) {
-    const uint8_t bits = LedClockLogic::GLYPH_5X7[value][row];
+    const uint8_t bits = LedClockLogic::GLYPH_4X7[value][row];
     for (int col = 0; col < LedClockLogic::BIG_GLYPH_W; ++col) {
-      if (bits & (1U << (4 - col))) setPixel(x + col, y + row, color);
+      if (bits & (1U << (LedClockLogic::BIG_GLYPH_W - 1 - col))) setPixel(x + col, y + row, color);
     }
   }
 }
@@ -456,7 +456,7 @@ bool setDashboardControls(int mode, uint32_t color, uint32_t dateColor, int brig
     return false;
   }
   if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
-    error = "brightness must be 25 to 100 percent";
+    error = "brightness must be 3 to 100 percent";
     return false;
   }
   portENTER_CRITICAL(&controlMux);

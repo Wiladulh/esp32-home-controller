@@ -41,8 +41,8 @@ Page changes must be non-blocking (elapsed-time scheduling, not delay-based) so 
 
 The matrix is fixed at 8 columns x 24 rows (three 8x8 panels, 192 LEDs). Columns and Rows are not user-editable. Orientation selects the layout.
 
-Landscape (24 x 8, the default for the clock): HH:MM in 5x7 digits across the full width.
-- H1 at columns 0-4, H2 at 6-10, colon dots at column 11 (rows 2 and 4), M1 at 13-17, M2 at 19-23. Gaps are 1, 2, and 1 columns, so the 24 columns are used fully.
+Landscape (24 x 8, the default for the clock): HH:MM in 4x7 digits across the full width.
+- H1 at columns 1-4, H2 at 6-9, colon dots at column 11 (rows 2 and 4), M1 at 13-16, M2 at 18-21. Columns 0, 5, 10, 12, 17, 22, and 23 are blank, so each digit and the colon have clear space around them.
 - Digits occupy rows 0-6; row 7 is blank. The date is not shown in this layout.
 
 Portrait (8 x 24): three 3x5 lines, one per panel.
@@ -59,7 +59,7 @@ Two modes:
 1. Manual: selected RGB/HEX color.
 2. Automatic: change colors at a configurable interval.
 
-Brightness is adjustable from 25% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
+Brightness is adjustable from 3% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
 
 Optional LED thermal monitoring uses a dedicated sensor configuration independent from the room/fan sensor. DHT11 and DHT22 may be selected for temperature telemetry, but only DS18B20 is accepted for the 75°C safety cutoff. Place the DS18B20 probe close to the hottest area of the LED matrix. At or above 75°C, firmware latches a thermal cutoff and clears the LED output. After that over-temperature trip, output resumes only after the reading remains at or below 70°C for 30 seconds. If the dedicated LED DS18B20 is absent, disconnected, invalid, or stale, firmware fails safe by keeping LED output off until a fresh valid reading is available. A room sensor failure does not affect LED protection; a sensor fault alone does not create an over-temperature latch. This is a software output cutoff, not electrical isolation of the LED supply. The 75°C threshold is a design cutoff, not a guarantee of LED junction temperature.
 
@@ -92,13 +92,13 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Instant manual color picker and quick colors
 - Active color mode selector
-- Manual brightness slider: 25–100%.
-- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (25–100%); outside the range, return to the manual Dashboard setting.
+- Manual brightness slider: 3–100%.
+- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (3–100%); outside the range, return to the manual Dashboard setting.
 - Optional thermal protection: DS18B20 required; 75°C cutoff and recovery at or below 70°C for 30 seconds; sensor fault/stale reading forces LED output off.
 
-- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
+- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (3–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- Portrait uses 3×5 digit glyphs. Landscape uses 5×7 digit glyphs and a 2-dot colon, as described under Clock and date layouts.
+- Portrait uses 3×5 digit glyphs. Landscape uses 4×7 digit glyphs and a 2-dot colon, as described under Clock and date layouts.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
 - Dashboard controls update mode, time color, date color, and manual brightness immediately. They are saved to NVS 10 seconds after the last change, without a restart. The Config page still holds the startup values. Brightness schedule and thermal-protection settings are persisted in NVS.
 - Automatic mode cycles one palette for both lines. The date uses the palette entry half a cycle away from the time, so the two colors never match at the same moment.
