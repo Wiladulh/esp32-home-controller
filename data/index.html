@@ -992,7 +992,7 @@ pre {
                   <div id="ledBrightnessScheduleFields" class="row3">
                     <div><label for="ledBrightnessScheduleStart">Start</label><input id="ledBrightnessScheduleStart" type="time" value="22:00"></div>
                     <div><label for="ledBrightnessScheduleEnd">End</label><input id="ledBrightnessScheduleEnd" type="time" value="06:00"></div>
-                    <div><label for="ledScheduledBrightness">Brightness (%)</label><input id="ledScheduledBrightness" type="number" min="25" max="100" step="1" value="50"></div>
+                    <div><label for="ledScheduledBrightness">Brightness (%)</label><input id="ledScheduledBrightness" type="number" min="3" max="100" step="1" value="50"></div>
                   </div>
                   <p class="field-note">Outside this window the dashboard brightness is used. Independent from the operating schedule.</p>
                 </div>
@@ -1737,7 +1737,7 @@ pre {
            v("ledBrightnessScheduleStart") === v("ledBrightnessScheduleEnd"))) {
         return fail("Brightness schedule requires valid, different start and end times.");
       }
-      if (!Number.isInteger(num("ledScheduledBrightness")) || num("ledScheduledBrightness") < 25 || num("ledScheduledBrightness") > 100) return fail("Scheduled brightness must be 25–100 percent.");
+      if (!Number.isInteger(num("ledScheduledBrightness")) || num("ledScheduledBrightness") < 3 || num("ledScheduledBrightness") > 100) return fail("Scheduled brightness must be 3–100 percent.");
       if (ck("ledThermalEn") && ![2, 4].includes(num("ledThermalSensorType"))) return fail("Thermal protection requires DS18B20 or a calibrated NTC.");
       if (num("ledThermalSensorType") !== 0 && num("ledThermalSensorGpio") < 0) return fail("Select a GPIO for the LED thermal sensor.");
       if (num("ledThermalSensorType") === 4) {

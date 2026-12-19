@@ -120,7 +120,7 @@ struct LedClockCfg {
   LedColorMode colorMode = LedColorMode::Manual;
   uint32_t manualColor = 0xFFFFFF;      // time color
   uint32_t manualDateColor = 0xFF9A00; // date color (separate from the time)
-  uint8_t brightness = 50;  // manual brightness percentage (25..100)
+  uint8_t brightness = 50;  // manual brightness percentage (3..100)
   bool brightnessScheduleEnabled = false;
   char brightnessScheduleStart[6] = "22:00";
   char brightnessScheduleEnd[6] = "06:00";
