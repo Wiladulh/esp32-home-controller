@@ -11,13 +11,6 @@ constexpr float THERMAL_RESET_C = 70.0f;
 // The matrix is fixed: three 8x8 panels stacked vertically (8 columns x 24 rows).
 constexpr uint8_t MATRIX_COLUMNS = 8;
 constexpr uint8_t MATRIX_ROWS = 24;
-constexpr uint8_t PANEL_SIZE = 8;  // each panel is 8 x 8
-
-// Numeric layout: three 3x5 lines, one per panel. Line 2 (the date) is drawn as a lit block.
-constexpr uint8_t LINE_HEIGHT = 5;
-constexpr uint8_t LINE_GAP = 2;
-constexpr uint8_t FIRST_LINE_ROW = 2;
-constexpr uint8_t DATE_LINE = 2;
 
 constexpr uint8_t AUTO_PALETTE_SIZE = 6;
 constexpr uint32_t AUTO_PALETTE[AUTO_PALETTE_SIZE] = {
@@ -66,41 +59,32 @@ inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscap
   return index;
 }
 
-// Top row of numeric line `line` (0..2) on the fixed 24-row matrix: 2, 9 and 16.
-inline int stackedLineY(uint8_t line) {
-  return FIRST_LINE_ROW + line * (LINE_HEIGHT + LINE_GAP);
-}
-
-// Automatic mode: the date uses the palette half a cycle away from the time, so the two
-// colors never match at the same moment.
-inline uint8_t dateColorPaletteIndex(uint8_t timeIndex) {
-  return static_cast<uint8_t>((timeIndex + AUTO_PALETTE_SIZE / 2) % AUTO_PALETTE_SIZE);
-}
-
-// Layout Landscape 24 x 8 dengan font 4x7 agar ada spasi jelas sebelum & sesudah titik dua (:)
+// Landscape clock (24 x 8): HH:MM in 5x7 digits across the full width.
+// 5 + 1 + 5 + 2 + 5 + 1 + 5 = 24 columns. The colon sits in the 2-column gap between the hour
+// and the minute, so it touches the hour on one side (column 11 next to column 10).
 constexpr uint8_t LANDSCAPE_WIDTH = 24;
 constexpr uint8_t LANDSCAPE_HEIGHT = 8;
-constexpr uint8_t BIG_GLYPH_W = 4;
+constexpr uint8_t BIG_GLYPH_W = 5;
 constexpr uint8_t BIG_GLYPH_H = 7;
-constexpr uint8_t BIG_X_H1 = 1;       // kolom 1..4
-constexpr uint8_t BIG_X_H2 = 6;       // kolom 6..9 (kolom 10 kosong)
-constexpr uint8_t BIG_COLON_X = 11;   // kolom 11 (kolom 12 kosong)
+constexpr uint8_t BIG_X_H1 = 0;       // columns 0..4
+constexpr uint8_t BIG_X_H2 = 6;       // columns 6..10
+constexpr uint8_t BIG_COLON_X = 11;   // column 11 (column 12 blank)
 constexpr uint8_t BIG_COLON_ROWS[2] = {2, 4};
-constexpr uint8_t BIG_X_M1 = 13;      // kolom 13..16
-constexpr uint8_t BIG_X_M2 = 18;      // kolom 18..21
+constexpr uint8_t BIG_X_M1 = 13;      // columns 13..17
+constexpr uint8_t BIG_X_M2 = 19;      // columns 19..23
 
-// Font 4x7, bit 3 = kolom paling kiri
-constexpr uint8_t GLYPH_4X7[10][7] = {
-  {0x06, 0x09, 0x09, 0x09, 0x09, 0x09, 0x06},  // 0
-  {0x02, 0x06, 0x02, 0x02, 0x02, 0x02, 0x07},  // 1
-  {0x06, 0x09, 0x01, 0x02, 0x04, 0x08, 0x0F},  // 2
-  {0x0E, 0x01, 0x01, 0x06, 0x01, 0x01, 0x0E},  // 3
-  {0x02, 0x06, 0x0A, 0x0F, 0x02, 0x02, 0x02},  // 4
-  {0x0F, 0x08, 0x0E, 0x01, 0x01, 0x09, 0x06},  // 5
-  {0x06, 0x08, 0x0E, 0x09, 0x09, 0x09, 0x06},  // 6
-  {0x0F, 0x01, 0x02, 0x02, 0x04, 0x04, 0x04},  // 7
-  {0x06, 0x09, 0x09, 0x06, 0x09, 0x09, 0x06},  // 8
-  {0x06, 0x09, 0x09, 0x07, 0x01, 0x01, 0x06},  // 9
+// 5x7 digit bitmaps, one byte per row, bit 4 = leftmost column.
+constexpr uint8_t GLYPH_5X7[10][7] = {
+  {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},  // 0
+  {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},  // 1
+  {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},  // 2
+  {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},  // 3
+  {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},  // 4
+  {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},  // 5
+  {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},  // 6
+  {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},  // 7
+  {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},  // 8
+  {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},  // 9
 };
 
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {

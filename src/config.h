@@ -71,18 +71,9 @@ struct MqttCfg {
   bool enabled = true;
 };
 
-// Build-time test defaults (never committed): set FW_TEST_WIFI_SSID / FW_TEST_WIFI_PASS
-// in the environment before `pio run`. Empty = normal behaviour (set up via AP).
-#ifndef FW_TEST_WIFI_SSID
-#define FW_TEST_WIFI_SSID ""
-#endif
-#ifndef FW_TEST_WIFI_PASS
-#define FW_TEST_WIFI_PASS ""
-#endif
-
 struct WifiCfg {
-  char ssid[SECRET_LEN] = FW_TEST_WIFI_SSID;
-  char pass[SECRET_LEN] = FW_TEST_WIFI_PASS;
+  char ssid[SECRET_LEN] = "";
+  char pass[SECRET_LEN] = "";
 };
 
 enum class OledDriver : uint8_t { Ssd1306 = 0, Ssd1315 = 1, Sh1106 = 2 };
@@ -97,7 +88,6 @@ struct OledCfg {
   uint8_t address = 0x3C;
 };
 
-enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
 enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
 enum class LedWiringPattern : uint8_t { Serpentine = 0, Progressive = 1 };
 enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1 };
@@ -108,18 +98,14 @@ struct LedClockCfg {
   int8_t gpio = -1;
   uint8_t columns = 8;   // fixed: three 8x8 panels (see LedClockLogic::MATRIX_*)
   uint8_t rows = 24;
-  LedOrientation orientation = LedOrientation::Portrait;
   LedStartCorner startCorner = LedStartCorner::TopLeft;
   LedWiringPattern wiringPattern = LedWiringPattern::Serpentine;
   bool reverseOrder = false;
-  uint16_t clockDurationSec = 15;
-  uint16_t dateDurationSec = 15;
   LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
   char scheduleStart[6] = "18:00";
   char scheduleEnd[6] = "06:00";
   LedColorMode colorMode = LedColorMode::Manual;
   uint32_t manualColor = 0xFFFFFF;      // time color
-  uint32_t manualDateColor = 0xFF9A00; // date color (separate from the time)
   uint8_t brightness = 50;  // manual brightness percentage (3..100)
   bool brightnessScheduleEnabled = false;
   char brightnessScheduleStart[6] = "22:00";

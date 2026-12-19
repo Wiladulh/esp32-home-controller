@@ -309,7 +309,6 @@ String statusJson() {
   led["enabled"] = LedClock::enabled();
   led["mode"] = LedClock::colorMode();
   led["color"] = LedClock::manualColor();
-  led["dateColor"] = LedClock::manualDateColor();
   led["brightness"] = LedClock::brightness();
   led["effectiveBrightness"] = LedClock::effectiveBrightness();
   led["thermalEnabled"] = LedClock::thermalProtectionEnabled();
@@ -494,19 +493,17 @@ void registerRoutes(bool filesystemReady) {
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
     const bool hasMode = !in["mode"].isNull();
     const bool hasColor = !in["color"].isNull();
-    const bool hasDateColor = !in["dateColor"].isNull();
     const bool hasBrightness = !in["brightness"].isNull();
-    if ((!hasMode && !hasColor && !hasDateColor && !hasBrightness) ||
+    if ((!hasMode && !hasColor && !hasBrightness) ||
         (hasMode && !in["mode"].is<int>()) ||
         (hasColor && !in["color"].is<uint32_t>()) ||
-        (hasDateColor && !in["dateColor"].is<uint32_t>()) ||
         (hasBrightness && !in["brightness"].is<int>())) {
       return sendError(req, 400, "invalid LED control fields");
     }
     String error;
     if (!LedClock::setDashboardControls(
-          in["mode"] | 0, in["color"] | 0U, in["dateColor"] | 0U, in["brightness"] | 0,
-          hasMode, hasColor, hasDateColor, hasBrightness, error)) {
+          in["mode"] | 0, in["color"] | 0U, in["brightness"] | 0,
+          hasMode, hasColor, hasBrightness, error)) {
       return sendError(req, 409, error.c_str());
     }
     sendJson(req, 200, "{\"ok\":true}");

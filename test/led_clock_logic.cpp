@@ -72,48 +72,27 @@ int main() {
     }
   }
 
-  // Fixed 8 x 24 matrix: three 5-row lines at rows 2, 9 and 16, one per 8-row panel.
-  assert(MATRIX_COLUMNS == 8 && MATRIX_ROWS == 24 && PANEL_SIZE == 8);
-  assert(stackedLineY(0) == 2 && stackedLineY(1) == 9 && stackedLineY(2) == 16);
-  assert(stackedLineY(DATE_LINE) == 16);
-  for (uint8_t line = 0; line < 3; ++line) {
-    const int top = stackedLineY(line);
-    assert(top >= 0 && top + LINE_HEIGHT <= MATRIX_ROWS);       // line fits on the matrix
-    assert(top / PANEL_SIZE == (top + LINE_HEIGHT - 1) / PANEL_SIZE);  // and inside one panel
-  }
-  // Gap between lines is two rows, and the date block (panel 3) is the last 8 rows.
-  assert(stackedLineY(1) - stackedLineY(0) - LINE_HEIGHT == 2);
-  assert(stackedLineY(2) - stackedLineY(1) - LINE_HEIGHT == 2);
-  assert(stackedLineY(DATE_LINE) + PANEL_SIZE == MATRIX_ROWS);
-
-  // Automatic mode: the date color is never the same palette entry as the time.
-  for (uint8_t index = 0; index < AUTO_PALETTE_SIZE; ++index) {
-    const uint8_t dateIndex = dateColorPaletteIndex(index);
-    assert(dateIndex < AUTO_PALETTE_SIZE);
-    assert(dateIndex != index);
-    assert(dateColorPaletteIndex(dateIndex) == index);  // symmetric pairs
-  }
-
-  // Landscape HH:MM (24 x 8), 4x7 glyphs: a one-column gap on each side of the colon.
+  // Landscape HH:MM (24 x 8), 5x7 glyphs: 5 + 1 + 5 + 2 + 5 + 1 + 5 = 24 columns.
+  assert(MATRIX_COLUMNS == 8 && MATRIX_ROWS == 24);
   assert(LANDSCAPE_WIDTH == MATRIX_ROWS && LANDSCAPE_HEIGHT == MATRIX_COLUMNS);
-  assert(BIG_GLYPH_W == 4 && BIG_GLYPH_H == 7);
-  assert(BIG_X_H1 == 1 && BIG_X_H2 == 6 && BIG_COLON_X == 11 && BIG_X_M1 == 13 && BIG_X_M2 == 18);
-  assert(BIG_X_H2 - (BIG_X_H1 + BIG_GLYPH_W) == 1);             // gap between H1 and H2
-  assert(BIG_COLON_X - (BIG_X_H2 + BIG_GLYPH_W) == 1);          // clear space before the colon
-  assert(BIG_X_M1 - BIG_COLON_X == 2);                          // clear space after the colon
-  assert(BIG_X_M2 - (BIG_X_M1 + BIG_GLYPH_W) == 1);             // gap between M1 and M2
-  assert(BIG_X_M2 + BIG_GLYPH_W <= LANDSCAPE_WIDTH);
+  assert(BIG_GLYPH_W == 5 && BIG_GLYPH_H == 7);
+  assert(BIG_X_H1 == 0 && BIG_X_H2 == 6 && BIG_COLON_X == 11 && BIG_X_M1 == 13 && BIG_X_M2 == 19);
+  assert(BIG_X_H2 - (BIG_X_H1 + BIG_GLYPH_W) == 1);              // gap between H1 and H2
+  assert(BIG_X_M1 - BIG_COLON_X == 2);                           // colon sits in the 2-column gap
+  assert(BIG_X_M2 - (BIG_X_M1 + BIG_GLYPH_W) == 1);              // gap between M1 and M2
+  assert(BIG_X_M2 + BIG_GLYPH_W == LANDSCAPE_WIDTH);             // full width, no spare column
   assert(BIG_GLYPH_H <= LANDSCAPE_HEIGHT);
   for (uint8_t row : BIG_COLON_ROWS) assert(row < BIG_GLYPH_H);
-  // Glyph rows use only the four columns of the glyph, and all ten digits differ.
+  // Glyph rows use only the five columns of the glyph, and all ten digits differ.
   for (uint8_t digit = 0; digit < 10; ++digit) {
-    for (uint8_t row = 0; row < BIG_GLYPH_H; ++row) assert(GLYPH_4X7[digit][row] <= 0x0F);
+    for (uint8_t row = 0; row < BIG_GLYPH_H; ++row) assert(GLYPH_5X7[digit][row] <= 0x1F);
     for (uint8_t other = digit + 1; other < 10; ++other) {
       bool same = true;
-      for (uint8_t row = 0; row < BIG_GLYPH_H; ++row) same = same && GLYPH_4X7[digit][row] == GLYPH_4X7[other][row];
+      for (uint8_t row = 0; row < BIG_GLYPH_H; ++row) same = same && GLYPH_5X7[digit][row] == GLYPH_5X7[other][row];
       assert(!same);
     }
   }
+
   assert(!scheduleAllows(1079, 1080, 360));
   assert(scheduleAllows(1080, 1080, 360));
   assert(scheduleAllows(1439, 1080, 360));

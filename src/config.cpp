@@ -306,18 +306,14 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   led["gpio"] = cfg.ledClock.gpio;
   led["columns"] = cfg.ledClock.columns;
   led["rows"] = cfg.ledClock.rows;
-  led["orientation"] = (uint8_t)cfg.ledClock.orientation;
   led["startCorner"] = (uint8_t)cfg.ledClock.startCorner;
   led["wiringPattern"] = (uint8_t)cfg.ledClock.wiringPattern;
   led["reverseOrder"] = cfg.ledClock.reverseOrder;
-  led["clockDurationSec"] = cfg.ledClock.clockDurationSec;
-  led["dateDurationSec"] = cfg.ledClock.dateDurationSec;
   led["scheduleMode"] = (uint8_t)cfg.ledClock.scheduleMode;
   led["scheduleStart"] = cfg.ledClock.scheduleStart;
   led["scheduleEnd"] = cfg.ledClock.scheduleEnd;
   led["colorMode"] = (uint8_t)cfg.ledClock.colorMode;
   led["manualColor"] = cfg.ledClock.manualColor;
-  led["manualDateColor"] = cfg.ledClock.manualDateColor;
   led["brightness"] = cfg.ledClock.brightness;
   led["brightnessScheduleEnabled"] = cfg.ledClock.brightnessScheduleEnabled;
   led["brightnessScheduleStart"] = cfg.ledClock.brightnessScheduleStart;
@@ -417,13 +413,12 @@ bool loadFailed() { return configLoadFailed; }
 namespace {
 bool ledEqual(const LedClockCfg& a, const LedClockCfg& b) {
   return a.enabled == b.enabled && a.gpio == b.gpio && a.columns == b.columns &&
-         a.rows == b.rows && a.orientation == b.orientation &&
+         a.rows == b.rows &&
          a.startCorner == b.startCorner && a.wiringPattern == b.wiringPattern &&
-         a.reverseOrder == b.reverseOrder && a.clockDurationSec == b.clockDurationSec &&
-         a.dateDurationSec == b.dateDurationSec && a.scheduleMode == b.scheduleMode &&
+         a.reverseOrder == b.reverseOrder && a.scheduleMode == b.scheduleMode &&
          strcmp(a.scheduleStart, b.scheduleStart) == 0 &&
          strcmp(a.scheduleEnd, b.scheduleEnd) == 0 && a.colorMode == b.colorMode &&
-         a.manualColor == b.manualColor && a.manualDateColor == b.manualDateColor && a.brightness == b.brightness &&
+         a.manualColor == b.manualColor && a.brightness == b.brightness &&
          a.brightnessScheduleEnabled == b.brightnessScheduleEnabled &&
          strcmp(a.brightnessScheduleStart, b.brightnessScheduleStart) == 0 &&
          strcmp(a.brightnessScheduleEnd, b.brightnessScheduleEnd) == 0 &&
@@ -606,18 +601,14 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["ledClock"]["gpio"], -1, 39, "ledClock.gpio", err) ||
       !checkInt(doc["ledClock"]["columns"], 1, 32, "ledClock.columns", err) ||
       !checkInt(doc["ledClock"]["rows"], 1, 32, "ledClock.rows", err) ||
-      !checkInt(doc["ledClock"]["orientation"], 0, 1, "ledClock.orientation", err) ||
       !checkInt(doc["ledClock"]["startCorner"], 0, 3, "ledClock.startCorner", err) ||
       !checkInt(doc["ledClock"]["wiringPattern"], 0, 1, "ledClock.wiringPattern", err) ||
       !checkBool(doc["ledClock"]["reverseOrder"], "ledClock.reverseOrder", err) ||
-      !checkInt(doc["ledClock"]["clockDurationSec"], 1, 3600, "ledClock.clockDurationSec", err) ||
-      !checkInt(doc["ledClock"]["dateDurationSec"], 1, 3600, "ledClock.dateDurationSec", err) ||
       !checkInt(doc["ledClock"]["scheduleMode"], 0, 2, "ledClock.scheduleMode", err) ||
       !checkString(doc["ledClock"]["scheduleStart"], 6, "ledClock.scheduleStart", err) ||
       !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
       !checkInt(doc["ledClock"]["colorMode"], 0, 2, "ledClock.colorMode", err) ||
       !checkInt(doc["ledClock"]["manualColor"], 0, 0xFFFFFF, "ledClock.manualColor", err) ||
-      !checkInt(doc["ledClock"]["manualDateColor"], 0, 0xFFFFFF, "ledClock.manualDateColor", err) ||
       !checkInt(doc["ledClock"]["brightness"], 1, 100, "ledClock.brightness", err) ||
       !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
@@ -926,12 +917,9 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
     out.ledClock.columns = LedClockLogic::MATRIX_COLUMNS;
     out.ledClock.rows = LedClockLogic::MATRIX_ROWS;
-    out.ledClock.orientation = (LedOrientation)(led["orientation"] | (uint8_t)out.ledClock.orientation);
     out.ledClock.startCorner = (LedStartCorner)(led["startCorner"] | (uint8_t)out.ledClock.startCorner);
     out.ledClock.wiringPattern = (LedWiringPattern)(led["wiringPattern"] | (uint8_t)out.ledClock.wiringPattern);
     out.ledClock.reverseOrder = led["reverseOrder"] | out.ledClock.reverseOrder;
-    out.ledClock.clockDurationSec = led["clockDurationSec"] | out.ledClock.clockDurationSec;
-    out.ledClock.dateDurationSec = led["dateDurationSec"] | out.ledClock.dateDurationSec;
     out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
     if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
@@ -939,7 +927,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.colorMode = static_cast<LedColorMode>(
         savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
-    out.ledClock.manualDateColor = led["manualDateColor"] | out.ledClock.manualDateColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
     if (brightnessPercent < 3) brightnessPercent = 3;
     if (brightnessPercent > 100) brightnessPercent = 100;

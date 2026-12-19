@@ -19,6 +19,8 @@ constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
 // Dashboard changes are saved to NVS once no further change arrives for this long.
 constexpr uint32_t AUTOSAVE_DELAY_MS = 10000UL;
+// The colon is always red and blinks once per second.
+constexpr uint32_t COLON_COLOR = 0xFF0000;
 
 std::unique_ptr<Adafruit_NeoPixel> pixels;
 LedClockCfg activeCfg;
@@ -27,11 +29,9 @@ uint32_t lastFrameMs = 0;
 int lastSecond = -1;
 bool outputOff = false;
 uint32_t appliedColor = 0;
-uint32_t appliedDateColor = 0;
 uint8_t appliedBrightness = 0;
 uint8_t runtimeMode = 0;
 uint32_t runtimeColor = 0xFFFFFF;
-uint32_t runtimeDateColor = 0xFF9A00;
 uint8_t runtimeBrightness = 50;
 bool settingsDirty = false;
 uint32_t settingsChangedMs = 0;
@@ -124,10 +124,6 @@ void updateThermalProtection() {
   }
 }
 
-uint8_t percentToNeoPixelBrightness(uint8_t percent) {
-  return LedClockLogic::brightnessPercentToRaw(percent);
-}
-
 uint8_t targetBrightnessPercent() {
   uint8_t manual;
   portENTER_CRITICAL(&controlMux);
@@ -136,32 +132,29 @@ uint8_t targetBrightnessPercent() {
   return brightnessScheduleAllows() ? activeCfg.scheduledBrightnessPercent : manual;
 }
 
-// Time color (dateLine = false) or date color (dateLine = true). Both follow the same mode.
-uint32_t currentColor(bool dateLine) {
+// Manual uses the time color. Automatic cycles the palette once per interval.
+uint32_t currentColor() {
   uint8_t mode;
-  uint32_t manualTime;
-  uint32_t manualDate;
+  uint32_t manual;
   portENTER_CRITICAL(&controlMux);
   mode = runtimeMode;
-  manualTime = runtimeColor;
-  manualDate = runtimeDateColor;
+  manual = runtimeColor;
   portEXIT_CRITICAL(&controlMux);
 
   if (mode == static_cast<uint8_t>(LedColorMode::Automatic)) {
     const uint32_t intervalSec = activeCfg.autoColorIntervalSec > 0 ? activeCfg.autoColorIntervalSec : 1U;
     const uint32_t interval = intervalSec * 1000UL;
-    uint8_t index = static_cast<uint8_t>((millis() / interval) % LedClockLogic::AUTO_PALETTE_SIZE);
-    if (dateLine) index = LedClockLogic::dateColorPaletteIndex(index);
+    const uint8_t index = static_cast<uint8_t>((millis() / interval) % LedClockLogic::AUTO_PALETTE_SIZE);
     return LedClockLogic::AUTO_PALETTE[index];
   }
-  return dateLine ? manualDate : manualTime;
+  return manual;
 }
 
+// The matrix is always drawn in landscape (24 x 8); corner and wiring still apply.
 void setPixel(int x, int y, uint32_t color) {
   if (!pixels) return;
-  const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   const int index = LedClockLogic::pixelIndex(
-      activeCfg.columns, activeCfg.rows, x, y, landscape,
+      activeCfg.columns, activeCfg.rows, x, y, true,
       static_cast<uint8_t>(activeCfg.startCorner),
       static_cast<uint8_t>(activeCfg.wiringPattern), activeCfg.reverseOrder);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
@@ -172,69 +165,28 @@ void clearPixels() {
   pixels->clear();
 }
 
-void fillBlock(int x0, int y0, int width, int height, uint32_t color) {
-  for (int y = y0; y < y0 + height; ++y) {
-    for (int x = x0; x < x0 + width; ++x) setPixel(x, y, color);
-  }
-}
-
-const uint8_t DIGITS[10][5] = {
-  {0x07,0x05,0x05,0x05,0x07}, {0x02,0x06,0x02,0x02,0x07},
-  {0x07,0x01,0x07,0x04,0x07}, {0x07,0x01,0x07,0x01,0x07},
-  {0x05,0x05,0x07,0x01,0x01}, {0x07,0x04,0x07,0x01,0x07},
-  {0x07,0x04,0x07,0x05,0x07}, {0x07,0x01,0x02,0x02,0x02},
-  {0x07,0x05,0x07,0x05,0x07}, {0x07,0x05,0x07,0x01,0x07}
-};
-
-void drawDigit(int x, int y, int value, uint32_t color) {
-  if (value < 0 || value > 9) return;
-  for (int row = 0; row < 5; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      if (DIGITS[value][row] & (1U << (2 - col))) setPixel(x + col, y + row, color);
-    }
-  }
-}
-
-// Two digits side by side: 3 + 1 + 3 = 7 columns, which fits one 8-column panel.
-void drawPairAt(int x, int y, int value, uint32_t color) {
-  drawDigit(x, y, (value / 10) % 10, color);
-  drawDigit(x + 4, y, value % 10, color);
-}
-
 // 5x7 digit, bit 4 = leftmost column. Only lit pixels are written.
 void drawGlyph5x7(int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
   for (int row = 0; row < LedClockLogic::BIG_GLYPH_H; ++row) {
-    const uint8_t bits = LedClockLogic::GLYPH_4X7[value][row];
+    const uint8_t bits = LedClockLogic::GLYPH_5X7[value][row];
     for (int col = 0; col < LedClockLogic::BIG_GLYPH_W; ++col) {
       if (bits & (1U << (LedClockLogic::BIG_GLYPH_W - 1 - col))) setPixel(x + col, y + row, color);
     }
   }
 }
 
-// Portrait: HH, MM, then the date as a lit block with dark digits (panel 3).
-// Landscape: HH:MM in 5x7 digits across the full 24-column width; no date.
-void drawNumericPage(const tm& local, uint32_t timeColor, uint32_t dateColor) {
-  const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
+// HH:MM in 5x7 digits across the full 24-column width. The colon is on for even seconds only.
+void drawClock(const tm& local, uint32_t timeColor) {
   clearPixels();
-  const int values[2] = {local.tm_hour, local.tm_min};
-  if (landscape) {
-    drawGlyph5x7(LedClockLogic::BIG_X_H1, 0, (values[0] / 10) % 10, timeColor);
-    drawGlyph5x7(LedClockLogic::BIG_X_H2, 0, values[0] % 10, timeColor);
-    for (uint8_t row : LedClockLogic::BIG_COLON_ROWS) setPixel(LedClockLogic::BIG_COLON_X, row, timeColor);
-    drawGlyph5x7(LedClockLogic::BIG_X_M1, 0, (values[1] / 10) % 10, timeColor);
-    drawGlyph5x7(LedClockLogic::BIG_X_M2, 0, values[1] % 10, timeColor);
-    (void)dateColor;
-    return;
+  drawGlyph5x7(LedClockLogic::BIG_X_H1, 0, (local.tm_hour / 10) % 10, timeColor);
+  drawGlyph5x7(LedClockLogic::BIG_X_H2, 0, local.tm_hour % 10, timeColor);
+  if (local.tm_sec % 2 == 0) {
+    for (uint8_t row : LedClockLogic::BIG_COLON_ROWS) setPixel(LedClockLogic::BIG_COLON_X, row, COLON_COLOR);
   }
-  for (int i = 0; i < 2; ++i) {
-    drawPairAt(0, LedClockLogic::stackedLineY(static_cast<uint8_t>(i)), values[i], timeColor);
-  }
-  const int top = LedClockLogic::stackedLineY(LedClockLogic::DATE_LINE);
-  fillBlock(0, top, LedClockLogic::PANEL_SIZE, LedClockLogic::PANEL_SIZE, dateColor);
-  drawPairAt(0, top, local.tm_mday, 0);
+  drawGlyph5x7(LedClockLogic::BIG_X_M1, 0, (local.tm_min / 10) % 10, timeColor);
+  drawGlyph5x7(LedClockLogic::BIG_X_M2, 0, local.tm_min % 10, timeColor);
 }
-
 
 // Writes the runtime color and brightness to NVS once the dashboard has been quiet for
 // AUTOSAVE_DELAY_MS. Runs on the loop task, which owns Config::save(); it does not restart.
@@ -251,7 +203,6 @@ void persistIfDue() {
   portENTER_CRITICAL(&controlMux);
   next.ledClock.colorMode = static_cast<LedColorMode>(runtimeMode);
   next.ledClock.manualColor = runtimeColor;
-  next.ledClock.manualDateColor = runtimeDateColor;
   next.ledClock.brightness = runtimeBrightness;
   portEXIT_CRITICAL(&controlMux);
 
@@ -266,18 +217,16 @@ void persistIfDue() {
 void render() {
   if (!pixels) return;
   updateThermalProtection();
-  const uint32_t timeColor = currentColor(false);
-  const uint32_t dateColor = currentColor(true);
+  const uint32_t timeColor = currentColor();
   const bool thermalOutputAllowed = !activeCfg.thermalProtectionEnabled ||
                                     (!isThermalCutoffLatched() && thermalSensorReadyInternal());
   const uint8_t brightnessPercent = thermalOutputAllowed ? targetBrightnessPercent() : 0;
-  const uint8_t brightnessValue = brightnessPercent == 0 ? 0 : percentToNeoPixelBrightness(brightnessPercent);
+  const uint8_t brightnessValue = brightnessPercent == 0 ? 0 : LedClockLogic::brightnessPercentToRaw(brightnessPercent);
   pixels->setBrightness(brightnessValue);
   if (!thermalOutputAllowed) {
     pixels->clear();
     pixels->show();
     appliedColor = timeColor;
-    appliedDateColor = dateColor;
     appliedBrightness = 0;
     lastFrameMs = millis();
     return;
@@ -286,13 +235,12 @@ void render() {
   tm local{};
   const bool synced = now >= 1700000000 && localtime_r(&now, &local);
   if (synced) {
-    drawNumericPage(local, timeColor, dateColor);
+    drawClock(local, timeColor);
   } else {
     clearPixels();
   }
   pixels->show();
   appliedColor = timeColor;
-  appliedDateColor = dateColor;
   appliedBrightness = brightnessPercent;
   lastFrameMs = millis();
 }
@@ -322,7 +270,6 @@ bool begin(const LedClockCfg& cfg) {
   portENTER_CRITICAL(&controlMux);
   runtimeMode = static_cast<uint8_t>(fixed.colorMode);
   runtimeColor = fixed.manualColor;
-  runtimeDateColor = fixed.manualDateColor;
   runtimeBrightness = fixed.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
                       (fixed.brightness > MAX_BRIGHTNESS_PERCENT ? MAX_BRIGHTNESS_PERCENT : fixed.brightness);
   settingsDirty = false;
@@ -346,7 +293,7 @@ bool begin(const LedClockCfg& cfg) {
     pixels.reset();
     return false;
   }
-  pixels->setBrightness(percentToNeoPixelBrightness(runtimeBrightness));
+  pixels->setBrightness(LedClockLogic::brightnessPercentToRaw(runtimeBrightness));
   pixels->clear();
   pixels->show();
 
@@ -355,8 +302,8 @@ bool begin(const LedClockCfg& cfg) {
   lastSecond = -1;
   render();
 
-  Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
-                fixed.columns, fixed.rows, count, fixed.gpio, runtimeBrightness);
+  Serial.printf("[led-clock] ready: landscape %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
+                fixed.rows, fixed.columns, count, fixed.gpio, runtimeBrightness);
   return true;
 }
 
@@ -378,11 +325,11 @@ void tick() {
   const time_t now = time(nullptr);
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
-  const uint32_t timeColor = currentColor(false);
-  const uint32_t dateColor = currentColor(true);
+  const uint32_t timeColor = currentColor();
   const uint8_t brightnessValue = effectiveBrightness();
-  const bool colorChanged = timeColor != appliedColor || dateColor != appliedDateColor;
+  const bool colorChanged = timeColor != appliedColor;
   const bool brightnessChanged = brightnessValue != appliedBrightness;
+  // Redraw on every second change: the colon blinks once per second.
   if (second != lastSecond || colorChanged || brightnessChanged || nowMs - lastFrameMs >= 1000U) {
     render();
     lastSecond = second;
@@ -403,14 +350,6 @@ uint32_t manualColor() {
   uint32_t value;
   portENTER_CRITICAL(&controlMux);
   value = runtimeColor;
-  portEXIT_CRITICAL(&controlMux);
-  return value;
-}
-
-uint32_t manualDateColor() {
-  uint32_t value;
-  portENTER_CRITICAL(&controlMux);
-  value = runtimeDateColor;
   portEXIT_CRITICAL(&controlMux);
   return value;
 }
@@ -436,8 +375,8 @@ bool thermalTripped() {
 }
 float thermalTemperature() { return Sensor::ledThermalTemperature(); }
 
-bool setDashboardControls(int mode, uint32_t color, uint32_t dateColor, int brightnessValue,
-                          bool hasMode, bool hasColor, bool hasDateColor, bool hasBrightness,
+bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
+                          bool hasMode, bool hasColor, bool hasBrightness,
                           String& error) {
   if (!ready) {
     error = "LED Clock is disabled";
@@ -451,10 +390,6 @@ bool setDashboardControls(int mode, uint32_t color, uint32_t dateColor, int brig
     error = "color must be a 24-bit RGB value";
     return false;
   }
-  if (hasDateColor && dateColor > 0xFFFFFFUL) {
-    error = "dateColor must be a 24-bit RGB value";
-    return false;
-  }
   if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
     error = "brightness must be 3 to 100 percent";
     return false;
@@ -462,7 +397,6 @@ bool setDashboardControls(int mode, uint32_t color, uint32_t dateColor, int brig
   portENTER_CRITICAL(&controlMux);
   if (hasMode) runtimeMode = static_cast<uint8_t>(mode);
   if (hasColor) runtimeColor = color;
-  if (hasDateColor) runtimeDateColor = dateColor;
   if (hasBrightness) runtimeBrightness = static_cast<uint8_t>(brightnessValue);
   settingsDirty = true;
   settingsChangedMs = millis();

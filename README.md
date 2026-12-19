@@ -135,7 +135,7 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 ## Dashboard dan Config
 
 - **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan, serta kontrol warna/kecerahan LED Clock jika modul aktif.
-- **LED Clock** (opsional, default OFF): matriks tetap 8×24 (tiga panel 8×8), tampilan landscape HH:MM dengan font 4×7 dengan titik dua, atau potret HH / MM / DD (tanggal sebagai blok menyala dengan angka gelap), warna jam dan tanggal diatur terpisah, mode warna Manual/Automatic, dan jadwal aktif. Perubahan dari dashboard disimpan otomatis 10 detik setelah perubahan terakhir. Cuaca dan warna berbasis cuaca tidak didukung. Batas awal 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32. Detail: `docs/LED_CLOCK_SPEC.md`.
+- **LED Clock** (opsional, default OFF): matriks tetap 8×24 (tiga panel 8×8), tampilan landscape HH:MM dengan font 5×7 dan titik dua merah yang berkedip per detik, mode warna Manual/Automatic, dan jadwal aktif. Perubahan dari dashboard disimpan otomatis 10 detik setelah perubahan terakhir. Cuaca dan warna berbasis cuaca tidak didukung. Batas awal 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32. Detail: `docs/LED_CLOCK_SPEC.md`.
 - **Config** (PIN 6 digit): semua pengaturan, termasuk mapping GPIO, WiFi, password AP, MQTT, iTag, sensor, PIN, dan factory reset.
 
 ## MQTT

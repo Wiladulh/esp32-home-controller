@@ -19,7 +19,7 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Calculate and display total LEDs as Columns × Rows.
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
-- Orientation selector: Vertical (Portrait) or Horizontal (Landscape). Orientation changes layout, not physical Rows/Columns or LED count.
+- The clock is always drawn in Landscape (24 x 8). There is no orientation selector; corner and wiring settings still map the panels.
 - Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED starting corner (four corners), serpentine/zig-zag versus progressive/straight row wiring, and a whole-chain reverse-order toggle. Do not assume that changing screen orientation changes the wiring topology.
 
 ## Page order and independent durations
@@ -37,21 +37,19 @@ Values such as 15, 30, or 60 seconds must be accepted. Reject empty, zero, negat
 
 Page changes must be non-blocking (elapsed-time scheduling, not delay-based) so relay, fan, sensor, MQTT, WebUI, and NTP continue operating.
 
-## Clock and date layouts
+## Clock layout
 
-The matrix is fixed at 8 columns x 24 rows (three 8x8 panels, 192 LEDs). Columns and Rows are not user-editable. Orientation selects the layout.
+The matrix is fixed at 8 columns x 24 rows (three 8x8 panels, 192 LEDs), drawn in landscape as a 24 x 8 display. Columns and Rows are not user-editable.
 
-Landscape (24 x 8, the default for the clock): HH:MM in 4x7 digits across the full width.
-- H1 at columns 1-4, H2 at 6-9, colon dots at column 11 (rows 2 and 4), M1 at 13-16, M2 at 18-21. Columns 0, 5, 10, 12, 17, 22, and 23 are blank, so each digit and the colon have clear space around them.
-- Digits occupy rows 0-6; row 7 is blank. The date is not shown in this layout.
+The display shows HH:MM in 5x7 digits across the full width:
+- H1 at columns 0-4, H2 at 6-10, colon at column 11, M1 at 13-17, M2 at 19-23. Column 12 is blank.
+- The colon is two dots at rows 2 and 4. It is always red and blinks once per second (on for even seconds).
+- Digits occupy rows 0-6; row 7 is blank.
+- Hours use 24-hour local time from the NTP clock (WIB, UTC+7).
 
-Portrait (8 x 24): three 3x5 lines, one per panel.
-- Panel 1: HH (rows 2-6)
-- Panel 2: MM (rows 9-13)
-- Panel 3: DD, the day of the month (rows 16-20), as a lit block (rows 16-23) with dark digits in the date color.
-- Each pair is 3 + 1 + 3 columns. Two blank rows separate the lines.
+With 5x7 digits, 24 columns leave no room for a blank column on both sides of the colon, so the colon touches H2 on its left. Moving the colon to column 12 is a one-constant change (`BIG_COLON_X`).
 
-Hours use 24-hour local time from the NTP clock (WIB, UTC+7). Corner and wiring settings apply in both orientations, so the panels can be mounted rotated or upside down.
+The date is not shown. Corner and wiring settings still apply, so the panels can be mounted rotated or upside down.
 
 ## RGB color and brightness
 
@@ -84,7 +82,6 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Enable/disable LED Clock
 - Data GPIO
 - Fixed 8 x 24 matrix (three 8x8 panels); the LED count is shown as read-only
-- Orientation: Portrait / Landscape
 - Schedule mode and start/end times
 - Automatic color interval
 
@@ -98,9 +95,9 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (3–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- Portrait uses 3×5 digit glyphs. Landscape uses 4×7 digit glyphs and a 2-dot colon, as described under Clock and date layouts.
+- Digits use 5×7 glyphs and a 2-dot colon, as described under Clock layout.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
-- Dashboard controls update mode, time color, date color, and manual brightness immediately. They are saved to NVS 10 seconds after the last change, without a restart. The Config page still holds the startup values. Brightness schedule and thermal-protection settings are persisted in NVS.
+- Dashboard controls update mode, color, and manual brightness immediately. They are saved to NVS 10 seconds after the last change, without a restart. The Config page still holds the startup values. Brightness schedule and thermal-protection settings are persisted in NVS.
 - Automatic mode cycles one palette for both lines. The date uses the palette entry half a cycle away from the time, so the two colors never match at the same moment.
 
 ## Configuration, validation and lifecycle
@@ -116,12 +113,12 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 ## Acceptance criteria
 
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
-- Columns, Rows, data GPIO, orientation, starting corner, wiring pattern, and reverse order are configurable without reflashing.
-- Clock shows HH/MM/SS; date shows DD/MM/YY.
+- Data GPIO, starting corner, wiring pattern, and reverse order are configurable without reflashing. Columns and Rows are fixed.
+- Clock shows HH:MM with a blinking red colon.
 - Clock and date pages alternate with their independently configured durations.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
 - Schedule turns LEDs off outside active hours, including overnight ranges.
 - LED Clock and OLED work concurrently with non-conflicting GPIOs.
 - Existing relay, fan, sensor, MQTT, iTag, and WebUI behavior remains unchanged.
-- CI host-tests matrix dimensions, all four starting corners, serpentine and progressive mapping, whole-chain reversal, Portrait/Landscape mapping coverage, and schedules including midnight crossing. A manual workflow run can execute host-side checks only by setting `build_firmware=false`; normal push and pull-request workflows still build firmware. CI does not replace physical hardware acceptance.
+- CI host-tests matrix dimensions, all four starting corners, serpentine and progressive mapping, whole-chain reversal, landscape mapping coverage, and schedules including midnight crossing. A manual workflow run can execute host-side checks only by setting `build_firmware=false`; normal push and pull-request workflows still build firmware. CI does not replace physical hardware acceptance.
 - Hardware requires a separate regulated 5 V supply sized for the actual LED count, common ground with ESP32, and a suitable 3.3 V-to-5 V data level shifter where required by the strip. Do not power a large matrix from the ESP32 board's 5 V pin.
