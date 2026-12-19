@@ -1,4 +1,5 @@
 #include "config.h"
+#include "led_clock_logic.h"
 #include "temperature_fan_logic.h"
 #include <ArduinoJson.h>
 #include <math.h>
@@ -316,6 +317,7 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   led["scheduleEnd"] = cfg.ledClock.scheduleEnd;
   led["colorMode"] = (uint8_t)cfg.ledClock.colorMode;
   led["manualColor"] = cfg.ledClock.manualColor;
+  led["manualDateColor"] = cfg.ledClock.manualDateColor;
   led["brightness"] = cfg.ledClock.brightness;
   led["brightnessScheduleEnabled"] = cfg.ledClock.brightnessScheduleEnabled;
   led["brightnessScheduleStart"] = cfg.ledClock.brightnessScheduleStart;
@@ -421,7 +423,7 @@ bool ledEqual(const LedClockCfg& a, const LedClockCfg& b) {
          a.dateDurationSec == b.dateDurationSec && a.scheduleMode == b.scheduleMode &&
          strcmp(a.scheduleStart, b.scheduleStart) == 0 &&
          strcmp(a.scheduleEnd, b.scheduleEnd) == 0 && a.colorMode == b.colorMode &&
-         a.manualColor == b.manualColor && a.brightness == b.brightness &&
+         a.manualColor == b.manualColor && a.manualDateColor == b.manualDateColor && a.brightness == b.brightness &&
          a.brightnessScheduleEnabled == b.brightnessScheduleEnabled &&
          strcmp(a.brightnessScheduleStart, b.brightnessScheduleStart) == 0 &&
          strcmp(a.brightnessScheduleEnd, b.brightnessScheduleEnd) == 0 &&
@@ -615,6 +617,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
       !checkInt(doc["ledClock"]["colorMode"], 0, 2, "ledClock.colorMode", err) ||
       !checkInt(doc["ledClock"]["manualColor"], 0, 0xFFFFFF, "ledClock.manualColor", err) ||
+      !checkInt(doc["ledClock"]["manualDateColor"], 0, 0xFFFFFF, "ledClock.manualDateColor", err) ||
       !checkInt(doc["ledClock"]["brightness"], 1, 100, "ledClock.brightness", err) ||
       !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
@@ -656,8 +659,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
 
   JsonObjectConst ledInput = doc["ledClock"];
   if (!ledInput.isNull()) {
-    const int columns = ledInput["columns"] | out.ledClock.columns;
-    const int rows = ledInput["rows"] | out.ledClock.rows;
+    const int columns = LedClockLogic::MATRIX_COLUMNS;  // fixed panel layout, not user-editable
+    const int rows = LedClockLogic::MATRIX_ROWS;
     if (columns * rows > 256) {
       err = "ledClock matrix is limited to 256 LEDs (columns x rows)";
       return false;
@@ -921,8 +924,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
   if (!led.isNull()) {
     out.ledClock.enabled = led["enabled"] | out.ledClock.enabled;
     out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
-    out.ledClock.columns = led["columns"] | out.ledClock.columns;
-    out.ledClock.rows = led["rows"] | out.ledClock.rows;
+    out.ledClock.columns = LedClockLogic::MATRIX_COLUMNS;
+    out.ledClock.rows = LedClockLogic::MATRIX_ROWS;
     out.ledClock.orientation = (LedOrientation)(led["orientation"] | (uint8_t)out.ledClock.orientation);
     out.ledClock.startCorner = (LedStartCorner)(led["startCorner"] | (uint8_t)out.ledClock.startCorner);
     out.ledClock.wiringPattern = (LedWiringPattern)(led["wiringPattern"] | (uint8_t)out.ledClock.wiringPattern);
@@ -936,6 +939,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.colorMode = static_cast<LedColorMode>(
         savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
+    out.ledClock.manualDateColor = led["manualDateColor"] | out.ledClock.manualDateColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
     if (brightnessPercent < 25) brightnessPercent = 25;
     if (brightnessPercent > 100) brightnessPercent = 100;

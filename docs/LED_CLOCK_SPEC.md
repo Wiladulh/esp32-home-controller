@@ -39,19 +39,18 @@ Page changes must be non-blocking (elapsed-time scheduling, not delay-based) so 
 
 ## Clock and date layouts
 
-Clock page uses three vertically stacked numeric rows:
-- HH
-- MM
-- SS
+The matrix is fixed at 8 columns x 24 rows (three 8x8 panels stacked vertically, 192 LEDs). Columns and Rows are not user-editable.
 
-Use 24-hour local time from the existing NTP clock. SS means seconds; do not label seconds as Ms (milliseconds).
+The display shows three lines, one per panel:
+- Panel 1: HH (rows 2-6)
+- Panel 2: MM (rows 9-13)
+- Panel 3: DD, the day of the month (rows 16-20)
 
-Date page uses three vertically stacked numeric rows:
-- DD
-- MM
-- YY
+Each line is a 3x5 digit pair (3 + 1 + 3 columns), with two blank rows between lines. Hours use 24-hour local time from the NTP clock (WIB, UTC+7). The clock page and date page no longer alternate.
 
-Both layouts adapt to Portrait/Landscape and configured matrix dimensions. The three stacked lines are spread evenly over the full height (for example 24 rows: rows 0-4, 9-13, 19-23), so an 8x24 matrix with three 8x8 panels shows one line per panel. Avoid silently clipping digits; use a legible compact font or scrolling when the matrix is too small.
+Panel 3 is a lit block (rows 16-23) with the day drawn as dark digits. Its color is the date color.
+
+Portrait and Landscape use the same logical layout. Landscape places HH, MM, and DD side by side, one per 8-column block. Corner and wiring settings still apply, so the panels can be mounted rotated or upside down.
 
 ## RGB color and brightness
 
@@ -83,9 +82,8 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Enable/disable LED Clock
 - Data GPIO
-- Columns and Rows (only two user-entered dimension fields); calculated LED count is read-only
+- Fixed 8 x 24 matrix (three 8x8 panels); the LED count is shown as read-only
 - Orientation: Portrait / Landscape
-- Separate Clock and Date duration inputs (seconds)
 - Schedule mode and start/end times
 - Automatic color interval
 
@@ -99,9 +97,10 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
+- The renderer uses 3×5 digit glyphs on the fixed 8 x 24 matrix, as described under Clock and date layouts.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
-- Dashboard controls update mode, manual RGB color, and manual brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config. Brightness schedule and thermal-protection settings are persisted in NVS.
+- Dashboard controls update mode, time color, date color, and manual brightness immediately. They are saved to NVS 10 seconds after the last change, without a restart. The Config page still holds the startup values. Brightness schedule and thermal-protection settings are persisted in NVS.
+- Automatic mode cycles one palette for both lines. The date uses the palette entry half a cycle away from the time, so the two colors never match at the same moment.
 
 ## Configuration, validation and lifecycle
 

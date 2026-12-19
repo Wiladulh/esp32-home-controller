@@ -71,19 +71,26 @@ int main() {
     }
   }
 
-  // Stacked numeric lines use the full height and never overlap.
-  assert(stackedLineY(15, 0) == 0 && stackedLineY(15, 1) == 5 && stackedLineY(15, 2) == 10);
-  assert(stackedLineY(24, 0) == 0 && stackedLineY(24, 1) == 9 && stackedLineY(24, 2) == 19);
-  for (uint8_t rows = 15; rows <= 32; ++rows) {
-    assert(stackedLineY(rows, 0) == 0);
-    assert(stackedLineY(rows, 2) + 5 == rows);  // bottom line ends on the last row
-    assert(stackedLineY(rows, 1) - stackedLineY(rows, 0) >= 5);
-    assert(stackedLineY(rows, 2) - stackedLineY(rows, 1) >= 5);
+  // Fixed 8 x 24 matrix: three 5-row lines at rows 2, 9 and 16, one per 8-row panel.
+  assert(MATRIX_COLUMNS == 8 && MATRIX_ROWS == 24 && PANEL_SIZE == 8);
+  assert(stackedLineY(0) == 2 && stackedLineY(1) == 9 && stackedLineY(2) == 16);
+  assert(stackedLineY(DATE_LINE) == 16);
+  for (uint8_t line = 0; line < 3; ++line) {
+    const int top = stackedLineY(line);
+    assert(top >= 0 && top + LINE_HEIGHT <= MATRIX_ROWS);       // line fits on the matrix
+    assert(top / PANEL_SIZE == (top + LINE_HEIGHT - 1) / PANEL_SIZE);  // and inside one panel
   }
-  // 8x24 matrix: each line sits inside one 8-row panel, so the seconds line lands on panel 3.
-  for (int line = 0; line < 3; ++line) {
-    const int top = stackedLineY(24, static_cast<uint8_t>(line));
-    assert(top / 8 == (top + 4) / 8);
+  // Gap between lines is two rows, and the date block (panel 3) is the last 8 rows.
+  assert(stackedLineY(1) - stackedLineY(0) - LINE_HEIGHT == 2);
+  assert(stackedLineY(2) - stackedLineY(1) - LINE_HEIGHT == 2);
+  assert(stackedLineY(DATE_LINE) + PANEL_SIZE == MATRIX_ROWS);
+
+  // Automatic mode: the date color is never the same palette entry as the time.
+  for (uint8_t index = 0; index < AUTO_PALETTE_SIZE; ++index) {
+    const uint8_t dateIndex = dateColorPaletteIndex(index);
+    assert(dateIndex < AUTO_PALETTE_SIZE);
+    assert(dateIndex != index);
+    assert(dateColorPaletteIndex(dateIndex) == index);  // symmetric pairs
   }
 
   assert(!scheduleAllows(1079, 1080, 360));

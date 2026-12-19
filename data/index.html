@@ -525,8 +525,14 @@ pre {
       <div class="led-top">
         <button type="button" class="led-swatch-btn" id="ledColorOpen" aria-haspopup="dialog">
           <span class="led-dot" id="ledSwatchDot" aria-hidden="true"></span>
-          <span class="led-swatch-text"><b>Manual color</b><small id="ledSwatchHex">#FFFFFF</small></span>
+          <span class="led-swatch-text"><b>Time color</b><small id="ledSwatchHex">#FFFFFF</small></span>
         </button>
+        <button type="button" class="led-swatch-btn" id="ledColorOpenDate" aria-haspopup="dialog">
+          <span class="led-dot" id="ledSwatchDateDot" aria-hidden="true"></span>
+          <span class="led-swatch-text"><b>Date color</b><small id="ledSwatchDateHex">#FF9A00</small></span>
+        </button>
+      </div>
+      <div class="led-top">
         <div>
           <label for="ledDashMode">Color mode</label>
           <select id="ledDashMode">
@@ -534,6 +540,7 @@ pre {
             <option value="1">Automatic</option>
           </select>
         </div>
+        <div></div>
       </div>
       <div class="led-bright">
         <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">50</span>%</label>
@@ -547,6 +554,7 @@ pre {
         <button type="button" class="btn secondary small" data-led-color="#ff00ff">Purple</button>
         <button type="button" class="btn secondary small" data-led-color="#ff9a00">Orange</button>
       </div>
+      <p class="field-note">Automatic mode cycles both colors, and the date color is always different from the time color.</p>
       <p class="field-note">Brightness schedule can override this value during its time window. Thermal protection always has priority.</p>
       <p class="field-note" id="ledThermalStatus">Thermal protection: disabled</p>
 
@@ -900,14 +908,14 @@ pre {
                     </div>
                     <div>
                       <label for="ledColumns">Columns</label>
-                      <input id="ledColumns" type="number" min="3" max="32" value="8">
+                      <input id="ledColumns" type="number" min="3" max="32" value="8" disabled>
                     </div>
                     <div>
                       <label for="ledRows">Rows</label>
-                      <input id="ledRows" type="number" min="3" max="32" value="15">
+                      <input id="ledRows" type="number" min="3" max="32" value="24" disabled>
                     </div>
                   </div>
-                  <p class="field-note">Total LEDs: <strong id="ledCount">120</strong> (max 256 without PSRAM).</p>
+                  <p class="field-note">Fixed layout: three 8×8 panels. Total LEDs: <strong id="ledCount">192</strong> (max 256 without PSRAM).</p>
                   <div class="row3">
                     <div>
                       <label for="ledOrientation">Orientation</label>
@@ -933,7 +941,7 @@ pre {
                       </select>
                     </div>
                   </div>
-                  <div class="row2">
+                  <div class="row2 hidden">
                     <div>
                       <label for="ledClockDuration">Clock page (seconds)</label>
                       <input id="ledClockDuration" type="number" min="1" max="3600" value="15">
@@ -1307,7 +1315,11 @@ pre {
     $("#ledDashboardCard").classList.toggle("hidden", !led.enabled);
     if (led.enabled) {
       if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode === 2 ? 0 : (led.mode ?? 0));
-      if (document.activeElement !== $("#ledDashColor")) setVal("ledDashColor", "#" + Number(led.color ?? 0xffffff).toString(16).padStart(6, "0").slice(-6));
+      if (document.activeElement !== $("#ledDashColor")) {
+        ledHex.time = ledHexOf(led.color, 0xffffff);
+        ledHex.date = ledHexOf(led.dateColor, 0xff9a00);
+        setVal("ledDashColor", ledHex[ledTarget]);
+      }
       window.syncLedSwatch && window.syncLedSwatch();
       if (document.activeElement !== $("#ledDashBrightness")) {
         setVal("ledDashBrightness", led.brightness ?? 50);
@@ -1907,20 +1919,34 @@ pre {
   }
 
   $("#ledThermalSensorType").addEventListener("change", refreshPinOptions);
+  let ledTarget = "time";
+  const ledHex = { time: "#FFFFFF", date: "#FF9A00" };
+  function ledHexOf(value, fallback) {
+    return "#" + Number(value ?? fallback).toString(16).padStart(6, "0").slice(-6).toUpperCase();
+  }
   function syncLedSwatch() {
     const hex = $("#ledDashColor").value.toUpperCase();
-    const dot = $("#ledSwatchDot");
-    if (dot) dot.style.setProperty("--led", hex);
-    setText("ledSwatchHex", hex);
+    ledHex[ledTarget] = hex;
+    const timeDot = $("#ledSwatchDot");
+    const dateDot = $("#ledSwatchDateDot");
+    if (timeDot) timeDot.style.setProperty("--led", ledHex.time);
+    if (dateDot) dateDot.style.setProperty("--led", ledHex.date);
+    setText("ledSwatchHex", ledHex.time);
+    setText("ledSwatchDateHex", ledHex.date);
     document.querySelectorAll("#ledPalette button").forEach((b) =>
       b.classList.toggle("picked", b.dataset.ledColor.toLowerCase() === hex.toLowerCase()));
   }
   window.syncLedSwatch = syncLedSwatch;
   const colorDialog = $("#colorDialog");
-  $("#ledColorOpen").addEventListener("click", () => {
+  function openLedTarget(target) {
+    ledTarget = target;
+    setText("colorDialogTitle", target === "date" ? "Pick date color" : "Pick time color");
+    setVal("ledDashColor", ledHex[target]);
     syncLedSwatch();
     if (colorDialog.showModal) colorDialog.showModal(); else colorDialog.setAttribute("open", "");
-  });
+  }
+  $("#ledColorOpen").addEventListener("click", () => openLedTarget("time"));
+  $("#ledColorOpenDate").addEventListener("click", () => openLedTarget("date"));
   $("#ledColorClose").addEventListener("click", () => colorDialog.close());
   colorDialog.addEventListener("click", (e) => { if (e.target === colorDialog) colorDialog.close(); });
   document.querySelectorAll("#ledPalette button").forEach((b) => b.addEventListener("click", syncLedSwatch));
@@ -1940,7 +1966,8 @@ pre {
   $("#ledDashMode").addEventListener("change", () => sendLedControl({ mode: Number($("#ledDashMode").value) }));
   function applyManualLedColor(color) {
     $("#ledDashMode").value = "0";
-    sendLedControl({ mode: 0, color: parseInt(color.slice(1), 16) });
+    const value = parseInt(color.slice(1), 16);
+    sendLedControl(ledTarget === "date" ? { mode: 0, dateColor: value } : { mode: 0, color: value });
   }
   $("#ledDashColor").addEventListener("change", () => applyManualLedColor($("#ledDashColor").value));
   $("#ledDashBrightness").addEventListener("input", () => {

@@ -106,8 +106,8 @@ enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 
 struct LedClockCfg {
   bool enabled = false;
   int8_t gpio = -1;
-  uint8_t columns = 8;
-  uint8_t rows = 15;
+  uint8_t columns = 8;   // fixed: three 8x8 panels (see LedClockLogic::MATRIX_*)
+  uint8_t rows = 24;
   LedOrientation orientation = LedOrientation::Portrait;
   LedStartCorner startCorner = LedStartCorner::TopLeft;
   LedWiringPattern wiringPattern = LedWiringPattern::Serpentine;
@@ -118,7 +118,8 @@ struct LedClockCfg {
   char scheduleStart[6] = "18:00";
   char scheduleEnd[6] = "06:00";
   LedColorMode colorMode = LedColorMode::Manual;
-  uint32_t manualColor = 0xFFFFFF;
+  uint32_t manualColor = 0xFFFFFF;      // time color
+  uint32_t manualDateColor = 0xFF9A00; // date color (separate from the time)
   uint8_t brightness = 50;  // manual brightness percentage (25..100)
   bool brightnessScheduleEnabled = false;
   char brightnessScheduleStart[6] = "22:00";

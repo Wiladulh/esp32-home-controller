@@ -8,6 +8,22 @@ constexpr uint16_t MAX_LED_COUNT = 256;
 constexpr float THERMAL_CUTOFF_C = 75.0f;
 constexpr float THERMAL_RESET_C = 70.0f;
 
+// The matrix is fixed: three 8x8 panels stacked vertically (8 columns x 24 rows).
+constexpr uint8_t MATRIX_COLUMNS = 8;
+constexpr uint8_t MATRIX_ROWS = 24;
+constexpr uint8_t PANEL_SIZE = 8;  // each panel is 8 x 8
+
+// Numeric layout: three 3x5 lines, one per panel. Line 2 (the date) is drawn as a lit block.
+constexpr uint8_t LINE_HEIGHT = 5;
+constexpr uint8_t LINE_GAP = 2;
+constexpr uint8_t FIRST_LINE_ROW = 2;
+constexpr uint8_t DATE_LINE = 2;
+
+constexpr uint8_t AUTO_PALETTE_SIZE = 6;
+constexpr uint32_t AUTO_PALETTE[AUTO_PALETTE_SIZE] = {
+  0xFF2020, 0xFF9A00, 0xD8FF00, 0x00E070, 0x008CFF, 0xB000FF
+};
+
 inline uint8_t brightnessPercentToRaw(uint8_t percent) {
   if (percent < 25) percent = 25;
   if (percent > 100) percent = 100;
@@ -50,10 +66,15 @@ inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscap
   return index;
 }
 
-// Top row of stacked 3x5 line `line` (0..2). The three lines are spread evenly over the full
-// height, so taller matrices use every row: 15 rows -> 0,5,10 and 24 rows -> 0,9,19.
-inline int stackedLineY(uint8_t rows, uint8_t line) {
-  return static_cast<int>(line) * (static_cast<int>(rows) - 5) / 2;
+// Top row of numeric line `line` (0..2) on the fixed 24-row matrix: 2, 9 and 16.
+inline int stackedLineY(uint8_t line) {
+  return FIRST_LINE_ROW + line * (LINE_HEIGHT + LINE_GAP);
+}
+
+// Automatic mode: the date uses the palette half a cycle away from the time, so the two
+// colors never match at the same moment.
+inline uint8_t dateColorPaletteIndex(uint8_t timeIndex) {
+  return static_cast<uint8_t>((timeIndex + AUTO_PALETTE_SIZE / 2) % AUTO_PALETTE_SIZE);
 }
 
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {
