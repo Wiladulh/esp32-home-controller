@@ -201,27 +201,40 @@ void drawPairAt(int x, int y, int value, uint32_t color) {
   drawDigit(x + 4, y, value % 10, color);
 }
 
+// 5x7 digit, bit 4 = leftmost column. Only lit pixels are written.
+void drawGlyph5x7(int x, int y, int value, uint32_t color) {
+  if (value < 0 || value > 9) return;
+  for (int row = 0; row < LedClockLogic::BIG_GLYPH_H; ++row) {
+    const uint8_t bits = LedClockLogic::GLYPH_5X7[value][row];
+    for (int col = 0; col < LedClockLogic::BIG_GLYPH_W; ++col) {
+      if (bits & (1U << (4 - col))) setPixel(x + col, y + row, color);
+    }
+  }
+}
+
 // Portrait: HH, MM, then the date as a lit block with dark digits (panel 3).
-// Landscape: the same three pairs side by side, one per 8-column block.
+// Landscape: HH:MM in 5x7 digits across the full 24-column width; no date.
 void drawNumericPage(const tm& local, uint32_t timeColor, uint32_t dateColor) {
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   clearPixels();
   const int values[2] = {local.tm_hour, local.tm_min};
-  if (!landscape) {
-    for (int i = 0; i < 2; ++i) {
-      drawPairAt(0, LedClockLogic::stackedLineY(static_cast<uint8_t>(i)), values[i], timeColor);
-    }
-    const int top = LedClockLogic::stackedLineY(LedClockLogic::DATE_LINE);
-    fillBlock(0, top, LedClockLogic::PANEL_SIZE, LedClockLogic::PANEL_SIZE, dateColor);
-    drawPairAt(0, top, local.tm_mday, 0);
-  } else {
-    const int digitsTop = (LedClockLogic::MATRIX_COLUMNS - LedClockLogic::LINE_HEIGHT) / 2;
-    for (int i = 0; i < 2; ++i) drawPairAt(LedClockLogic::PANEL_SIZE * i, digitsTop, values[i], timeColor);
-    const int dateX = 2 * LedClockLogic::PANEL_SIZE;
-    fillBlock(dateX, 0, LedClockLogic::PANEL_SIZE, LedClockLogic::PANEL_SIZE, dateColor);
-    drawPairAt(dateX, digitsTop, local.tm_mday, 0);
+  if (landscape) {
+    drawGlyph5x7(LedClockLogic::BIG_X_H1, 0, (values[0] / 10) % 10, timeColor);
+    drawGlyph5x7(LedClockLogic::BIG_X_H2, 0, values[0] % 10, timeColor);
+    for (uint8_t row : LedClockLogic::BIG_COLON_ROWS) setPixel(LedClockLogic::BIG_COLON_X, row, timeColor);
+    drawGlyph5x7(LedClockLogic::BIG_X_M1, 0, (values[1] / 10) % 10, timeColor);
+    drawGlyph5x7(LedClockLogic::BIG_X_M2, 0, values[1] % 10, timeColor);
+    (void)dateColor;
+    return;
   }
+  for (int i = 0; i < 2; ++i) {
+    drawPairAt(0, LedClockLogic::stackedLineY(static_cast<uint8_t>(i)), values[i], timeColor);
+  }
+  const int top = LedClockLogic::stackedLineY(LedClockLogic::DATE_LINE);
+  fillBlock(0, top, LedClockLogic::PANEL_SIZE, LedClockLogic::PANEL_SIZE, dateColor);
+  drawPairAt(0, top, local.tm_mday, 0);
 }
+
 
 // Writes the runtime color and brightness to NVS once the dashboard has been quiet for
 // AUTOSAVE_DELAY_MS. Runs on the loop task, which owns Config::save(); it does not restart.

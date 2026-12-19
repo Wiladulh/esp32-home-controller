@@ -93,6 +93,26 @@ int main() {
     assert(dateColorPaletteIndex(dateIndex) == index);  // symmetric pairs
   }
 
+  // Landscape HH:MM (24 x 8): 5 + 1 + 5 + 2 + 5 + 1 + 5 = 24 columns, no spare column.
+  assert(LANDSCAPE_WIDTH == MATRIX_ROWS && LANDSCAPE_HEIGHT == MATRIX_COLUMNS);
+  assert(BIG_X_H1 == 0 && BIG_X_H2 == 6 && BIG_X_M1 == 13 && BIG_X_M2 == 19);
+  assert(BIG_X_M2 + BIG_GLYPH_W == LANDSCAPE_WIDTH);
+  assert(BIG_X_H2 - (BIG_X_H1 + BIG_GLYPH_W) == 1);
+  assert(BIG_X_M1 - (BIG_X_H2 + BIG_GLYPH_W) == 2);
+  assert(BIG_X_M2 - (BIG_X_M1 + BIG_GLYPH_W) == 1);
+  assert(BIG_COLON_X > BIG_X_H2 + BIG_GLYPH_W - 1 && BIG_COLON_X < BIG_X_M1);
+  assert(BIG_GLYPH_H <= LANDSCAPE_HEIGHT);
+  for (uint8_t row : BIG_COLON_ROWS) assert(row < BIG_GLYPH_H);
+  // Each glyph row uses only the five columns of the glyph, and all ten digits differ.
+  for (uint8_t digit = 0; digit < 10; ++digit) {
+    for (uint8_t row = 0; row < BIG_GLYPH_H; ++row) assert(GLYPH_5X7[digit][row] <= 0x1F);
+    for (uint8_t other = digit + 1; other < 10; ++other) {
+      bool same = true;
+      for (uint8_t row = 0; row < BIG_GLYPH_H; ++row) same = same && GLYPH_5X7[digit][row] == GLYPH_5X7[other][row];
+      assert(!same);
+    }
+  }
+
   assert(!scheduleAllows(1079, 1080, 360));
   assert(scheduleAllows(1080, 1080, 360));
   assert(scheduleAllows(1439, 1080, 360));

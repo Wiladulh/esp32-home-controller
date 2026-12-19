@@ -77,6 +77,33 @@ inline uint8_t dateColorPaletteIndex(uint8_t timeIndex) {
   return static_cast<uint8_t>((timeIndex + AUTO_PALETTE_SIZE / 2) % AUTO_PALETTE_SIZE);
 }
 
+// Landscape clock (24 x 8): HH:MM in 5x7 digits, one row blank. Each digit is 5 columns wide.
+// The two colon dots sit in the 2-column gap between the hour and the minute.
+constexpr uint8_t LANDSCAPE_WIDTH = 24;
+constexpr uint8_t LANDSCAPE_HEIGHT = 8;
+constexpr uint8_t BIG_GLYPH_W = 5;
+constexpr uint8_t BIG_GLYPH_H = 7;
+constexpr uint8_t BIG_X_H1 = 0;
+constexpr uint8_t BIG_X_H2 = 6;
+constexpr uint8_t BIG_COLON_X = 11;
+constexpr uint8_t BIG_COLON_ROWS[2] = {2, 4};
+constexpr uint8_t BIG_X_M1 = 13;
+constexpr uint8_t BIG_X_M2 = 19;
+
+// 5x7 digit bitmaps, one byte per row, bit 4 = leftmost column.
+constexpr uint8_t GLYPH_5X7[10][7] = {
+  {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},  // 0
+  {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},  // 1
+  {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},  // 2
+  {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},  // 3
+  {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},  // 4
+  {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},  // 5
+  {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},  // 6
+  {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},  // 7
+  {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},  // 8
+  {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},  // 9
+};
+
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {
   if (currentMinute < 0 || currentMinute >= 1440 ||
       startMinute < 0 || startMinute >= 1440 ||
