@@ -87,6 +87,99 @@ constexpr uint8_t GLYPH_5X7[10][7] = {
   {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},  // 9
 };
 
+// Digit styles selectable in Config. Standard is the default.
+enum DigitStyle : uint8_t {
+  DIGIT_STANDARD = 0,      // 5x7 font as-is
+  DIGIT_BOLD = 1,          // 5x7, every stroke also fills the column to its right
+  DIGIT_ROUNDED = 2,       // 5x7 with the four corner pixels of the top and bottom rows removed
+  DIGIT_DOTTED = 3,        // 5x7, checkerboard: one pixel in two
+  DIGIT_SEVEN_SEGMENT = 4, // 5x7 seven-segment digits
+  DIGIT_SMALL = 5,         // 3x5 font, centred vertically (one blank row above and below)
+};
+constexpr uint8_t DIGIT_STYLE_COUNT = 6;
+
+// 3x5 digit bitmaps, one byte per row, bit 2 = leftmost column.
+constexpr uint8_t GLYPH_3X5[10][5] = {
+  {0x07, 0x05, 0x05, 0x05, 0x07},  // 0
+  {0x02, 0x06, 0x02, 0x02, 0x07},  // 1
+  {0x07, 0x01, 0x07, 0x04, 0x07},  // 2
+  {0x07, 0x01, 0x07, 0x01, 0x07},  // 3
+  {0x05, 0x05, 0x07, 0x01, 0x01},  // 4
+  {0x07, 0x04, 0x07, 0x01, 0x07},  // 5
+  {0x07, 0x04, 0x07, 0x05, 0x07},  // 6
+  {0x07, 0x01, 0x01, 0x01, 0x01},  // 7
+  {0x07, 0x05, 0x07, 0x05, 0x07},  // 8
+  {0x07, 0x05, 0x07, 0x01, 0x07},  // 9
+};
+
+// Seven-segment masks: bit0 a (top), bit1 b (upper right), bit2 c (lower right),
+// bit3 d (bottom), bit4 e (lower left), bit5 f (upper left), bit6 g (middle).
+constexpr uint8_t SEVEN_SEGMENT[10] = {
+  63,   // 0: a b c d e f
+  6,    // 1: b c
+  91,   // 2: a b d e g
+  79,   // 3: a b c d g
+  102,  // 4: b c f g
+  109,  // 5: a c d f g
+  125,  // 6: a c d e f g
+  7,    // 7: a b c
+  127,  // 8: all
+  111,  // 9: a b c d f g
+};
+
+// Small style geometry (3x5 glyphs, 24 columns, 8 rows).
+constexpr uint8_t SMALL_GLYPH_W = 3;
+constexpr uint8_t SMALL_GLYPH_H = 5;
+constexpr uint8_t SMALL_Y = 1;
+constexpr uint8_t SMALL_X_H1 = 2;     // columns 2..4
+constexpr uint8_t SMALL_X_H2 = 6;     // columns 6..8
+constexpr uint8_t SMALL_COLON_X = 11;
+constexpr uint8_t SMALL_X_M1 = 14;    // columns 14..16
+constexpr uint8_t SMALL_X_M2 = 18;    // columns 18..20
+
+// Is the pixel at (row, col) of digit `value` lit in the 5x7 standard font?
+inline bool standardPixel(uint8_t value, int row, int col) {
+  if (row < 0 || row >= BIG_GLYPH_H || col < 0 || col >= BIG_GLYPH_W) return false;
+  return (GLYPH_5X7[value][row] >> (BIG_GLYPH_W - 1 - col)) & 1U;
+}
+
+// Is the pixel at (row, col) of digit `value` lit in the 5x7 seven-segment style?
+inline bool sevenSegmentPixel(uint8_t value, int row, int col) {
+  const uint8_t seg = SEVEN_SEGMENT[value];
+  if (row == 0) return seg & 0x01;
+  if (row == 3) return seg & 0x40;
+  if (row == 6) return seg & 0x08;
+  const bool left = col == 0;
+  const bool right = col == BIG_GLYPH_W - 1;
+  if (!left && !right) return false;
+  if (row <= 2) return left ? (seg & 0x20) : (seg & 0x02);
+  return left ? (seg & 0x10) : (seg & 0x04);
+}
+
+// Is the pixel at (row, col) of digit `value` lit for the chosen style?
+// (row, col) is relative to the top-left of the glyph cell: 5x7 for every style except
+// DIGIT_SMALL, which uses a 3x5 cell (see SMALL_GLYPH_W and SMALL_GLYPH_H).
+inline bool digitPixel(uint8_t style, uint8_t value, int row, int col) {
+  if (value > 9) return false;
+  switch (style) {
+    case DIGIT_BOLD:
+      return standardPixel(value, row, col) || standardPixel(value, row, col - 1);
+    case DIGIT_ROUNDED: {
+      const bool corner = (row == 0 || row == BIG_GLYPH_H - 1) && (col == 0 || col == BIG_GLYPH_W - 1);
+      return standardPixel(value, row, col) && !corner;
+    }
+    case DIGIT_DOTTED:
+      return standardPixel(value, row, col) && ((row + col) % 2 == 0);
+    case DIGIT_SEVEN_SEGMENT:
+      return sevenSegmentPixel(value, row, col);
+    case DIGIT_SMALL:
+      if (row < 0 || row >= SMALL_GLYPH_H || col < 0 || col >= SMALL_GLYPH_W) return false;
+      return (GLYPH_3X5[value][row] >> (SMALL_GLYPH_W - 1 - col)) & 1U;
+    default:
+      return standardPixel(value, row, col);
+  }
+}
+
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {
   if (currentMinute < 0 || currentMinute >= 1440 ||
       startMinute < 0 || startMinute >= 1440 ||

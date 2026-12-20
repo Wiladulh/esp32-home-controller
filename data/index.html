@@ -926,6 +926,17 @@ pre {
                     </div>
                   </div>
                   <label class="check"><input type="checkbox" id="ledReverseOrder"> Reverse LED order (strip runs the other way)</label>
+                  <div>
+                    <label for="ledDigitStyle">Digit style</label>
+                    <select id="ledDigitStyle">
+                      <option value="0">Standar 5×7</option>
+                      <option value="1">Tebal 5×7</option>
+                      <option value="2">Membulat 5×7</option>
+                      <option value="3">Titik-titik 5×7</option>
+                      <option value="4">7-segmen</option>
+                      <option value="5">Kecil 3×5</option>
+                    </select>
+                  </div>
                 </div>
               </details>
 
@@ -1640,6 +1651,7 @@ pre {
     setVal("ledStartCorner", led.startCorner ?? 0);
     setVal("ledWiringPattern", led.wiringPattern ?? 0);
     setChk("ledReverseOrder", led.reverseOrder ?? false);
+    setVal("ledDigitStyle", led.digitStyle ?? 0);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
@@ -1833,6 +1845,7 @@ pre {
         startCorner: num("ledStartCorner"),
         wiringPattern: num("ledWiringPattern"),
         reverseOrder: ck("ledReverseOrder"),
+        digitStyle: num("ledDigitStyle"),
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),

@@ -82,6 +82,59 @@ int main() {
   assert(BIG_X_M2 - (BIG_X_M1 + BIG_GLYPH_W) == 1);              // gap between M1 and M2
   assert(BIG_X_M2 + BIG_GLYPH_W == LANDSCAPE_WIDTH);             // full width, no spare column
   assert(BIG_GLYPH_H <= LANDSCAPE_HEIGHT);
+
+  // Digit styles: every style draws inside its own cell, and the standard style is unchanged.
+  assert(DIGIT_STYLE_COUNT == 6);
+  for (uint8_t digit = 0; digit < 10; ++digit) {
+    for (int row = 0; row < BIG_GLYPH_H; ++row) {
+      for (int col = 0; col < BIG_GLYPH_W; ++col) {
+        // Bold only adds pixels, and it never draws past the right edge of the cell.
+        if (standardPixel(digit, row, col)) assert(digitPixel(DIGIT_BOLD, digit, row, col));
+        // Rounded and dotted only remove pixels from the standard glyph.
+        if (digitPixel(DIGIT_ROUNDED, digit, row, col)) assert(standardPixel(digit, row, col));
+        if (digitPixel(DIGIT_DOTTED, digit, row, col)) assert(standardPixel(digit, row, col));
+        assert(digitPixel(DIGIT_STANDARD, digit, row, col) == standardPixel(digit, row, col));
+      }
+      // The four corners of the top and bottom rows are never lit in the rounded style.
+      assert(!digitPixel(DIGIT_ROUNDED, digit, 0, 0));
+      assert(!digitPixel(DIGIT_ROUNDED, digit, 0, BIG_GLYPH_W - 1));
+      assert(!digitPixel(DIGIT_ROUNDED, digit, BIG_GLYPH_H - 1, 0));
+      assert(!digitPixel(DIGIT_ROUNDED, digit, BIG_GLYPH_H - 1, BIG_GLYPH_W - 1));
+    }
+  }
+  // Seven-segment: the digit 8 lights every segment, the digit 1 only the right side.
+  for (int row = 0; row < BIG_GLYPH_H; ++row) {
+    for (int col = 0; col < BIG_GLYPH_W; ++col) {
+      // Digit 8: top, middle and bottom bars plus both sides, so every pixel of the outline is lit.
+      const bool bar = row == 0 || row == 3 || row == 6;
+      const bool side = col == 0 || col == BIG_GLYPH_W - 1;
+      assert(digitPixel(DIGIT_SEVEN_SEGMENT, 8, row, col) == (bar || side));
+      // Digit 1: only the right side (segments b and c) is lit, plus nothing on the left.
+      if (col == 0) assert(!digitPixel(DIGIT_SEVEN_SEGMENT, 1, row, col));
+    }
+  }
+  assert(digitPixel(DIGIT_SEVEN_SEGMENT, 1, 1, BIG_GLYPH_W - 1));
+  assert(digitPixel(DIGIT_SEVEN_SEGMENT, 1, 5, BIG_GLYPH_W - 1));
+  // Small style: 3x5 cell, glyph 1 lights its own middle column only in the rows that use it.
+  assert(SMALL_GLYPH_W == 3 && SMALL_GLYPH_H == 5 && SMALL_Y + SMALL_GLYPH_H <= LANDSCAPE_HEIGHT);
+  assert(digitPixel(DIGIT_SMALL, 1, 0, 1) && !digitPixel(DIGIT_SMALL, 1, 0, 0));
+  assert(!digitPixel(DIGIT_SMALL, 1, 0, 3));
+  assert(SMALL_X_H2 - (SMALL_X_H1 + SMALL_GLYPH_W) == 1);
+  assert(SMALL_X_M1 - SMALL_COLON_X == 3);
+  assert(SMALL_X_M2 + SMALL_GLYPH_W <= LANDSCAPE_WIDTH);
+  for (uint8_t digit = 0; digit < 10; ++digit) {
+    for (uint8_t row = 0; row < SMALL_GLYPH_H; ++row) assert(GLYPH_3X5[digit][row] <= 0x07);
+  }
+  for (uint8_t value = 0; value < 10; ++value) {
+    for (uint8_t style = 0; style < DIGIT_STYLE_COUNT; ++style) {
+      // Each style lights at least one pixel for every digit.
+      bool any = false;
+      for (int row = 0; row < BIG_GLYPH_H; ++row) {
+        for (int col = 0; col < BIG_GLYPH_W; ++col) any = any || digitPixel(style, value, row, col);
+      }
+      assert(any);
+    }
+  }
   for (uint8_t row : BIG_COLON_ROWS) assert(row < BIG_GLYPH_H);
   // Glyph rows use only the five columns of the glyph, and all ten digits differ.
   for (uint8_t digit = 0; digit < 10; ++digit) {

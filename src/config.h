@@ -101,6 +101,7 @@ struct LedClockCfg {
   LedStartCorner startCorner = LedStartCorner::TopLeft;
   LedWiringPattern wiringPattern = LedWiringPattern::Serpentine;
   bool reverseOrder = false;
+  uint8_t digitStyle = 0;               // LedClockLogic::DigitStyle, 0..5
   LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
   char scheduleStart[6] = "18:00";
   char scheduleEnd[6] = "06:00";

@@ -165,27 +165,42 @@ void clearPixels() {
   pixels->clear();
 }
 
-// 5x7 digit, bit 4 = leftmost column. Only lit pixels are written.
-void drawGlyph5x7(int x, int y, int value, uint32_t color) {
+// One digit in the chosen style. Only lit pixels are written.
+void drawDigit(uint8_t style, int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
-  for (int row = 0; row < LedClockLogic::BIG_GLYPH_H; ++row) {
-    const uint8_t bits = LedClockLogic::GLYPH_5X7[value][row];
-    for (int col = 0; col < LedClockLogic::BIG_GLYPH_W; ++col) {
-      if (bits & (1U << (LedClockLogic::BIG_GLYPH_W - 1 - col))) setPixel(x + col, y + row, color);
+  const bool small = style == LedClockLogic::DIGIT_SMALL;
+  const int width = small ? LedClockLogic::SMALL_GLYPH_W : LedClockLogic::BIG_GLYPH_W;
+  const int height = small ? LedClockLogic::SMALL_GLYPH_H : LedClockLogic::BIG_GLYPH_H;
+  for (int row = 0; row < height; ++row) {
+    for (int col = 0; col < width; ++col) {
+      if (LedClockLogic::digitPixel(style, static_cast<uint8_t>(value), row, col)) {
+        setPixel(x + col, y + row, color);
+      }
     }
   }
 }
 
-// HH:MM in 5x7 digits across the full 24-column width. The colon is on for even seconds only.
+// HH:MM across the full 24-column width. The colon is on for even seconds only.
 void drawClock(const tm& local, uint32_t timeColor) {
   clearPixels();
-  drawGlyph5x7(LedClockLogic::BIG_X_H1, 0, (local.tm_hour / 10) % 10, timeColor);
-  drawGlyph5x7(LedClockLogic::BIG_X_H2, 0, local.tm_hour % 10, timeColor);
+  const uint8_t style = activeCfg.digitStyle < LedClockLogic::DIGIT_STYLE_COUNT
+                            ? activeCfg.digitStyle
+                            : static_cast<uint8_t>(LedClockLogic::DIGIT_STANDARD);
+  const bool small = style == LedClockLogic::DIGIT_SMALL;
+  const int y = small ? LedClockLogic::SMALL_Y : 0;
+  const int xH1 = small ? LedClockLogic::SMALL_X_H1 : LedClockLogic::BIG_X_H1;
+  const int xH2 = small ? LedClockLogic::SMALL_X_H2 : LedClockLogic::BIG_X_H2;
+  const int xM1 = small ? LedClockLogic::SMALL_X_M1 : LedClockLogic::BIG_X_M1;
+  const int xM2 = small ? LedClockLogic::SMALL_X_M2 : LedClockLogic::BIG_X_M2;
+  const int xColon = small ? LedClockLogic::SMALL_COLON_X : LedClockLogic::BIG_COLON_X;
+
+  drawDigit(style, xH1, y, (local.tm_hour / 10) % 10, timeColor);
+  drawDigit(style, xH2, y, local.tm_hour % 10, timeColor);
   if (local.tm_sec % 2 == 0) {
-    for (uint8_t row : LedClockLogic::BIG_COLON_ROWS) setPixel(LedClockLogic::BIG_COLON_X, row, COLON_COLOR);
+    for (uint8_t row : LedClockLogic::BIG_COLON_ROWS) setPixel(xColon, row, COLON_COLOR);
   }
-  drawGlyph5x7(LedClockLogic::BIG_X_M1, 0, (local.tm_min / 10) % 10, timeColor);
-  drawGlyph5x7(LedClockLogic::BIG_X_M2, 0, local.tm_min % 10, timeColor);
+  drawDigit(style, xM1, y, (local.tm_min / 10) % 10, timeColor);
+  drawDigit(style, xM2, y, local.tm_min % 10, timeColor);
 }
 
 // Writes the runtime color and brightness to NVS once the dashboard has been quiet for
