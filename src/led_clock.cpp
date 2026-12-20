@@ -17,9 +17,7 @@ namespace {
 constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 3;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
-// Dashboard changes are saved to NVS once no further change arrives for this long.
 constexpr uint32_t AUTOSAVE_DELAY_MS = 10000UL;
-// The colon is always red and blinks once per second.
 constexpr uint32_t COLON_COLOR = 0xFF0000;
 
 std::unique_ptr<Adafruit_NeoPixel> pixels;
@@ -92,7 +90,7 @@ bool thermalSensorReadyInternal() {
   const float temperature = Sensor::ledThermalTemperature();
   return isfinite(temperature) &&
          (sensorType == SensorType::Ntc ? (temperature >= -40.0f && temperature <= 150.0f)
-                                            : (temperature >= -55.0f && temperature <= 125.0f));
+                                        : (temperature >= -55.0f && temperature <= 125.0f));
 }
 
 void updateThermalProtection() {
@@ -102,7 +100,6 @@ void updateThermalProtection() {
     return;
   }
   if (!thermalSensorReadyInternal()) {
-    // A missing/stale sensor blocks output, but does not create a false over-temperature latch.
     thermalCoolSinceMs = 0;
     return;
   }
@@ -132,7 +129,6 @@ uint8_t targetBrightnessPercent() {
   return brightnessScheduleAllows() ? activeCfg.scheduledBrightnessPercent : manual;
 }
 
-// Manual uses the time color. Automatic cycles the palette once per interval.
 uint32_t currentColor() {
   uint8_t mode;
   uint32_t manual;
@@ -150,7 +146,6 @@ uint32_t currentColor() {
   return manual;
 }
 
-// The matrix is always drawn in landscape (24 x 8); corner and wiring still apply.
 void setPixel(int x, int y, uint32_t color) {
   if (!pixels) return;
   const int index = LedClockLogic::pixelIndex(
@@ -165,12 +160,10 @@ void clearPixels() {
   pixels->clear();
 }
 
-// One digit in the chosen style. Only lit pixels are written.
 void drawDigit(uint8_t style, int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
-  const bool small = style == LedClockLogic::DIGIT_SMALL;
-  const int width = small ? LedClockLogic::SMALL_GLYPH_W : LedClockLogic::BIG_GLYPH_W;
-  const int height = small ? LedClockLogic::SMALL_GLYPH_H : LedClockLogic::BIG_GLYPH_H;
+  const int width = LedClockLogic::glyphWidth(style);
+  const int height = LedClockLogic::glyphHeight(style);
   for (int row = 0; row < height; ++row) {
     for (int col = 0; col < width; ++col) {
       if (LedClockLogic::digitPixel(style, static_cast<uint8_t>(value), row, col)) {
@@ -180,31 +173,47 @@ void drawDigit(uint8_t style, int x, int y, int value, uint32_t color) {
   }
 }
 
-// HH:MM across the full 24-column width. The colon is on for even seconds only.
 void drawClock(const tm& local, uint32_t timeColor) {
   clearPixels();
   const uint8_t style = activeCfg.digitStyle < LedClockLogic::DIGIT_STYLE_COUNT
                             ? activeCfg.digitStyle
                             : static_cast<uint8_t>(LedClockLogic::DIGIT_STANDARD);
-  const bool small = style == LedClockLogic::DIGIT_SMALL;
-  const int y = small ? LedClockLogic::SMALL_Y : 0;
-  const int xH1 = small ? LedClockLogic::SMALL_X_H1 : LedClockLogic::BIG_X_H1;
-  const int xH2 = small ? LedClockLogic::SMALL_X_H2 : LedClockLogic::BIG_X_H2;
-  const int xM1 = small ? LedClockLogic::SMALL_X_M1 : LedClockLogic::BIG_X_M1;
-  const int xM2 = small ? LedClockLogic::SMALL_X_M2 : LedClockLogic::BIG_X_M2;
-  const int xColon = small ? LedClockLogic::SMALL_COLON_X : LedClockLogic::BIG_COLON_X;
+
+  int y = LedClockLogic::BIG_Y;
+  int xH1 = LedClockLogic::BIG_X_H1;
+  int xH2 = LedClockLogic::BIG_X_H2;
+  int xM1 = LedClockLogic::BIG_X_M1;
+  int xM2 = LedClockLogic::BIG_X_M2;
+  int xColon = LedClockLogic::BIG_COLON_X;
+  const uint8_t* colonRows = LedClockLogic::BIG_COLON_ROWS;
+
+  if (style == LedClockLogic::DIGIT_SMALL) {
+    y = LedClockLogic::SMALL_Y;
+    xH1 = LedClockLogic::SMALL_X_H1;
+    xH2 = LedClockLogic::SMALL_X_H2;
+    xM1 = LedClockLogic::SMALL_X_M1;
+    xM2 = LedClockLogic::SMALL_X_M2;
+    xColon = LedClockLogic::SMALL_COLON_X;
+    colonRows = LedClockLogic::SMALL_COLON_ROWS;
+  } else if (style == LedClockLogic::DIGIT_COMPACT_4X7) {
+    y = LedClockLogic::MED_Y;
+    xH1 = LedClockLogic::MED_X_H1;
+    xH2 = LedClockLogic::MED_X_H2;
+    xM1 = LedClockLogic::MED_X_M1;
+    xM2 = LedClockLogic::MED_X_M2;
+    xColon = LedClockLogic::MED_COLON_X;
+    colonRows = LedClockLogic::MED_COLON_ROWS;
+  }
 
   drawDigit(style, xH1, y, (local.tm_hour / 10) % 10, timeColor);
   drawDigit(style, xH2, y, local.tm_hour % 10, timeColor);
   if (local.tm_sec % 2 == 0) {
-    for (uint8_t row : LedClockLogic::BIG_COLON_ROWS) setPixel(xColon, row, COLON_COLOR);
+    for (int i = 0; i < 2; ++i) setPixel(xColon, colonRows[i], COLON_COLOR);
   }
   drawDigit(style, xM1, y, (local.tm_min / 10) % 10, timeColor);
   drawDigit(style, xM2, y, local.tm_min % 10, timeColor);
 }
 
-// Writes the runtime color and brightness to NVS once the dashboard has been quiet for
-// AUTOSAVE_DELAY_MS. Runs on the loop task, which owns Config::save(); it does not restart.
 void persistIfDue() {
   bool due;
   portENTER_CRITICAL(&controlMux);
@@ -212,7 +221,6 @@ void persistIfDue() {
   portEXIT_CRITICAL(&controlMux);
   if (!due) return;
 
-  // Static: AppConfig is too large to copy onto the loop task stack.
   static AppConfig next;
   next = Config::ref();
   portENTER_CRITICAL(&controlMux);
@@ -224,7 +232,7 @@ void persistIfDue() {
   const bool saved = Config::save(next);
   portENTER_CRITICAL(&controlMux);
   if (saved) settingsDirty = false;
-  else settingsChangedMs = millis();  // retry after another delay
+  else settingsChangedMs = millis();
   portEXIT_CRITICAL(&controlMux);
   Serial.printf("[led-clock] settings autosave %s\n", saved ? "saved" : "failed");
 }
@@ -271,7 +279,6 @@ bool begin(const LedClockCfg& cfg) {
     Serial.println("[led-clock] disabled; no LED buffer allocated");
     return true;
   }
-  // The matrix is fixed to three 8x8 panels, whatever the stored size says.
   LedClockCfg fixed = cfg;
   fixed.columns = LedClockLogic::MATRIX_COLUMNS;
   fixed.rows = LedClockLogic::MATRIX_ROWS;
@@ -341,10 +348,9 @@ void tick() {
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
   const uint32_t timeColor = currentColor();
-  const uint8_t brightnessValue = effectiveBrightness();
+  const uint8_t brightnessPercent = effectiveBrightness();
   const bool colorChanged = timeColor != appliedColor;
-  const bool brightnessChanged = brightnessValue != appliedBrightness;
-  // Redraw on every second change: the colon blinks once per second.
+  const bool brightnessChanged = brightnessPercent != appliedBrightness;
   if (second != lastSecond || colorChanged || brightnessChanged || nowMs - lastFrameMs >= 1000U) {
     render();
     lastSecond = second;

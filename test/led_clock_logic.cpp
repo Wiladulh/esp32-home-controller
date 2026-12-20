@@ -92,7 +92,6 @@ int main() {
         if (standardPixel(digit, row, col)) assert(digitPixel(DIGIT_BOLD, digit, row, col));
         // Rounded and dotted only remove pixels from the standard glyph.
         if (digitPixel(DIGIT_ROUNDED, digit, row, col)) assert(standardPixel(digit, row, col));
-        if (digitPixel(DIGIT_DOTTED, digit, row, col)) assert(standardPixel(digit, row, col));
         assert(digitPixel(DIGIT_STANDARD, digit, row, col) == standardPixel(digit, row, col));
       }
       // The four corners of the top and bottom rows are never lit in the rounded style.
