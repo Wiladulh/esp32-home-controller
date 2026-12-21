@@ -6,6 +6,57 @@
 int main() {
   using namespace LedClockLogic;
 
+  assert(validDimensions(8, 24));
+  assert(static_cast<uint16_t>(8) * 24 == 192);
+  assert(landscapeClockFits(24, 8));
+  assert(!landscapeClockFits(23, 8));
+  assert(!landscapeClockFits(24, 7));
+  assert(clockDigitX(0) == 0);
+  assert(clockDigitX(1) == 6);
+  assert(clockDigitX(2) == 13);
+  assert(clockDigitX(3) == 19);
+  assert(clockDigitX(4) == -1);
+  assert(clockColonVisible(0));
+  assert(!clockColonVisible(1));
+  assert(clockColonVisible(2));
+  assert(!clockColonVisible(59));
+
+  std::set<uint64_t> landscapeGlyphs;
+  for (uint8_t digit = 0; digit < 10; ++digit) {
+    uint64_t packed = 0;
+    bool lit = false;
+    for (int row = 0; row < CLOCK_DIGIT_HEIGHT; ++row) {
+      const uint8_t bits = clockDigitGlyph(digit, row);
+      assert((bits & ~0x1FU) == 0);
+      packed = (packed << CLOCK_DIGIT_WIDTH) | bits;
+      lit = lit || bits != 0;
+    }
+    assert(lit);
+    landscapeGlyphs.insert(packed);
+  }
+  assert(landscapeGlyphs.size() == 10);
+  assert(clockDigitGlyph(10, 0) == 0);
+  assert(clockDigitGlyph(0, -1) == 0);
+  assert(clockDigitGlyph(0, CLOCK_DIGIT_HEIGHT) == 0);
+
+  // The 8x24 physical matrix becomes a 24x8 logical canvas in Landscape.
+  assert(pixelIndex(8, 24, 23, 0, true) == 0);
+  assert(pixelIndex(8, 24, 22, 0, true) == 1);
+  assert(pixelIndex(8, 24, 23, 7, true) == 7);
+  assert(pixelIndex(8, 24, 0, 0, true) == 191);
+  {
+    std::set<int> indices;
+    for (int y = 0; y < CLOCK_LOGICAL_HEIGHT; ++y) {
+      for (int x = 0; x < CLOCK_LOGICAL_WIDTH; ++x) {
+        const int index = pixelIndex(8, 24, x, y, true);
+        assert(index >= 0 && index < 192);
+        indices.insert(index);
+      }
+    }
+    assert(indices.size() == 192);
+    assert(*indices.begin() == 0 && *indices.rbegin() == 191);
+  }
+
   assert(validDimensions(8, 15));
   assert(validDimensions(32, 8));
   assert(validDimensions(3, 5));

@@ -168,7 +168,7 @@ void clearPixels() {
   pixels->clear();
 }
 
-void drawDigit(int x, int y, int value, uint32_t color) {
+void drawCompactDigit(int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
   for (int row = 0; row < LedClockLogic::DIGIT_HEIGHT; ++row) {
     const uint8_t glyph = LedClockLogic::digitGlyph(static_cast<uint8_t>(value), row);
@@ -180,17 +180,71 @@ void drawDigit(int x, int y, int value, uint32_t color) {
   }
 }
 
+void drawLandscapeClockDigit(int x, int value, uint32_t color) {
+  if (value < 0 || value > 9) return;
+  for (int row = 0; row < LedClockLogic::CLOCK_DIGIT_HEIGHT; ++row) {
+    const uint8_t glyph = LedClockLogic::clockDigitGlyph(static_cast<uint8_t>(value), row);
+    for (int col = 0; col < LedClockLogic::CLOCK_DIGIT_WIDTH; ++col) {
+      if (glyph & (1U << (LedClockLogic::CLOCK_DIGIT_WIDTH - 1 - col))) {
+        setPixel(x + col, row, color);
+      }
+    }
+  }
+}
+
+void drawLandscapeClockPage(const tm& local, uint32_t color) {
+  const int digits[4] = {
+    local.tm_hour / 10, local.tm_hour % 10,
+    local.tm_min / 10, local.tm_min % 10
+  };
+  clearPixels();
+  for (uint8_t i = 0; i < 4; ++i) {
+    drawLandscapeClockDigit(LedClockLogic::clockDigitX(i), digits[i], color);
+  }
+  if (LedClockLogic::clockColonVisible(local.tm_sec)) {
+    setPixel(LedClockLogic::CLOCK_COLON_X, 2, color);
+    setPixel(LedClockLogic::CLOCK_COLON_X, 5, color);
+  }
+}
+
+void drawLandscapeDatePage(const tm& local, uint32_t color) {
+  static constexpr int digitX[6] = {0, 3, 9, 12, 18, 21};
+  static constexpr int slashX[2] = {6, 15};
+  static constexpr uint8_t slashGlyph[LedClockLogic::DIGIT_HEIGHT] = {
+    0b001, 0b001, 0b010, 0b100, 0b100
+  };
+  const int year = (local.tm_year + 1900) % 100;
+  const int digits[6] = {
+    local.tm_mday / 10, local.tm_mday % 10,
+    (local.tm_mon + 1) / 10, (local.tm_mon + 1) % 10,
+    year / 10, year % 10
+  };
+  clearPixels();
+  for (uint8_t i = 0; i < 6; ++i) {
+    drawCompactDigit(digitX[i], 1, digits[i], color);
+  }
+  for (uint8_t slash = 0; slash < 2; ++slash) {
+    for (int row = 0; row < LedClockLogic::DIGIT_HEIGHT; ++row) {
+      for (int col = 0; col < LedClockLogic::DIGIT_WIDTH; ++col) {
+        if (slashGlyph[row] & (1U << (LedClockLogic::DIGIT_WIDTH - 1 - col))) {
+          setPixel(slashX[slash] + col, 1 + row, color);
+        }
+      }
+    }
+  }
+}
+
 void drawPair(int y, int value, uint32_t color, int logicalWidth) {
   const int tens = (value / 10) % 10;
   const int ones = value % 10;
   const int x = LedClockLogic::centeredPairX(logicalWidth);
   if (x >= 0) {
-    drawDigit(x, y, tens, color);
-    drawDigit(x + LedClockLogic::DIGIT_WIDTH + LedClockLogic::DIGIT_PAIR_GAP,
-              y, ones, color);
+    drawCompactDigit(x, y, tens, color);
+    drawCompactDigit(x + LedClockLogic::DIGIT_WIDTH + LedClockLogic::DIGIT_PAIR_GAP,
+                     y, ones, color);
   } else {
     const int digitX = (logicalWidth - LedClockLogic::DIGIT_WIDTH) / 2;
-    drawDigit(digitX, y, (millis() / 2000U & 1U) ? ones : tens, color);
+    drawCompactDigit(digitX, y, (millis() / 2000U & 1U) ? ones : tens, color);
   }
 }
 
@@ -198,6 +252,13 @@ void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   const int width = landscape ? activeCfg.rows : activeCfg.columns;
   const int height = landscape ? activeCfg.columns : activeCfg.rows;
+
+  if (landscape && LedClockLogic::landscapeClockFits(width, height)) {
+    if (datePage) drawLandscapeDatePage(local, color);
+    else drawLandscapeClockPage(local, color);
+    return;
+  }
+
   const int values[3] = {
     datePage ? local.tm_mday : local.tm_hour,
     datePage ? local.tm_mon + 1 : local.tm_min,
@@ -205,25 +266,15 @@ void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   };
   clearPixels();
   if (height >= 15) {
-    // Use a one-row gap when the matrix can accommodate it. The default 8x15
-    // matrix has exactly 15 rows, so its three 3x5 pairs use a right-edge
-    // marker to keep HH/MM/SS (or DD/MM/YY) visually distinct.
-    const bool hasRowSeparators = height >= 17;
-    const int blockHeight = hasRowSeparators ? 17 : 15;
-    const int top = (height - blockHeight) / 2;
-    for (int i = 0; i < 3; ++i) {
-      const int y = top + i * (hasRowSeparators ? 6 : 5);
-      drawPair(y, values[i], color, width);
-      if (!hasRowSeparators && width == 8) setPixel(7, y + 2, color);
-    }
+    for (int i = 0; i < 3; ++i) drawPair(i * 5, values[i], color, width);
   } else if (height >= 5) {
     const int slot = static_cast<int>((millis() / 2000U) % 3U);
     drawPair((height - LedClockLogic::DIGIT_HEIGHT) / 2, values[slot], color, width);
   } else {
     const int digit = static_cast<int>((millis() / 2000U) % 6U);
     const int value = values[digit / 2];
-    drawDigit((width - LedClockLogic::DIGIT_WIDTH) / 2, 0,
-              digit & 1 ? value % 10 : value / 10, color);
+    drawCompactDigit((width - LedClockLogic::DIGIT_WIDTH) / 2, 0,
+                     digit & 1 ? value % 10 : value / 10, color);
   }
 }
 

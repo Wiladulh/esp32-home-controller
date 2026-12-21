@@ -39,19 +39,13 @@ Page changes must be non-blocking (elapsed-time scheduling, not delay-based) so 
 
 ## Clock and date layouts
 
-Clock page uses three vertically stacked numeric rows:
-- HH
-- MM
-- SS
+The first supported target is three vertically stacked 8×8 modules, configured as 8 physical columns × 24 physical rows, with Landscape orientation. Landscape transforms this physical 8×24 matrix into a 24×8 logical drawing area before physical serpentine mapping.
 
-Use 24-hour local time from the existing NTP clock. SS means seconds; do not label seconds as Ms (milliseconds).
+Clock page displays 24-hour local time as HH:MM using distinct 5×8 digits. The colon occupies its own logical column and alternates on/off every second. Seconds are intentionally not displayed in this Landscape phase.
 
-Date page uses three vertically stacked numeric rows:
-- DD
-- MM
-- YY
+Date page displays DD/MM/YY using the compact 3×5 font and slash separators. Page durations and non-blocking page scheduling remain unchanged.
 
-Both layouts adapt to Portrait/Landscape and configured matrix dimensions. Avoid silently clipping digits; use a legible compact font or scrolling when the matrix is too small.
+The Landscape renderer must not clip the 24×8 clock layout. Other matrix sizes retain the compact fallback renderer; Portrait-specific improvements and any additional horizontal display mode are deferred until the 8×24 Landscape layout passes hardware acceptance.
 
 ## RGB color and brightness
 
@@ -99,7 +93,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
+- The first supported hardware profile uses three stacked 8×8 modules (8 physical columns × 24 physical rows), Landscape orientation, a 24×8 logical canvas, 5×8 HH:MM digits with a one-second blinking colon, and compact DD/MM/YY on the date page.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
 - Dashboard controls update mode, manual RGB color, and manual brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config. Brightness schedule and thermal-protection settings are persisted in NVS.
 

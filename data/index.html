@@ -904,10 +904,10 @@ pre {
                     </div>
                     <div>
                       <label for="ledRows">Rows</label>
-                      <input id="ledRows" type="number" min="3" max="32" value="15">
+                      <input id="ledRows" type="number" min="3" max="32" value="24">
                     </div>
                   </div>
-                  <p class="field-note">Total LEDs: <strong id="ledCount">120</strong> (max 256 without PSRAM).</p>
+                  <p class="field-note">Total LEDs: <strong id="ledCount">192</strong> (max 256 without PSRAM). For three stacked 8×8 modules, use Columns 8, Rows 24, Landscape.</p>
                   <div class="row3">
                     <div>
                       <label for="ledOrientation">Orientation</label>
@@ -1651,8 +1651,8 @@ pre {
     setChk("ledClockEn", led.enabled);
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
-    setVal("ledRows", led.rows ?? 15);
-    setVal("ledOrientation", led.orientation ?? 0);
+    setVal("ledRows", led.rows ?? 24);
+    setVal("ledOrientation", led.orientation ?? 1);
     setVal("ledStartCorner", led.startCorner ?? 0);
     setVal("ledWiringPattern", led.wiringPattern ?? 0);
     setChk("ledReverseOrder", led.reverseOrder ?? false);

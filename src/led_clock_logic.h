@@ -27,6 +27,43 @@ constexpr uint8_t DIGIT_GLYPHS[10][DIGIT_HEIGHT] = {
   {0b111, 0b101, 0b111, 0b001, 0b111}  // 9
 };
 
+constexpr int CLOCK_DIGIT_WIDTH = 5;
+constexpr int CLOCK_DIGIT_HEIGHT = 8;
+constexpr int CLOCK_LOGICAL_WIDTH = 24;
+constexpr int CLOCK_LOGICAL_HEIGHT = 8;
+constexpr int CLOCK_COLON_X = 12;
+constexpr int CLOCK_DIGIT_X[4] = {0, 6, 13, 19};
+
+constexpr uint8_t CLOCK_DIGIT_GLYPHS[10][CLOCK_DIGIT_HEIGHT] = {
+  {0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110, 0b00000},
+  {0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110, 0b00000},
+  {0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111, 0b00000},
+  {0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110, 0b00000},
+  {0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010, 0b00000},
+  {0b11111, 0b10000, 0b10000, 0b11110, 0b00001, 0b00001, 0b11110, 0b00000},
+  {0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110, 0b00000},
+  {0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00000},
+  {0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110, 0b00000},
+  {0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110, 0b00000}
+};
+
+inline uint8_t clockDigitGlyph(uint8_t digit, int row) {
+  if (digit > 9 || row < 0 || row >= CLOCK_DIGIT_HEIGHT) return 0;
+  return CLOCK_DIGIT_GLYPHS[digit][row];
+}
+
+inline int clockDigitX(uint8_t position) {
+  return position < 4 ? CLOCK_DIGIT_X[position] : -1;
+}
+
+inline bool landscapeClockFits(int width, int height) {
+  return width >= CLOCK_LOGICAL_WIDTH && height >= CLOCK_LOGICAL_HEIGHT;
+}
+
+inline bool clockColonVisible(int second) {
+  return second >= 0 && (second % 2) == 0;
+}
+
 inline uint8_t digitGlyph(uint8_t digit, int row) {
   if (digit > 9 || row < 0 || row >= DIGIT_HEIGHT) return 0;
   return DIGIT_GLYPHS[digit][row];

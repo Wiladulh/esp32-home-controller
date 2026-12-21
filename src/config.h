@@ -107,8 +107,8 @@ struct LedClockCfg {
   bool enabled = false;
   int8_t gpio = -1;
   uint8_t columns = 8;
-  uint8_t rows = 15;
-  LedOrientation orientation = LedOrientation::Portrait;
+  uint8_t rows = 24;
+  LedOrientation orientation = LedOrientation::Landscape;
   LedStartCorner startCorner = LedStartCorner::TopLeft;
   LedWiringPattern wiringPattern = LedWiringPattern::Serpentine;
   bool reverseOrder = false;
