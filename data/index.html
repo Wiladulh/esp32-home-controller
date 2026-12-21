@@ -925,19 +925,6 @@ pre {
                       </select>
                     </div>
                   </div>
-                  <div class="row3">
-                    <div>
-                      <label for="ledFontSize">Font</label>
-                      <select id="ledFontSize">
-                        <option value="0">5x7 (1 baris kosong)</option>
-                        <option value="1">5x8 (penuh 8 baris)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <p class="field-note">Panel aktif (untuk tes): panel 1 = LED 0–63, panel 2 = LED 64–127, panel 3 = LED 128–191. Panel yang tidak dicentang tetap mati.</p>
-                  <label class="check"><input type="checkbox" id="ledPanel1"> Panel 1</label>
-                  <label class="check"><input type="checkbox" id="ledPanel2"> Panel 2</label>
-                  <label class="check"><input type="checkbox" id="ledPanel3"> Panel 3</label>
                 </div>
               </details>
 
@@ -1519,11 +1506,6 @@ pre {
     setVal("ledRows", led.rows ?? 15);
     setVal("ledStartCorner", led.startCorner ?? 0);
     setVal("ledWiringPattern", led.wiringPattern ?? 0);
-    setVal("ledFontSize", led.fontSize ?? 0);
-    const panelMask = led.panelMask ?? 0x07;
-    setChk("ledPanel1", panelMask & 0x01);
-    setChk("ledPanel2", panelMask & 0x02);
-    setChk("ledPanel3", panelMask & 0x04);
     refreshLedConfigFields();
 
     setChk("itagEn", c.itag.enabled);
@@ -1674,9 +1656,7 @@ pre {
         columns: num("ledColumns"),
         rows: num("ledRows"),
         startCorner: num("ledStartCorner"),
-        wiringPattern: num("ledWiringPattern"),
-        fontSize: num("ledFontSize"),
-        panelMask: (ck("ledPanel1") ? 0x01 : 0) | (ck("ledPanel2") ? 0x02 : 0) | (ck("ledPanel3") ? 0x04 : 0)
+        wiringPattern: num("ledWiringPattern")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };

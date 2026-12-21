@@ -145,27 +145,6 @@ int main() {
     }
   }
 
-  // 5x8 font: eight rows, five columns, every digit distinct, colon rows inside the cell.
-  for (uint8_t digit = 0; digit < 10; ++digit) {
-    for (uint8_t row = 0; row < FONT8_HEIGHT; ++row) assert(GLYPH_5X8[digit][row] <= 0x1F);
-    for (uint8_t other = digit + 1; other < 10; ++other) {
-      bool same = true;
-      for (uint8_t row = 0; row < FONT8_HEIGHT; ++row) same = same && GLYPH_5X8[digit][row] == GLYPH_5X8[other][row];
-      assert(!same);
-    }
-  }
-  for (uint8_t row : FONT8_COLON_ROWS) assert(row < FONT8_HEIGHT);
-  assert(font8Pixel(1, 0, 2) && !font8Pixel(1, 0, 0));   // "1" top pixel sits in the middle column
-  assert(!font8Pixel(8, -1, 0) && !font8Pixel(8, 8, 0) && !font8Pixel(8, 0, 5) && !font8Pixel(10, 0, 0));
-  assert(FONT_5X7 == 0 && FONT_5X8 == 1);
-
-  // Panel mask: panel 1 = chain indexes 0..63, panel 2 = 64..127, panel 3 = 128..191.
-  assert(panelEnabled(PANEL_MASK_ALL, 0) && panelEnabled(PANEL_MASK_ALL, 191));
-  assert(panelEnabled(0x05, 63) && !panelEnabled(0x05, 64) && panelEnabled(0x05, 128));
-  assert(!panelEnabled(0x02, 0) && panelEnabled(0x02, 64) && !panelEnabled(0x02, 191));
-  assert(!panelEnabled(PANEL_MASK_ALL, 192) && !panelEnabled(PANEL_MASK_ALL, -1));
-  assert(!panelEnabled(0x00, 0));
-
   assert(!scheduleAllows(1079, 1080, 360));
   assert(scheduleAllows(1080, 1080, 360));
   assert(scheduleAllows(1439, 1080, 360));

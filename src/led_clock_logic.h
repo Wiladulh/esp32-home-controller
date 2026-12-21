@@ -167,48 +167,6 @@ constexpr uint8_t SEVEN_SEGMENT[10] = {
   111,  // 9: a b c d f g
 };
 
-// Font sizes selectable in the WebUI (ledClock.fontSize).
-//   0 = 5x7 glyphs, one blank row above and below (the default)
-//   1 = 5x8 glyphs, using all eight matrix rows
-constexpr uint8_t FONT_5X7 = 0;
-constexpr uint8_t FONT_5X8 = 1;
-
-// 5x8 digit bitmaps, one byte per row, bit 4 = leftmost column.
-constexpr uint8_t GLYPH_5X8[10][8] = {
-  {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},  // 0
-  {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},  // 1
-  {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F},  // 2
-  {0x0E, 0x11, 0x01, 0x06, 0x01, 0x01, 0x11, 0x0E},  // 3
-  {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02, 0x02},  // 4
-  {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x01, 0x11, 0x0E},  // 5
-  {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x0E},  // 6
-  {0x1F, 0x01, 0x02, 0x02, 0x04, 0x04, 0x08, 0x08},  // 7
-  {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x11, 0x0E},  // 8
-  {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x02, 0x0C},  // 9
-};
-constexpr uint8_t FONT8_COLON_ROWS[2] = {2, 5};
-constexpr uint8_t FONT8_HEIGHT = 8;
-constexpr uint8_t FONT8_WIDTH = 5;
-
-// Is the pixel at (row, col) of digit `value` lit in the 5x8 font?
-inline bool font8Pixel(uint8_t value, int row, int col) {
-  if (value > 9 || row < 0 || row >= FONT8_HEIGHT || col < 0 || col >= FONT8_WIDTH) return false;
-  return (GLYPH_5X8[value][row] >> (FONT8_WIDTH - 1 - col)) & 1U;
-}
-
-// Three 8x8 panels, 64 LEDs each, in chain order (panel 1 is the one on the data pin).
-// panelMask bit 0 = panel 1, bit 1 = panel 2, bit 2 = panel 3.
-constexpr uint8_t PANEL_COUNT = 3;
-constexpr int PANEL_LED_COUNT = 64;
-constexpr uint8_t PANEL_MASK_ALL = 0x07;
-
-inline bool panelEnabled(uint8_t panelMask, int index) {
-  if (index < 0) return false;
-  const int panel = index / PANEL_LED_COUNT;
-  if (panel >= PANEL_COUNT) return false;
-  return (panelMask >> panel) & 1U;
-}
-
 // Digit styles selectable in Config. Standard (5x7) is the default.
 enum DigitStyle : uint8_t {
   DIGIT_STANDARD = 0,      // 5x7 clean standard font

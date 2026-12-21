@@ -152,9 +152,7 @@ void setPixel(int x, int y, uint32_t color) {
       activeCfg.columns, activeCfg.rows, x, y, true,
       static_cast<uint8_t>(activeCfg.startCorner),
       static_cast<uint8_t>(activeCfg.wiringPattern), activeCfg.reverseOrder);
-  // Panels switched off in the WebUI stay dark (used to test one panel at a time).
-  if (!LedClockLogic::panelEnabled(activeCfg.panelMask, index)) return;
-  if (index < pixels->numPixels()) pixels->setPixelColor(index, color);
+  if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
 void clearPixels() {
@@ -162,32 +160,57 @@ void clearPixels() {
   pixels->clear();
 }
 
-// One digit in the 5x7 or 5x8 font at (x, y). Only lit pixels are written.
-void drawGlyph(bool font8, int x, int y, int value, uint32_t color) {
+void drawDigit(uint8_t style, int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
-  const int height = font8 ? LedClockLogic::FONT8_HEIGHT : LedClockLogic::BIG_GLYPH_H;
+  const int width = LedClockLogic::glyphWidth(style);
+  const int height = LedClockLogic::glyphHeight(style);
   for (int row = 0; row < height; ++row) {
-    for (int col = 0; col < LedClockLogic::BIG_GLYPH_W; ++col) {
-      const uint8_t digit = static_cast<uint8_t>(value);
-      const bool lit = font8 ? LedClockLogic::font8Pixel(digit, row, col)
-                             : LedClockLogic::standardPixel(digit, row, col);
-      if (lit) setPixel(x + col, y + row, color);
+    for (int col = 0; col < width; ++col) {
+      if (LedClockLogic::digitPixel(style, static_cast<uint8_t>(value), row, col)) {
+        setPixel(x + col, y + row, color);
+      }
     }
   }
 }
 
 void drawClock(const tm& local, uint32_t timeColor) {
   clearPixels();
-  const bool font8 = activeCfg.fontSize == LedClockLogic::FONT_5X8;
-  const uint8_t* colonRows = font8 ? LedClockLogic::FONT8_COLON_ROWS : LedClockLogic::BIG_COLON_ROWS;
+  // The WebUI no longer offers digit styles; the clock always uses the 5x7 standard font.
+  const uint8_t style = static_cast<uint8_t>(LedClockLogic::DIGIT_STANDARD);
 
-  drawGlyph(font8, LedClockLogic::BIG_X_H1, LedClockLogic::BIG_Y, (local.tm_hour / 10) % 10, timeColor);
-  drawGlyph(font8, LedClockLogic::BIG_X_H2, LedClockLogic::BIG_Y, local.tm_hour % 10, timeColor);
-  if (local.tm_sec % 2 == 0) {
-    for (int i = 0; i < 2; ++i) setPixel(LedClockLogic::BIG_COLON_X, colonRows[i], COLON_COLOR);
+  int y = LedClockLogic::BIG_Y;
+  int xH1 = LedClockLogic::BIG_X_H1;
+  int xH2 = LedClockLogic::BIG_X_H2;
+  int xM1 = LedClockLogic::BIG_X_M1;
+  int xM2 = LedClockLogic::BIG_X_M2;
+  int xColon = LedClockLogic::BIG_COLON_X;
+  const uint8_t* colonRows = LedClockLogic::BIG_COLON_ROWS;
+
+  if (style == LedClockLogic::DIGIT_SMALL) {
+    y = LedClockLogic::SMALL_Y;
+    xH1 = LedClockLogic::SMALL_X_H1;
+    xH2 = LedClockLogic::SMALL_X_H2;
+    xM1 = LedClockLogic::SMALL_X_M1;
+    xM2 = LedClockLogic::SMALL_X_M2;
+    xColon = LedClockLogic::SMALL_COLON_X;
+    colonRows = LedClockLogic::SMALL_COLON_ROWS;
+  } else if (style == LedClockLogic::DIGIT_COMPACT_4X7) {
+    y = LedClockLogic::MED_Y;
+    xH1 = LedClockLogic::MED_X_H1;
+    xH2 = LedClockLogic::MED_X_H2;
+    xM1 = LedClockLogic::MED_X_M1;
+    xM2 = LedClockLogic::MED_X_M2;
+    xColon = LedClockLogic::MED_COLON_X;
+    colonRows = LedClockLogic::MED_COLON_ROWS;
   }
-  drawGlyph(font8, LedClockLogic::BIG_X_M1, LedClockLogic::BIG_Y, (local.tm_min / 10) % 10, timeColor);
-  drawGlyph(font8, LedClockLogic::BIG_X_M2, LedClockLogic::BIG_Y, local.tm_min % 10, timeColor);
+
+  drawDigit(style, xH1, y, (local.tm_hour / 10) % 10, timeColor);
+  drawDigit(style, xH2, y, local.tm_hour % 10, timeColor);
+  if (local.tm_sec % 2 == 0) {
+    for (int i = 0; i < 2; ++i) setPixel(xColon, colonRows[i], COLON_COLOR);
+  }
+  drawDigit(style, xM1, y, (local.tm_min / 10) % 10, timeColor);
+  drawDigit(style, xM2, y, local.tm_min % 10, timeColor);
 }
 
 void persistIfDue() {
