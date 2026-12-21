@@ -70,11 +70,20 @@ inline bool landscapeHardwareSupported(uint8_t columns, uint8_t rows) {
 inline int landscapePixelIndex(uint8_t columns, uint8_t rows, int x, int y,
                                bool startAtBlock3) {
   if (columns != 8 || rows != 24 || x < 0 || x >= 24 || y < 0 || y >= 8) return -1;
+
   const int logicalBlock = x / 8;
-  const int rowInBlock = x % 8;
+  const int logicalRowInBlock = x % 8;
+
+  // Landscape rotates the physical 8x24 matrix: logical X advances through
+  // physical rows from top-to-bottom, or bottom-to-top for the second option.
   const int physicalBlock = startAtBlock3 ? 2 - logicalBlock : logicalBlock;
-  const int pixelInRow = (rowInBlock & 1) ? 7 - y : y;
-  return physicalBlock * 64 + rowInBlock * 8 + pixelInRow;
+  const int physicalRowInBlock = startAtBlock3 ? 7 - logicalRowInBlock : logicalRowInBlock;
+  const int physicalRow = physicalBlock * 8 + physicalRowInBlock;
+
+  // The serpentine direction is determined by the physical row, not by the
+  // logical X coordinate. This is essential when the landscape view is rotated.
+  const int physicalColumn = (physicalRow & 1) ? 7 - y : y;
+  return physicalRow * 8 + physicalColumn;
 }
 
 inline bool clockColonVisible(int second) {
