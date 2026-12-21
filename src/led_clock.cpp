@@ -224,7 +224,7 @@ void persistDashboardControls() {
   cfg.ledClock.manualColor = color;
   cfg.ledClock.brightness = brightness;
   if (Config::save(cfg)) {
-    Serial.printf("[led-clock] dashboard settings saved to NVS: mode=%u color=#%06lX brightness=%u%%\\n",
+    Serial.printf("[led-clock] dashboard settings saved to NVS: mode=%u color=#%06lX brightness=%u%%\n",
                   mode, static_cast<unsigned long>(color), brightness);
     return;
   }
