@@ -41,7 +41,7 @@ int main() {
 
   // The 8x24 physical matrix becomes a 24x8 logical canvas in Landscape.
   assert(pixelIndex(8, 24, 23, 0, true) == 0);
-  assert(pixelIndex(8, 24, 22, 0, true) == 1);
+  assert(pixelIndex(8, 24, 22, 0, true) == 15);
   assert(pixelIndex(8, 24, 23, 7, true) == 7);
   assert(pixelIndex(8, 24, 0, 0, true) == 191);
   {
