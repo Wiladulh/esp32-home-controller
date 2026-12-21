@@ -241,7 +241,7 @@ bool begin(const LedClockCfg& cfg) {
     Serial.println("[led-clock] invalid GPIO or matrix dimensions; module disabled");
     return false;
   }
-  if (cfg.columns != 8 || cfg.rows != 24) {
+  if (!LedClockLogic::landscapeHardwareSupported(cfg.columns, cfg.rows)) {
     Serial.println("[led-clock] this Landscape firmware target requires an 8x24 physical matrix");
     return false;
   }

@@ -7,6 +7,9 @@ int main() {
   using namespace LedClockLogic;
 
   assert(validDimensions(8, 24));
+  assert(landscapeHardwareSupported(8, 24));
+  assert(!landscapeHardwareSupported(24, 8));
+  assert(!landscapeHardwareSupported(8, 15));
   assert(static_cast<uint16_t>(8) * 24 == 192);
   assert(landscapeClockFits(24, 8));
   assert(CLOCK_DIGIT_X[0] == 0);

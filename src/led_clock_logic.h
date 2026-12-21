@@ -60,6 +60,10 @@ inline bool landscapeClockFits(int width, int height) {
   return width >= CLOCK_LOGICAL_WIDTH && height >= CLOCK_LOGICAL_HEIGHT;
 }
 
+inline bool landscapeHardwareSupported(uint8_t columns, uint8_t rows) {
+  return columns == 8 && rows == 24;
+}
+
 inline bool clockColonVisible(int second) {
   return second >= 0 && (second % 2) == 0;
 }
