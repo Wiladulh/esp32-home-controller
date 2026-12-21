@@ -168,19 +168,14 @@ void clearPixels() {
   pixels->clear();
 }
 
-const uint8_t DIGITS[10][5] = {
-  {0x07,0x05,0x05,0x05,0x07}, {0x02,0x06,0x02,0x02,0x07},
-  {0x07,0x01,0x07,0x04,0x07}, {0x07,0x01,0x07,0x01,0x07},
-  {0x05,0x05,0x07,0x01,0x01}, {0x07,0x04,0x07,0x01,0x07},
-  {0x07,0x04,0x07,0x05,0x07}, {0x07,0x01,0x02,0x02,0x02},
-  {0x07,0x05,0x07,0x05,0x07}, {0x07,0x05,0x07,0x01,0x07}
-};
-
 void drawDigit(int x, int y, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
-  for (int row = 0; row < 5; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      if (DIGITS[value][row] & (1U << (2 - col))) setPixel(x + col, y + row, color);
+  for (int row = 0; row < LedClockLogic::DIGIT_HEIGHT; ++row) {
+    const uint8_t glyph = LedClockLogic::digitGlyph(static_cast<uint8_t>(value), row);
+    for (int col = 0; col < LedClockLogic::DIGIT_WIDTH; ++col) {
+      if (glyph & (1U << (LedClockLogic::DIGIT_WIDTH - 1 - col))) {
+        setPixel(x + col, y + row, color);
+      }
     }
   }
 }
@@ -188,13 +183,14 @@ void drawDigit(int x, int y, int value, uint32_t color) {
 void drawPair(int y, int value, uint32_t color, int logicalWidth) {
   const int tens = (value / 10) % 10;
   const int ones = value % 10;
-  if (logicalWidth >= 7) {
-    const int x = (logicalWidth - 7) / 2;
+  const int x = LedClockLogic::centeredPairX(logicalWidth);
+  if (x >= 0) {
     drawDigit(x, y, tens, color);
-    drawDigit(x + 4, y, ones, color);
+    drawDigit(x + LedClockLogic::DIGIT_WIDTH + LedClockLogic::DIGIT_PAIR_GAP,
+              y, ones, color);
   } else {
-    const int x = (logicalWidth - 3) / 2;
-    drawDigit(x, y, (millis() / 1000U & 1U) ? ones : tens, color);
+    const int digitX = (logicalWidth - LedClockLogic::DIGIT_WIDTH) / 2;
+    drawDigit(digitX, y, (millis() / 2000U & 1U) ? ones : tens, color);
   }
 }
 
@@ -209,14 +205,25 @@ void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   };
   clearPixels();
   if (height >= 15) {
-    for (int i = 0; i < 3; ++i) drawPair(i * 5, values[i], color, width);
+    // Use a one-row gap when the matrix can accommodate it. The default 8x15
+    // matrix has exactly 15 rows, so its three 3x5 pairs use a right-edge
+    // marker to keep HH/MM/SS (or DD/MM/YY) visually distinct.
+    const bool hasRowSeparators = height >= 17;
+    const int blockHeight = hasRowSeparators ? 17 : 15;
+    const int top = (height - blockHeight) / 2;
+    for (int i = 0; i < 3; ++i) {
+      const int y = top + i * (hasRowSeparators ? 6 : 5);
+      drawPair(y, values[i], color, width);
+      if (!hasRowSeparators && width == 8) setPixel(7, y + 2, color);
+    }
   } else if (height >= 5) {
-    const int slot = static_cast<int>((millis() / 1000U) % 3U);
-    drawPair((height - 5) / 2, values[slot], color, width);
+    const int slot = static_cast<int>((millis() / 2000U) % 3U);
+    drawPair((height - LedClockLogic::DIGIT_HEIGHT) / 2, values[slot], color, width);
   } else {
-    const int digit = static_cast<int>((millis() / 1000U) % 6U);
+    const int digit = static_cast<int>((millis() / 2000U) % 6U);
     const int value = values[digit / 2];
-    drawDigit((width - 3) / 2, 0, digit & 1 ? value % 10 : value / 10, color);
+    drawDigit((width - LedClockLogic::DIGIT_WIDTH) / 2, 0,
+              digit & 1 ? value % 10 : value / 10, color);
   }
 }
 
