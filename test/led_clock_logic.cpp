@@ -73,8 +73,16 @@ int main() {
   }
 
   // Landscape HH:MM (24 x 8), 5x7 glyphs: 5 + 1 + 5 + 2 + 5 + 1 + 5 = 24 columns.
-  assert(MATRIX_COLUMNS == 8 && MATRIX_ROWS == 24);
-  assert(LANDSCAPE_WIDTH == MATRIX_ROWS && LANDSCAPE_HEIGHT == MATRIX_COLUMNS);
+  // Matrix is a single 24 x 8 strip, used without rotation (landscape = false in led_clock.cpp).
+  assert(MATRIX_COLUMNS == 24 && MATRIX_ROWS == 8);
+  assert(LANDSCAPE_WIDTH == MATRIX_COLUMNS && LANDSCAPE_HEIGHT == MATRIX_ROWS);
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 0, 0, false) == 0);
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 23, 0, false) == 23);
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 0, 1, false) == 47);   // row 1 is reversed (serpentine)
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 23, 1, false) == 24);
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 0, 0, false, 1, 0, false) == 23);
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 0, 0, false, 2, 0, false) == 191);
+  assert(pixelIndex(MATRIX_COLUMNS, MATRIX_ROWS, 0, 0, false, 3, 0, false) == 168);
   assert(BIG_GLYPH_W == 5 && BIG_GLYPH_H == 7);
   assert(BIG_X_H1 == 0 && BIG_X_H2 == 6 && BIG_COLON_X == 11 && BIG_X_M1 == 13 && BIG_X_M2 == 19);
   assert(BIG_X_H2 - (BIG_X_H1 + BIG_GLYPH_W) == 1);              // gap between H1 and H2
