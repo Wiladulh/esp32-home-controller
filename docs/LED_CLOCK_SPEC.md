@@ -1,6 +1,6 @@
 # LED Clock Specification
 
-Status: current firmware supports clock/date pages, manual/automatic colors, schedules, and thermal protection. Weather functionality has been removed. Hardware acceptance remains pending.
+Status: current development target is a single Landscape HH:MM clock page on three stacked 8×8 WS2812B modules. Seconds, date pages, and alternate display orientations are excluded from this phase. Hardware acceptance remains pending.
 Target: ESP32 classic (Wemos D1 mini ESP32 / ESP-WROOM-32, 4 MB flash, no PSRAM).
 LED hardware: WS2812B RGB matrix.
 Related feature: OLED clock in PR #14. LED Clock is independent and may run concurrently with OLED if GPIO assignments do not conflict.
@@ -22,30 +22,15 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Orientation selector: Vertical (Portrait) or Horizontal (Landscape). Orientation changes layout, not physical Rows/Columns or LED count.
 - Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED starting corner (four corners), serpentine/zig-zag versus progressive/straight row wiring, and a whole-chain reverse-order toggle. Do not assume that changing screen orientation changes the wiring topology.
 
-## Page order and independent durations
+## Clock layout
 
-Fixed cycle:
-1. Clock
-2. Date
-3. Repeat.
+The only display in this phase is 24-hour local time as HH:MM. Seconds and date are not displayed. The colon occupies logical column 12 and alternates on/off once per second.
 
-Provide two independent integer duration inputs in Config, in seconds:
-- Clock duration
-- Date duration
+The target hardware is three vertically stacked 8×8 modules, configured as 8 physical columns × 24 physical rows (192 LEDs). Landscape transforms this physical matrix into a 24×8 logical drawing area before the existing physical serpentine mapping.
 
-Values such as 15, 30, or 60 seconds must be accepted. Reject empty, zero, negative, non-integer, or excessively large values.
+Use distinct 5×8 digit glyphs. The four digits occupy logical columns 0–4, 6–10, 13–17, and 19–23. The colon uses logical column 12 with pixels at rows 2 and 5. This layout uses the full 24×8 canvas without clipping.
 
-Page changes must be non-blocking (elapsed-time scheduling, not delay-based) so relay, fan, sensor, MQTT, WebUI, and NTP continue operating.
-
-## Clock and date layouts
-
-The first supported target is three vertically stacked 8×8 modules, configured as 8 physical columns × 24 physical rows, with Landscape orientation. Landscape transforms this physical 8×24 matrix into a 24×8 logical drawing area before physical serpentine mapping.
-
-Clock page displays 24-hour local time as HH:MM using distinct 5×8 digits. The colon occupies its own logical column and alternates on/off every second. Seconds are intentionally not displayed in this Landscape phase.
-
-Date page displays DD/MM/YY using the compact 3×5 font and slash separators. Page durations and non-blocking page scheduling remain unchanged.
-
-The Landscape renderer must not clip the 24×8 clock layout. Other matrix sizes retain the compact fallback renderer; Portrait-specific improvements and any additional horizontal display mode are deferred until the 8×24 Landscape layout passes hardware acceptance.
+Only Landscape is exposed in this phase. The firmware and WebUI reject dimensions other than 8×24 while this hardware-specific layout is active. Date pages, seconds, Portrait, and any other display mode are deferred.
 
 ## RGB color and brightness
 
@@ -78,8 +63,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Enable/disable LED Clock
 - Data GPIO
 - Columns and Rows (only two user-entered dimension fields); calculated LED count is read-only
-- Orientation: Portrait / Landscape
-- Separate Clock and Date duration inputs (seconds)
+- Landscape only for the 8×24 target matrix
 - Schedule mode and start/end times
 - Automatic color interval
 
@@ -93,7 +77,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- The first supported hardware profile uses three stacked 8×8 modules (8 physical columns × 24 physical rows), Landscape orientation, a 24×8 logical canvas, 5×8 HH:MM digits with a one-second blinking colon, and compact DD/MM/YY on the date page.
+- The first supported hardware profile uses three stacked 8×8 modules (8 physical columns × 24 physical rows), Landscape orientation, a 24×8 logical canvas, and 5×8 HH:MM digits with a one-second blinking colon. No seconds or date display is implemented in this phase.
 - Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
 - Dashboard controls update mode, manual RGB color, and manual brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config. Brightness schedule and thermal-protection settings are persisted in NVS.
 
@@ -111,8 +95,8 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
 - Columns, Rows, data GPIO, orientation, starting corner, wiring pattern, and reverse order are configurable without reflashing.
-- Clock shows HH/MM/SS; date shows DD/MM/YY.
-- Clock and date pages alternate with their independently configured durations.
+- Clock continuously shows HH:MM; colon blinks once per second. Seconds and date are not displayed.
+- Clock remains on HH:MM; no date or seconds page is cycled.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
 - Schedule turns LEDs off outside active hours, including overnight ranges.
 - LED Clock and OLED work concurrently with non-conflicting GPIOs.

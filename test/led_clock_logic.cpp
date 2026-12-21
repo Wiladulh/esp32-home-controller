@@ -9,6 +9,17 @@ int main() {
   assert(validDimensions(8, 24));
   assert(static_cast<uint16_t>(8) * 24 == 192);
   assert(landscapeClockFits(24, 8));
+  assert(CLOCK_DIGIT_X[0] == 0);
+  assert(CLOCK_DIGIT_X[1] == 6);
+  assert(CLOCK_COLON_X == 12);
+  assert(CLOCK_DIGIT_X[2] == 13);
+  assert(CLOCK_DIGIT_X[3] == 19);
+  for (int i = 0; i < 4; ++i) {
+    assert(CLOCK_DIGIT_X[i] >= 0);
+    assert(CLOCK_DIGIT_X[i] + CLOCK_DIGIT_WIDTH <= CLOCK_LOGICAL_WIDTH);
+  }
+  assert(CLOCK_COLON_X > CLOCK_DIGIT_X[1] + CLOCK_DIGIT_WIDTH - 1);
+  assert(CLOCK_COLON_X < CLOCK_DIGIT_X[2]);
   assert(!landscapeClockFits(23, 8));
   assert(!landscapeClockFits(24, 7));
   assert(clockDigitX(0) == 0);

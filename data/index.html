@@ -908,14 +908,8 @@ pre {
                     </div>
                   </div>
                   <p class="field-note">Total LEDs: <strong id="ledCount">192</strong> (max 256 without PSRAM). For three stacked 8×8 modules, use Columns 8, Rows 24, Landscape.</p>
-                  <div class="row3">
-                    <div>
-                      <label for="ledOrientation">Orientation</label>
-                      <select id="ledOrientation">
-                        <option value="0">Portrait</option>
-                        <option value="1">Landscape</option>
-                      </select>
-                    </div>
+                  <p class="field-note">Display mode: Landscape only. Three stacked 8×8 modules must be configured as 8 columns × 24 rows (192 LEDs).</p>
+                  <div class="row2">
                     <div>
                       <label for="ledStartCorner">First LED corner</label>
                       <select id="ledStartCorner">
@@ -931,16 +925,6 @@ pre {
                         <option value="0">Serpentine / zigzag</option>
                         <option value="1">Progressive rows</option>
                       </select>
-                    </div>
-                  </div>
-                  <div class="row2">
-                    <div>
-                      <label for="ledClockDuration">Clock page (seconds)</label>
-                      <input id="ledClockDuration" type="number" min="1" max="3600" value="15">
-                    </div>
-                    <div>
-                      <label for="ledDateDuration">Date page (seconds)</label>
-                      <input id="ledDateDuration" type="number" min="1" max="3600" value="15">
                     </div>
                   </div>
                   <label class="check"><input type="checkbox" id="ledReverseOrder"> Reverse LED order (strip runs the other way)</label>
@@ -1652,12 +1636,9 @@ pre {
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
     setVal("ledRows", led.rows ?? 24);
-    setVal("ledOrientation", led.orientation ?? 1);
-    setVal("ledStartCorner", led.startCorner ?? 0);
+        setVal("ledStartCorner", led.startCorner ?? 0);
     setVal("ledWiringPattern", led.wiringPattern ?? 0);
     setChk("ledReverseOrder", led.reverseOrder ?? false);
-    setVal("ledClockDuration", led.clockDurationSec ?? 15);
-    setVal("ledDateDuration", led.dateDurationSec ?? 15);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
@@ -1710,13 +1691,8 @@ pre {
       const ledCount = num("ledColumns") * num("ledRows");
       if (num("ledGpio") < 0) return fail("LED Clock requires an available data GPIO.");
       if (!Number.isInteger(num("ledColumns")) || !Number.isInteger(num("ledRows")) ||
-          num("ledColumns") < 3 || num("ledColumns") > 32 ||
-          num("ledRows") < 3 || num("ledRows") > 32 ||
-          (num("ledColumns") < 5 && num("ledRows") < 5) || ledCount > 256) {
-        return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
-      }
-      for (const id of ["ledClockDuration", "ledDateDuration"]) {
-        if (!Number.isInteger(num(id)) || num(id) < 1 || num(id) > 3600) return fail("LED page durations must be 1–3600 whole seconds.");
+          num("ledColumns") !== 8 || num("ledRows") !== 24 || ledCount !== 192) {
+        return fail("Landscape HH:MM mode requires exactly 8 columns × 24 rows (192 LEDs).");
       }
       if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
       if (ck("ledBrightnessScheduleEn") &&
@@ -1851,12 +1827,10 @@ pre {
         gpio: num("ledGpio"),
         columns: num("ledColumns"),
         rows: num("ledRows"),
-        orientation: num("ledOrientation"),
+        orientation: 1,
         startCorner: num("ledStartCorner"),
         wiringPattern: num("ledWiringPattern"),
         reverseOrder: ck("ledReverseOrder"),
-        clockDurationSec: num("ledClockDuration"),
-        dateDurationSec: num("ledDateDuration"),
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),

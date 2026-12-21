@@ -22,9 +22,8 @@ std::unique_ptr<Adafruit_NeoPixel> pixels;
 LedClockCfg activeCfg;
 bool ready = false;
 uint32_t lastFrameMs = 0;
-uint32_t pageStartedMs = 0;
 int lastSecond = -1;
-int lastPage = -1;
+bool scheduleWasOff = false;
 uint32_t appliedColor = 0;
 uint8_t appliedBrightness = 0;
 uint8_t runtimeMode = 0;
@@ -35,7 +34,6 @@ uint32_t thermalCoolSinceMs = 0;
 portMUX_TYPE thermalMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE controlMux = portMUX_INITIALIZER_UNLOCKED;
 
-enum class Page : uint8_t { Clock, Date };
 
 bool parseTime(const char* value, int& minutes) {
   if (!value || strlen(value) != 5 || value[2] != ':') return false;
@@ -168,18 +166,6 @@ void clearPixels() {
   pixels->clear();
 }
 
-void drawCompactDigit(int x, int y, int value, uint32_t color) {
-  if (value < 0 || value > 9) return;
-  for (int row = 0; row < LedClockLogic::DIGIT_HEIGHT; ++row) {
-    const uint8_t glyph = LedClockLogic::digitGlyph(static_cast<uint8_t>(value), row);
-    for (int col = 0; col < LedClockLogic::DIGIT_WIDTH; ++col) {
-      if (glyph & (1U << (LedClockLogic::DIGIT_WIDTH - 1 - col))) {
-        setPixel(x + col, y + row, color);
-      }
-    }
-  }
-}
-
 void drawLandscapeClockDigit(int x, int value, uint32_t color) {
   if (value < 0 || value > 9) return;
   for (int row = 0; row < LedClockLogic::CLOCK_DIGIT_HEIGHT; ++row) {
@@ -207,89 +193,6 @@ void drawLandscapeClockPage(const tm& local, uint32_t color) {
   }
 }
 
-void drawLandscapeDatePage(const tm& local, uint32_t color) {
-  static constexpr int digitX[6] = {0, 3, 9, 12, 18, 21};
-  static constexpr int slashX[2] = {6, 15};
-  static constexpr uint8_t slashGlyph[LedClockLogic::DIGIT_HEIGHT] = {
-    0b001, 0b001, 0b010, 0b100, 0b100
-  };
-  const int year = (local.tm_year + 1900) % 100;
-  const int digits[6] = {
-    local.tm_mday / 10, local.tm_mday % 10,
-    (local.tm_mon + 1) / 10, (local.tm_mon + 1) % 10,
-    year / 10, year % 10
-  };
-  clearPixels();
-  for (uint8_t i = 0; i < 6; ++i) {
-    drawCompactDigit(digitX[i], 1, digits[i], color);
-  }
-  for (uint8_t slash = 0; slash < 2; ++slash) {
-    for (int row = 0; row < LedClockLogic::DIGIT_HEIGHT; ++row) {
-      for (int col = 0; col < LedClockLogic::DIGIT_WIDTH; ++col) {
-        if (slashGlyph[row] & (1U << (LedClockLogic::DIGIT_WIDTH - 1 - col))) {
-          setPixel(slashX[slash] + col, 1 + row, color);
-        }
-      }
-    }
-  }
-}
-
-void drawPair(int y, int value, uint32_t color, int logicalWidth) {
-  const int tens = (value / 10) % 10;
-  const int ones = value % 10;
-  const int x = LedClockLogic::centeredPairX(logicalWidth);
-  if (x >= 0) {
-    drawCompactDigit(x, y, tens, color);
-    drawCompactDigit(x + LedClockLogic::DIGIT_WIDTH + LedClockLogic::DIGIT_PAIR_GAP,
-                     y, ones, color);
-  } else {
-    const int digitX = (logicalWidth - LedClockLogic::DIGIT_WIDTH) / 2;
-    drawCompactDigit(digitX, y, (millis() / 2000U & 1U) ? ones : tens, color);
-  }
-}
-
-void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
-  const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
-  const int width = landscape ? activeCfg.rows : activeCfg.columns;
-  const int height = landscape ? activeCfg.columns : activeCfg.rows;
-
-  if (landscape && LedClockLogic::landscapeClockFits(width, height)) {
-    if (datePage) drawLandscapeDatePage(local, color);
-    else drawLandscapeClockPage(local, color);
-    return;
-  }
-
-  const int values[3] = {
-    datePage ? local.tm_mday : local.tm_hour,
-    datePage ? local.tm_mon + 1 : local.tm_min,
-    datePage ? (local.tm_year + 1900) % 100 : local.tm_sec
-  };
-  clearPixels();
-  if (height >= 15) {
-    for (int i = 0; i < 3; ++i) drawPair(i * 5, values[i], color, width);
-  } else if (height >= 5) {
-    const int slot = static_cast<int>((millis() / 2000U) % 3U);
-    drawPair((height - LedClockLogic::DIGIT_HEIGHT) / 2, values[slot], color, width);
-  } else {
-    const int digit = static_cast<int>((millis() / 2000U) % 6U);
-    const int value = values[digit / 2];
-    drawCompactDigit((width - LedClockLogic::DIGIT_WIDTH) / 2, 0,
-                     digit & 1 ? value % 10 : value / 10, color);
-  }
-}
-
-uint32_t pageDuration(Page page) {
-  if (page == Page::Clock) return static_cast<uint32_t>(activeCfg.clockDurationSec) * 1000UL;
-  return static_cast<uint32_t>(activeCfg.dateDurationSec) * 1000UL;
-}
-
-Page nextPage(Page page) {
-  if (page == Page::Clock) return Page::Date;
-  return Page::Clock;
-}
-
-Page currentPage = Page::Clock;
-
 void render() {
   if (!pixels) return;
   updateThermalProtection();
@@ -311,7 +214,7 @@ void render() {
   tm local{};
   const bool synced = now >= 1700000000 && localtime_r(&now, &local);
   if (synced) {
-    drawNumericPage(local, currentPage == Page::Date, color);
+    drawLandscapeClockPage(local, color);
   } else {
     clearPixels();
   }
@@ -338,7 +241,12 @@ bool begin(const LedClockCfg& cfg) {
     Serial.println("[led-clock] invalid GPIO or matrix dimensions; module disabled");
     return false;
   }
+  if (cfg.columns != 8 || cfg.rows != 24) {
+    Serial.println("[led-clock] this Landscape firmware target requires an 8x24 physical matrix");
+    return false;
+  }
   activeCfg = cfg;
+  activeCfg.orientation = LedOrientation::Landscape;
   runtimeMode = static_cast<uint8_t>(cfg.colorMode);
   runtimeColor = cfg.manualColor;
   runtimeBrightness = cfg.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
@@ -367,10 +275,8 @@ bool begin(const LedClockCfg& cfg) {
   pixels->show();
 
   ready = true;
-  currentPage = Page::Clock;
-  pageStartedMs = millis();
   lastSecond = -1;
-  lastPage = -1;
+  scheduleWasOff = false;
   render();
 
   Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
@@ -382,26 +288,19 @@ void tick() {
   if (!ready || !pixels) return;
   updateThermalProtection();
   if (!scheduleAllows(activeCfg)) {
-    if (lastPage != -2) {
+    if (!scheduleWasOff) {
       pixels->clear();
       pixels->show();
-      lastPage = -2;
+      scheduleWasOff = true;
     }
     return;
   }
-  if (lastPage == -2) {
-    currentPage = Page::Clock;
-    pageStartedMs = millis();
-    lastPage = -1;
+  if (scheduleWasOff) {
+    scheduleWasOff = false;
+    lastSecond = -1;
   }
 
   const uint32_t nowMs = millis();
-  if (nowMs - pageStartedMs >= pageDuration(currentPage)) {
-    currentPage = nextPage(currentPage);
-    pageStartedMs = nowMs;
-    lastPage = -1;
-  }
-
   const time_t now = time(nullptr);
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
@@ -409,12 +308,10 @@ void tick() {
   const uint8_t brightnessValue = effectiveBrightness();
   const bool colorChanged = color != appliedColor;
   const bool brightnessChanged = brightnessValue != appliedBrightness;
-  const bool pageChanged = static_cast<int>(currentPage) != lastPage;
-  if (pageChanged || second != lastSecond || colorChanged || brightnessChanged ||
+  if (second != lastSecond || colorChanged || brightnessChanged ||
       nowMs - lastFrameMs >= 1000U) {
     render();
     lastSecond = second;
-    lastPage = static_cast<int>(currentPage);
   }
 }
 
