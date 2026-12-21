@@ -18,6 +18,30 @@ int main() {
   assert(brightnessPercentToRaw(25) == 64);
   assert(brightnessPercentToRaw(50) == 128);
   assert(brightnessPercentToRaw(100) == 255);
+
+  // The compact font must contain ten distinct, non-empty 3x5 glyphs.
+  std::set<uint32_t> glyphs;
+  for (uint8_t digit = 0; digit < 10; ++digit) {
+    uint32_t packed = 0;
+    bool lit = false;
+    for (int row = 0; row < DIGIT_HEIGHT; ++row) {
+      const uint8_t bits = digitGlyph(digit, row);
+      assert((bits & ~0x07U) == 0);
+      packed = (packed << DIGIT_WIDTH) | bits;
+      lit = lit || bits != 0;
+    }
+    assert(lit);
+    glyphs.insert(packed);
+  }
+  assert(glyphs.size() == 10);
+  assert(digitGlyph(10, 0) == 0);
+  assert(digitGlyph(0, -1) == 0);
+  assert(digitGlyph(0, DIGIT_HEIGHT) == 0);
+  assert(centeredPairX(7) == 0);
+  assert(centeredPairX(8) == 0);
+  assert(centeredPairX(9) == 1);
+  assert(centeredPairX(15) == 4);
+  assert(centeredPairX(6) == -1);
   assert(brightnessPercentToRaw(0) == 64);
   assert(thermalCutoffReached(75.0f));
   assert(thermalCutoffReached(76.0f));
