@@ -7,6 +7,7 @@ namespace LedClockLogic {
 constexpr uint16_t MAX_LED_COUNT = 256;
 constexpr float THERMAL_CUTOFF_C = 75.0f;
 constexpr float THERMAL_RESET_C = 70.0f;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 3;
 
 constexpr int DIGIT_WIDTH = 3;
 constexpr int DIGIT_HEIGHT = 5;
@@ -27,24 +28,24 @@ constexpr uint8_t DIGIT_GLYPHS[10][DIGIT_HEIGHT] = {
   {0b111, 0b101, 0b111, 0b001, 0b111}  // 9
 };
 
-constexpr int CLOCK_DIGIT_WIDTH = 5;
+constexpr int CLOCK_DIGIT_WIDTH = 4;
 constexpr int CLOCK_DIGIT_HEIGHT = 8;
 constexpr int CLOCK_LOGICAL_WIDTH = 24;
 constexpr int CLOCK_LOGICAL_HEIGHT = 8;
 constexpr int CLOCK_COLON_X = 12;
-constexpr int CLOCK_DIGIT_X[4] = {0, 6, 13, 19};
+constexpr int CLOCK_DIGIT_X[4] = {1, 6, 14, 19};
 
 constexpr uint8_t CLOCK_DIGIT_GLYPHS[10][CLOCK_DIGIT_HEIGHT] = {
-  {0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110, 0b00000},
-  {0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110, 0b00000},
-  {0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111, 0b00000},
-  {0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110, 0b00000},
-  {0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010, 0b00000},
-  {0b11111, 0b10000, 0b10000, 0b11110, 0b00001, 0b00001, 0b11110, 0b00000},
-  {0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110, 0b00000},
-  {0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00000},
-  {0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110, 0b00000},
-  {0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110, 0b00000}
+  {0b0110, 0b1001, 0b1001, 0b1001, 0b1001, 0b1001, 0b0110, 0b0000}, // 0
+  {0b0010, 0b0110, 0b0010, 0b0010, 0b0010, 0b0010, 0b0111, 0b0000}, // 1
+  {0b0110, 0b1001, 0b0001, 0b0010, 0b0100, 0b1000, 0b1111, 0b0000}, // 2
+  {0b1110, 0b0001, 0b0001, 0b0110, 0b0001, 0b0001, 0b1110, 0b0000}, // 3
+  {0b1001, 0b1001, 0b1001, 0b1111, 0b0001, 0b0001, 0b0001, 0b0000}, // 4
+  {0b1111, 0b1000, 0b1000, 0b1110, 0b0001, 0b0001, 0b1110, 0b0000}, // 5
+  {0b0111, 0b1000, 0b1000, 0b1110, 0b1001, 0b1001, 0b0110, 0b0000}, // 6
+  {0b1111, 0b0001, 0b0010, 0b0010, 0b0100, 0b0100, 0b0100, 0b0000}, // 7
+  {0b0110, 0b1001, 0b1001, 0b0110, 0b1001, 0b1001, 0b0110, 0b0000}, // 8
+  {0b0110, 0b1001, 0b1001, 0b0111, 0b0001, 0b0001, 0b1110, 0b0000}  // 9
 };
 
 inline uint8_t clockDigitGlyph(uint8_t digit, int row) {
@@ -64,6 +65,18 @@ inline bool landscapeHardwareSupported(uint8_t columns, uint8_t rows) {
   return columns == 8 && rows == 24;
 }
 
+// Maps the 24 logical columns through three 8x8 modules. The selected first
+// module changes only module order; each module keeps its own serpentine scan.
+inline int landscapePixelIndex(uint8_t columns, uint8_t rows, int x, int y,
+                               bool startAtBlock3) {
+  if (columns != 8 || rows != 24 || x < 0 || x >= 24 || y < 0 || y >= 8) return -1;
+  const int logicalBlock = x / 8;
+  const int rowInBlock = x % 8;
+  const int physicalBlock = startAtBlock3 ? 2 - logicalBlock : logicalBlock;
+  const int pixelInRow = (rowInBlock & 1) ? 7 - y : y;
+  return physicalBlock * 64 + rowInBlock * 8 + pixelInRow;
+}
+
 inline bool clockColonVisible(int second) {
   return second >= 0 && (second % 2) == 0;
 }
@@ -78,7 +91,7 @@ inline int centeredPairX(int logicalWidth) {
 }
 
 inline uint8_t brightnessPercentToRaw(uint8_t percent) {
-  if (percent < 25) percent = 25;
+  if (percent < MIN_BRIGHTNESS_PERCENT) percent = MIN_BRIGHTNESS_PERCENT;
   if (percent > 100) percent = 100;
   return static_cast<uint8_t>((static_cast<uint16_t>(percent) * 255U + 50U) / 100U);
 }
