@@ -1625,7 +1625,7 @@ pre {
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
     setVal("ledRows", led.rows ?? 24);
-        setVal("ledStartCorner", Number(led.startCorner ?? 0) === 1 ? 1 : 0);
+    setVal("ledStartCorner", Number(led.startCorner ?? 0) === 1 ? 1 : 0);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
