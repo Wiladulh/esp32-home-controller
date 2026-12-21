@@ -12,22 +12,23 @@ int main() {
   assert(!landscapeHardwareSupported(8, 15));
   assert(static_cast<uint16_t>(8) * 24 == 192);
   assert(landscapeClockFits(24, 8));
-  assert(CLOCK_DIGIT_X[0] == 0);
+  assert(CLOCK_DIGIT_WIDTH == 4);
+  assert(CLOCK_DIGIT_X[0] == 1);
   assert(CLOCK_DIGIT_X[1] == 6);
   assert(CLOCK_COLON_X == 12);
-  assert(CLOCK_DIGIT_X[2] == 13);
+  assert(CLOCK_DIGIT_X[2] == 14);
   assert(CLOCK_DIGIT_X[3] == 19);
   for (int i = 0; i < 4; ++i) {
     assert(CLOCK_DIGIT_X[i] >= 0);
     assert(CLOCK_DIGIT_X[i] + CLOCK_DIGIT_WIDTH <= CLOCK_LOGICAL_WIDTH);
   }
-  assert(CLOCK_COLON_X > CLOCK_DIGIT_X[1] + CLOCK_DIGIT_WIDTH - 1);
-  assert(CLOCK_COLON_X < CLOCK_DIGIT_X[2]);
+  assert(CLOCK_COLON_X - (CLOCK_DIGIT_X[1] + CLOCK_DIGIT_WIDTH) >= 2);
+  assert(CLOCK_DIGIT_X[2] - (CLOCK_COLON_X + 1) >= 1);
   assert(!landscapeClockFits(23, 8));
   assert(!landscapeClockFits(24, 7));
-  assert(clockDigitX(0) == 0);
+  assert(clockDigitX(0) == 1);
   assert(clockDigitX(1) == 6);
-  assert(clockDigitX(2) == 13);
+  assert(clockDigitX(2) == 14);
   assert(clockDigitX(3) == 19);
   assert(clockDigitX(4) == -1);
   assert(clockColonVisible(0));
@@ -41,7 +42,7 @@ int main() {
     bool lit = false;
     for (int row = 0; row < CLOCK_DIGIT_HEIGHT; ++row) {
       const uint8_t bits = clockDigitGlyph(digit, row);
-      assert((bits & ~0x1FU) == 0);
+      assert((bits & ~0x0FU) == 0);
       packed = (packed << CLOCK_DIGIT_WIDTH) | bits;
       lit = lit || bits != 0;
     }
@@ -54,6 +55,17 @@ int main() {
   assert(clockDigitGlyph(0, CLOCK_DIGIT_HEIGHT) == 0);
 
   // The 8x24 physical matrix becomes a 24x8 logical canvas in Landscape.
+  assert(landscapePixelIndex(8, 24, 0, 0, false) == 0);
+  assert(landscapePixelIndex(8, 24, 8, 0, false) == 64);
+  assert(landscapePixelIndex(8, 24, 16, 0, false) == 128);
+  assert(landscapePixelIndex(8, 24, 0, 0, true) == 128);
+  assert(landscapePixelIndex(8, 24, 8, 0, true) == 64);
+  assert(landscapePixelIndex(8, 24, 16, 0, true) == 0);
+  assert(landscapePixelIndex(8, 24, 0, 7, false) == 7);
+  assert(landscapePixelIndex(8, 24, 1, 0, false) == 15);
+  assert(landscapePixelIndex(8, 24, -1, 0, false) == -1);
+  assert(landscapePixelIndex(8, 24, 24, 0, false) == -1);
+  assert(landscapePixelIndex(8, 24, 0, 8, false) == -1);
   assert(pixelIndex(8, 24, 23, 0, true) == 0);
   assert(pixelIndex(8, 24, 22, 0, true) == 15);
   assert(pixelIndex(8, 24, 23, 7, true) == 7);
@@ -80,6 +92,7 @@ int main() {
   assert(!validDimensions(3, 3));
   assert(!validDimensions(2, 15));
 
+  assert(brightnessPercentToRaw(3) == 8);
   assert(brightnessPercentToRaw(25) == 64);
   assert(brightnessPercentToRaw(50) == 128);
   assert(brightnessPercentToRaw(100) == 255);
@@ -107,7 +120,7 @@ int main() {
   assert(centeredPairX(9) == 1);
   assert(centeredPairX(15) == 4);
   assert(centeredPairX(6) == -1);
-  assert(brightnessPercentToRaw(0) == 64);
+  assert(brightnessPercentToRaw(0) == 8);
   assert(thermalCutoffReached(75.0f));
   assert(thermalCutoffReached(76.0f));
   assert(!thermalCutoffReached(74.9f));
