@@ -66,6 +66,18 @@ int main() {
   assert(landscapePixelIndex(8, 24, -1, 0, false) == -1);
   assert(landscapePixelIndex(8, 24, 24, 0, false) == -1);
   assert(landscapePixelIndex(8, 24, 0, 8, false) == -1);
+  for (bool startAtBlock3 : {false, true}) {
+    std::set<int> indices;
+    for (int y = 0; y < 8; ++y) {
+      for (int x = 0; x < 24; ++x) {
+        const int index = landscapePixelIndex(8, 24, x, y, startAtBlock3);
+        assert(index >= 0 && index < 192);
+        indices.insert(index);
+      }
+    }
+    assert(indices.size() == 192);
+    assert(*indices.begin() == 0 && *indices.rbegin() == 191);
+  }
   assert(pixelIndex(8, 24, 23, 0, true) == 0);
   assert(pixelIndex(8, 24, 22, 0, true) == 15);
   assert(pixelIndex(8, 24, 23, 7, true) == 7);
