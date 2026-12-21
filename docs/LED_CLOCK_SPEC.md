@@ -19,7 +19,7 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Calculate and display total LEDs as Columns × Rows.
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
-- Orientation selector: Vertical (Portrait) or Horizontal (Landscape). Orientation changes layout, not physical Rows/Columns or LED count.
+- Display orientation is fixed to Landscape for this phase. The physical matrix remains 8 columns × 24 rows; orientation changes drawing coordinates, not physical LED count.
 - Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED starting corner (four corners), serpentine/zig-zag versus progressive/straight row wiring, and a whole-chain reverse-order toggle. Do not assume that changing screen orientation changes the wiring topology.
 
 ## Clock layout
@@ -62,7 +62,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Enable/disable LED Clock
 - Data GPIO
-- Columns and Rows (only two user-entered dimension fields); calculated LED count is read-only
+- Columns and Rows (8×24 for this phase); calculated LED count is read-only
 - Landscape only for the 8×24 target matrix
 - Schedule mode and start/end times
 - Automatic color interval
@@ -86,7 +86,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Persist settings in NVS using the existing configuration JSON mechanism.
 - Older stored JSON without LED Clock keys must load safe defaults with LED Clock disabled.
 - Validate GPIO conflicts against relays, fan, sensor, OLED, buttons, and PIR.
-- Validate dimensions, LED count, page durations, schedule times, brightness, and color values before accepting settings.
+- Validate the fixed 8×24 dimensions, LED count, schedule times, brightness, and color values before accepting settings.
 - Initialize driver and allocate LED buffer only after enabled config has passed validation. Release resources on disable where supported.
 - Avoid repeated dynamic allocation in the render loop.
 - Invalid LED configuration must not cause unrelated controller functions to enter unsafe state.
@@ -96,7 +96,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
 - Columns, Rows, data GPIO, orientation, starting corner, wiring pattern, and reverse order are configurable without reflashing.
 - Clock continuously shows HH:MM; colon blinks once per second. Seconds and date are not displayed.
-- Clock remains on HH:MM; no date or seconds page is cycled.
+- Clock continuously shows HH:MM; no date or seconds page is cycled.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
 - Schedule turns LEDs off outside active hours, including overnight ranges.
 - LED Clock and OLED work concurrently with non-conflicting GPIOs.
