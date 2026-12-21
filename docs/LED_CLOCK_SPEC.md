@@ -20,7 +20,7 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
 - Display orientation is fixed to Landscape for this phase. The physical matrix remains 8 columns × 24 rows; orientation changes drawing coordinates, not physical LED count.
-- Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED starting corner (four corners), serpentine/zig-zag versus progressive/straight row wiring, and a whole-chain reverse-order toggle. Do not assume that changing screen orientation changes the wiring topology.
+- Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED first LED module (Block 1 or Block 3); wiring is fixed to the user's serpentine/zig-zag installation. Do not assume that changing screen orientation changes the wiring topology.
 
 ## Clock layout
 
@@ -28,7 +28,7 @@ The only display in this phase is 24-hour local time as HH:MM. Seconds and date 
 
 The target hardware is three vertically stacked 8×8 modules, configured as 8 physical columns × 24 physical rows (192 LEDs). Landscape transforms this physical matrix into a 24×8 logical drawing area before the existing physical serpentine mapping.
 
-Use distinct 5×8 digit glyphs. The four digits occupy logical columns 0–4, 6–10, 13–17, and 19–23. The colon uses logical column 12 with pixels at rows 2 and 5. This layout uses the full 24×8 canvas without clipping.
+Use distinct 4×8 digit glyphs. The four digits occupy logical columns 1–4, 6–9, 14–17, and 19–22. The red colon uses logical column 12 with pixels at rows 2 and 5. Keep at least one dark column on both sides of the colon.
 
 Only Landscape is exposed in this phase. The firmware and WebUI reject dimensions other than 8×24 while this hardware-specific layout is active. Date pages, seconds, Portrait, and any other display mode are deferred.
 
@@ -38,7 +38,7 @@ Two modes:
 1. Manual: selected RGB/HEX color.
 2. Automatic: change colors at a configurable interval.
 
-Brightness is adjustable from 25% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
+Brightness is adjustable from 3% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
 
 Optional LED thermal monitoring uses a dedicated sensor configuration independent from the room/fan sensor. DHT11 and DHT22 may be selected for temperature telemetry, but only DS18B20 is accepted for the 75°C safety cutoff. Place the DS18B20 probe close to the hottest area of the LED matrix. At or above 75°C, firmware latches a thermal cutoff and clears the LED output. After that over-temperature trip, output resumes only after the reading remains at or below 70°C for 30 seconds. If the dedicated LED DS18B20 is absent, disconnected, invalid, or stale, firmware fails safe by keeping LED output off until a fresh valid reading is available. A room sensor failure does not affect LED protection; a sensor fault alone does not create an over-temperature latch. This is a software output cutoff, not electrical isolation of the LED supply. The 75°C threshold is a design cutoff, not a guarantee of LED junction temperature.
 
@@ -71,15 +71,15 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Instant manual color picker and quick colors
 - Active color mode selector
-- Manual brightness slider: 25–100%.
-- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (25–100%); outside the range, return to the manual Dashboard setting.
+- Manual brightness slider: 3–100%.
+- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (3–100%); outside the range, return to the manual Dashboard setting.
 - Optional thermal protection: DS18B20 required; 75°C cutoff and recovery at or below 70°C for 30 seconds; sensor fault/stale reading forces LED output off.
 
-- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
+- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (3–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- The first supported hardware profile uses three stacked 8×8 modules (8 physical columns × 24 physical rows), Landscape orientation, a 24×8 logical canvas, and 5×8 HH:MM digits with a one-second blinking colon. No seconds or date display is implemented in this phase.
-- Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
-- Dashboard controls update mode, manual RGB color, and manual brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config. Brightness schedule and thermal-protection settings are persisted in NVS.
+- The first supported hardware profile uses three stacked 8×8 modules (8 physical columns × 24 physical rows), Landscape orientation, a 24×8 logical canvas, and 4×8 HH:MM digits with a one-second blinking colon. No seconds or date display is implemented in this phase.
+- Physical mapping is configurable in Config: first LED module (Block 1 → Block 2 → Block 3, or Block 3 → Block 2 → Block 1). The serpentine pattern is fixed; do not reverse pixels within modules. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
+- Dashboard controls update mode, manual RGB color, and manual brightness immediately. After 10 seconds without further changes, the firmware saves all three values to NVS and restores them at boot. Brightness schedule and thermal-protection settings are persisted in NVS.
 
 ## Configuration, validation and lifecycle
 
@@ -94,8 +94,8 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 ## Acceptance criteria
 
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
-- Columns, Rows, data GPIO, orientation, starting corner, wiring pattern, and reverse order are configurable without reflashing.
-- Clock continuously shows HH:MM; colon blinks once per second. Seconds and date are not displayed.
+- Columns, Rows, data GPIO, orientation, first LED module order (Block 1 or Block 3) is configurable without reflashing.
+- Clock continuously shows HH:MM; red colon blinks once per second. Seconds and date are not displayed.
 - Clock continuously shows HH:MM; no date or seconds page is cycled.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
 - Schedule turns LEDs off outside active hours, including overnight ranges.
