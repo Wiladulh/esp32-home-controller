@@ -104,6 +104,7 @@ int main() {
   assert(!validDimensions(3, 3));
   assert(!validDimensions(2, 15));
 
+  assert(brightnessPercentToRaw(2) == 8);
   assert(brightnessPercentToRaw(3) == 8);
   assert(brightnessPercentToRaw(25) == 64);
   assert(brightnessPercentToRaw(50) == 128);
