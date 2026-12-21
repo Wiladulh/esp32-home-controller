@@ -619,7 +619,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleEnd"], 6, "ledClock.brightnessScheduleEnd", err) ||
-      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 25, 100, "ledClock.scheduledBrightnessPercent", err) ||
+      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 3, 100, "ledClock.scheduledBrightnessPercent", err) ||
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
