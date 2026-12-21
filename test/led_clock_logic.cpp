@@ -56,13 +56,19 @@ int main() {
 
   // The 8x24 physical matrix becomes a 24x8 logical canvas in Landscape.
   assert(landscapePixelIndex(8, 24, 0, 0, false) == 0);
-  assert(landscapePixelIndex(8, 24, 8, 0, false) == 64);
-  assert(landscapePixelIndex(8, 24, 16, 0, false) == 128);
-  assert(landscapePixelIndex(8, 24, 0, 0, true) == 128);
-  assert(landscapePixelIndex(8, 24, 8, 0, true) == 64);
-  assert(landscapePixelIndex(8, 24, 16, 0, true) == 0);
   assert(landscapePixelIndex(8, 24, 0, 7, false) == 7);
   assert(landscapePixelIndex(8, 24, 1, 0, false) == 15);
+  assert(landscapePixelIndex(8, 24, 7, 0, false) == 63);
+  assert(landscapePixelIndex(8, 24, 8, 0, false) == 64);
+  assert(landscapePixelIndex(8, 24, 16, 0, false) == 128);
+  assert(landscapePixelIndex(8, 24, 23, 0, false) == 191);
+  assert(landscapePixelIndex(8, 24, 0, 0, true) == 191);
+  assert(landscapePixelIndex(8, 24, 0, 7, true) == 184);
+  assert(landscapePixelIndex(8, 24, 1, 0, true) == 176);
+  assert(landscapePixelIndex(8, 24, 7, 0, true) == 128);
+  assert(landscapePixelIndex(8, 24, 8, 0, true) == 127);
+  assert(landscapePixelIndex(8, 24, 16, 0, true) == 63);
+  assert(landscapePixelIndex(8, 24, 23, 0, true) == 0);
   assert(landscapePixelIndex(8, 24, -1, 0, false) == -1);
   assert(landscapePixelIndex(8, 24, 24, 0, false) == -1);
   assert(landscapePixelIndex(8, 24, 0, 8, false) == -1);
