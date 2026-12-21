@@ -20,7 +20,7 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
 - Display orientation is fixed to Landscape for this phase. The physical matrix remains 8 columns × 24 rows; orientation changes drawing coordinates, not physical LED count.
-- Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED first LED module (Block 1 or Block 3); wiring is fixed to the user's serpentine/zig-zag installation. Do not assume that changing screen orientation changes the wiring topology.
+- Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first LED module (Block 1 or Block 3); wiring is fixed to the user's serpentine/zig-zag installation. Do not assume that changing screen orientation changes the wiring topology.
 
 ## Clock layout
 
@@ -94,7 +94,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 ## Acceptance criteria
 
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
-- Columns, Rows, data GPIO, orientation, first LED module order (Block 1 or Block 3) is configurable without reflashing.
+- Columns, Rows, data GPIO, Landscape orientation, and first LED module order (Block 1 or Block 3) are configurable without reflashing.
 - Clock continuously shows HH:MM; red colon blinks once per second. Seconds and date are not displayed.
 - Clock continuously shows HH:MM; no date or seconds page is cycled.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
