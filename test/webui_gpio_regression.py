@@ -23,10 +23,6 @@ assert "if (!isAllowed(BOARD_PINS[i])) continue;" in gpio
 assert "cfg.ledClock.enabled && cfg.ledThermalSensor.type != SensorType::None" in gpio
 assert "SensorType::Ntc" in gpio
 assert "isAdc1Pin" in gpio
-assert '<option value="4">NTC thermistor (ADC1)</option>' in html
-assert 'id="ledNtcNominal"' in html
-assert 'id="ledNtcSeries"' in html
-assert 'id="ledNtcBeta"' in html
 assert "analogReadMilliVolts" in sensor
 assert "std::min<uint16_t>(configuredLedInterval, (uint16_t)10)" in sensor
 assert 's["valid"] = Sensor::isFresh();' in web

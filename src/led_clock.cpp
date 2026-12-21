@@ -175,9 +175,8 @@ void drawDigit(uint8_t style, int x, int y, int value, uint32_t color) {
 
 void drawClock(const tm& local, uint32_t timeColor) {
   clearPixels();
-  const uint8_t style = activeCfg.digitStyle < LedClockLogic::DIGIT_STYLE_COUNT
-                            ? activeCfg.digitStyle
-                            : static_cast<uint8_t>(LedClockLogic::DIGIT_STANDARD);
+  // The WebUI no longer offers digit styles; the clock always uses the 5x7 standard font.
+  const uint8_t style = static_cast<uint8_t>(LedClockLogic::DIGIT_STANDARD);
 
   int y = LedClockLogic::BIG_Y;
   int xH1 = LedClockLogic::BIG_X_H1;

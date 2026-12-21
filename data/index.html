@@ -888,7 +888,7 @@ pre {
 
               <details class="module" open>
                 <summary>
-                  <div class="module-head-text">Matrix &amp; layout<small>Size, orientation, wiring and page timing</small></div>
+                  <div class="module-head-text">Matrix &amp; layout<small>Size, first LED corner and wiring pattern</small></div>
                   <span class="pill info">GRID</span>
                 </summary>
                 <div class="module-body">
@@ -911,10 +911,10 @@ pre {
                     <div>
                       <label for="ledStartCorner">First LED corner</label>
                       <select id="ledStartCorner">
-                        <option value="0">Top left</option>
-                        <option value="1">Top right</option>
-                        <option value="2">Bottom left</option>
-                        <option value="3">Bottom right</option>
+                        <option value="0">Index 0 di kanan atas</option>
+                        <option value="1">Index 0 di kanan bawah</option>
+                        <option value="2">Index 0 di kiri atas</option>
+                        <option value="3">Index 0 di kiri bawah</option>
                       </select>
                     </div>
                     <div>
@@ -925,125 +925,9 @@ pre {
                       </select>
                     </div>
                   </div>
-                  <label class="check"><input type="checkbox" id="ledReverseOrder"> Reverse LED order (strip runs the other way)</label>
-                  <div>
-                    <label for="ledDigitStyle">Digit style</label>
-                    <select id="ledDigitStyle">
-                      <option value="0">Standar 5×7</option>
-                      <option value="1">Tebal 5×7</option>
-                      <option value="2">Membulat 5×7</option>
-                      <option value="3">Kompak 4×7</option>
-                      <option value="4">7-segmen</option>
-                      <option value="5">Kecil 3×5</option>
-                    </select>
-                  </div>
                 </div>
               </details>
 
-              <details class="module">
-                <summary>
-                  <div class="module-head-text">Operating schedule<small>When the LED matrix is on at all</small></div>
-                  <span class="pill info">TIME</span>
-                </summary>
-                <div class="module-body">
-                  <div class="row3">
-                    <div>
-                      <label for="ledScheduleMode">Mode</label>
-                      <select id="ledScheduleMode">
-                        <option value="0">Always on</option>
-                        <option value="1">Scheduled</option>
-                        <option value="2">Always off</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="ledScheduleStart">Start</label>
-                      <input id="ledScheduleStart" type="time" value="18:00">
-                    </div>
-                    <div>
-                      <label for="ledScheduleEnd">End</label>
-                      <input id="ledScheduleEnd" type="time" value="06:00">
-                    </div>
-                  </div>
-                </div>
-              </details>
-
-              <details class="module">
-                <summary>
-                  <div class="module-head-text">Brightness schedule<small>Dim or brighten during a time window</small></div>
-                  <span class="pill info">DIM</span>
-                </summary>
-                <div class="module-body">
-                  <label class="check"><input type="checkbox" id="ledBrightnessScheduleEn"> Enable scheduled brightness</label>
-                  <div id="ledBrightnessScheduleFields" class="row3">
-                    <div><label for="ledBrightnessScheduleStart">Start</label><input id="ledBrightnessScheduleStart" type="time" value="22:00"></div>
-                    <div><label for="ledBrightnessScheduleEnd">End</label><input id="ledBrightnessScheduleEnd" type="time" value="06:00"></div>
-                    <div><label for="ledScheduledBrightness">Brightness (%)</label><input id="ledScheduledBrightness" type="number" min="3" max="100" step="1" value="50"></div>
-                  </div>
-                  <p class="field-note">Outside this window the dashboard brightness is used. Independent from the operating schedule.</p>
-                </div>
-              </details>
-
-              <details class="module">
-                <summary>
-                  <div class="module-head-text">Color behaviour<small>Startup color mode and automatic rotation</small></div>
-                  <span class="pill info">HUE</span>
-                </summary>
-                <div class="module-body">
-                  <div class="row2">
-                    <div>
-                      <label for="ledColorMode">Startup color mode</label>
-                      <select id="ledColorMode">
-                        <option value="0">Manual</option>
-                        <option value="1">Automatic</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="ledAutoInterval">Automatic interval (seconds)</label>
-                      <input id="ledAutoInterval" type="number" min="5" max="3600" value="30">
-                    </div>
-                  </div>
-                </div>
-              </details>
-
-              <details class="module">
-                <summary>
-                  <div class="module-head-text">Thermal protection<small>LED-only sensor and 75°C cutoff</small></div>
-                  <span class="pill info">SAFE</span>
-                </summary>
-                <div class="module-body">
-                  <div class="row3">
-                    <div>
-                      <label for="ledThermalSensorType">Sensor</label>
-                      <select id="ledThermalSensorType">
-                        <option value="0">Disabled</option>
-                        <option value="1">DHT22 (temp + humidity)</option>
-                        <option value="2">DS18B20 (temp only)</option>
-                        <option value="3">DHT11 (temp + humidity)</option>
-                        <option value="4">NTC thermistor (ADC1)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="ledThermalSensorGpio">Data / ADC GPIO</label>
-                      <select id="ledThermalSensorGpio" data-pin data-owner="ledThermalSensor"></select>
-                    </div>
-                    <div>
-                      <label for="ledThermalSensorInterval">Read interval (s)</label>
-                      <input id="ledThermalSensorInterval" type="number" min="5" max="3600" value="10">
-                    </div>
-                  </div>
-                  <div id="ledNtcFields" class="row3 hidden">
-                    <div><label for="ledNtcNominal">NTC nominal (Ω)</label><input id="ledNtcNominal" type="number" min="1000" max="1000000" step="1" value="100000"></div>
-                    <div><label for="ledNtcSeries">Fixed resistor (Ω)</label><input id="ledNtcSeries" type="number" min="1000" max="1000000" step="1" value="100000"></div>
-                    <div><label for="ledNtcBeta">Beta (K)</label><input id="ledNtcBeta" type="number" min="1000" max="6000" step="1" value="3950"></div>
-                    <div><label for="ledNtcReference">Reference (°C)</label><input id="ledNtcReference" type="number" min="-20" max="100" step="0.1" value="25"></div>
-                  </div>
-                  <p class="field-note">NTC wiring: 3.3V → fixed resistor → ADC junction → NTC → GND. NTC needs GPIO32 or GPIO33. DHT sensors cannot enable the cutoff.</p>
-                  <label class="check"><input type="checkbox" id="ledThermalEn"> Enable automatic 75°C cutoff</label>
-                  <p class="field-note">Needs a dedicated DS18B20 or calibrated NTC near the hottest part of the matrix. At 75°C output is cut; it resumes after ≤70°C for 30 seconds. A missing or stale LED sensor keeps the LEDs off.</p>
-                </div>
-              </details>
-
-              <p class="field-note" style="margin-top:12px">Weather display and weather-based color modes are not supported. LED colors can be manual or automatic.</p>
             </div>
           </div>
         </div>
@@ -1455,7 +1339,6 @@ pre {
     const owner = sel.dataset.owner;
     if (!owner) return true;
     if (owner === "sensor") return Number($("#sensType").value) !== 0;
-    if (owner === "ledThermalSensor") return $("#ledClockEn").checked && Number($("#ledThermalSensorType").value) !== 0;
     const pirMatch = owner.match(/^r(\d+)pirOwner$/);
     if (pirMatch) {
       const idx = pirMatch[1];
@@ -1480,19 +1363,6 @@ pre {
   function refreshLedConfigFields() {
     const enabled = $("#ledClockEn").checked;
     $("#ledMatrixFields").classList.toggle("hidden", !enabled);
-    const schedule = Number($("#ledScheduleMode").value) === 1;
-    $("#ledScheduleStart").disabled = !schedule || !enabled;
-    $("#ledScheduleEnd").disabled = !schedule || !enabled;
-    const brightnessSchedule = $("#ledBrightnessScheduleEn").checked;
-    $("#ledBrightnessScheduleFields").classList.toggle("hidden", !enabled || !brightnessSchedule);
-    $("#ledBrightnessScheduleEn").disabled = !enabled;
-    $("#ledBrightnessScheduleStart").disabled = !enabled || !brightnessSchedule;
-    $("#ledBrightnessScheduleEnd").disabled = !enabled || !brightnessSchedule;
-    $("#ledScheduledBrightness").disabled = !enabled || !brightnessSchedule;
-    $("#ledThermalEn").disabled = !enabled;
-    const ntcSelected = Number($("#ledThermalSensorType").value) === 4;
-    $("#ledNtcFields").classList.toggle("hidden", !enabled || !ntcSelected);
-    for (const id of ["ledNtcNominal", "ledNtcSeries", "ledNtcBeta", "ledNtcReference"]) $("#" + id).disabled = !enabled || !ntcSelected;
     const columns = Number($("#ledColumns").value) || 0;
     const rows = Number($("#ledRows").value) || 0;
     $("#ledCount").textContent = String(columns * rows);
@@ -1534,19 +1404,13 @@ pre {
     });
 
     const isPirOnly = (list) => list.length > 0 && list.every((s) => s.dataset.role === "pir");
-    const isSharedSensorPair = (list) => list.length === 2 &&
-      list.some((s) => s.dataset.owner === "sensor") &&
-      list.some((s) => s.dataset.owner === "ledThermalSensor") &&
-      Number($("#sensType").value) !== 0 &&
-      Number($("#sensType").value) === Number($("#ledThermalSensorType").value);
+    const isSharedSensorPair = () => false;
 
     pinSels.forEach((sel) => {
       const selIsPir = sel.dataset.role === "pir";
       Array.from(sel.options).forEach((opt) => {
         const v = Number(opt.value);
         if (v < 0) { opt.disabled = false; return; }
-        const ntcOnlyPin = sel.dataset.owner === "ledThermalSensor" && Number($("#ledThermalSensorType").value) === 4 && v !== 32 && v !== 33;
-        if (ntcOnlyPin) { opt.disabled = true; return; }
         const others = (usedBy.get(v) || []).filter((s) => s !== sel);
         if (others.length === 0) {
           opt.disabled = false;
@@ -1626,14 +1490,6 @@ pre {
     setVal("sensType", c.sensor.type);
     setSel("sensGpio", c.sensor.gpio);
     setVal("sensInt", c.sensor.intervalSec);
-    const ledSensor = c.ledThermalSensor || { type: 0, gpio: -1, intervalSec: 10 };
-    setVal("ledThermalSensorType", ledSensor.type ?? 0);
-    setSel("ledThermalSensorGpio", ledSensor.gpio ?? -1);
-    setVal("ledThermalSensorInterval", ledSensor.intervalSec ?? 10);
-    setVal("ledNtcNominal", ledSensor.ntcNominalOhms ?? 100000);
-    setVal("ledNtcSeries", ledSensor.ntcSeriesOhms ?? 100000);
-    setVal("ledNtcBeta", ledSensor.ntcBeta ?? 3950);
-    setVal("ledNtcReference", ledSensor.ntcReferenceC ?? 25);
 
     const oled = c.oled || {};
     setChk("oledEn", oled.enabled);
@@ -1650,18 +1506,6 @@ pre {
     setVal("ledRows", led.rows ?? 15);
     setVal("ledStartCorner", led.startCorner ?? 0);
     setVal("ledWiringPattern", led.wiringPattern ?? 0);
-    setChk("ledReverseOrder", led.reverseOrder ?? false);
-    setVal("ledDigitStyle", led.digitStyle ?? 0);
-    setVal("ledScheduleMode", led.scheduleMode ?? 0);
-    setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
-    setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
-    setChk("ledBrightnessScheduleEn", led.brightnessScheduleEnabled ?? false);
-    setVal("ledBrightnessScheduleStart", led.brightnessScheduleStart ?? "22:00");
-    setVal("ledBrightnessScheduleEnd", led.brightnessScheduleEnd ?? "06:00");
-    setVal("ledScheduledBrightness", led.scheduledBrightnessPercent ?? 50);
-    setChk("ledThermalEn", led.thermalProtectionEnabled ?? false);
-    setVal("ledColorMode", Math.min(1, led.colorMode ?? 0));
-    setVal("ledAutoInterval", led.autoColorIntervalSec ?? 30);
     refreshLedConfigFields();
 
     setChk("itagEn", c.itag.enabled);
@@ -1708,28 +1552,6 @@ pre {
           num("ledRows") < 3 || num("ledRows") > 32 ||
           (num("ledColumns") < 5 && num("ledRows") < 5) || ledCount > 256) {
         return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
-      }
-      if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
-      if (ck("ledBrightnessScheduleEn") &&
-          (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleStart")) ||
-           !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleEnd")) ||
-           v("ledBrightnessScheduleStart") === v("ledBrightnessScheduleEnd"))) {
-        return fail("Brightness schedule requires valid, different start and end times.");
-      }
-      if (!Number.isInteger(num("ledScheduledBrightness")) || num("ledScheduledBrightness") < 3 || num("ledScheduledBrightness") > 100) return fail("Scheduled brightness must be 3–100 percent.");
-      if (ck("ledThermalEn") && ![2, 4].includes(num("ledThermalSensorType"))) return fail("Thermal protection requires DS18B20 or a calibrated NTC.");
-      if (num("ledThermalSensorType") !== 0 && num("ledThermalSensorGpio") < 0) return fail("Select a GPIO for the LED thermal sensor.");
-      if (num("ledThermalSensorType") === 4) {
-        if (![32, 33].includes(num("ledThermalSensorGpio"))) return fail("NTC requires GPIO32 or GPIO33 (ADC1).");
-        for (const id of ["ledNtcNominal", "ledNtcSeries"]) if (!Number.isInteger(num(id)) || num(id) < 1000 || num(id) > 1000000) return fail("NTC and fixed resistor values must be whole ohms from 1000 to 1000000.");
-        if (!Number.isFinite(num("ledNtcBeta")) || num("ledNtcBeta") < 1000 || num("ledNtcBeta") > 6000) return fail("NTC Beta must be 1000–6000 K.");
-        if (!Number.isFinite(num("ledNtcReference")) || num("ledNtcReference") < -20 || num("ledNtcReference") > 100) return fail("NTC reference temperature must be -20 to 100°C.");
-      }
-      if (!Number.isInteger(num("ledThermalSensorInterval")) || num("ledThermalSensorInterval") < 5 || num("ledThermalSensorInterval") > 3600) return fail("LED thermal sensor interval must be 5–3600 seconds.");
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledScheduleStart")) ||
-          !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledScheduleEnd")) ||
-          (num("ledScheduleMode") === 1 && v("ledScheduleStart") === v("ledScheduleEnd"))) {
-        return fail("LED schedule requires valid, different start and end times.");
       }
     }
     if (!$("#pinWarn").classList.contains("hidden")) return fail("A GPIO is used twice. Fix the marked dropdowns.");
@@ -1819,15 +1641,6 @@ pre {
         gpio: num("sensGpio"),
         intervalSec: interval
       },
-      ledThermalSensor: {
-        type: num("ledThermalSensorType"),
-        gpio: num("ledThermalSensorGpio"),
-        intervalSec: num("ledThermalSensorInterval"),
-        ntcNominalOhms: num("ledNtcNominal"),
-        ntcSeriesOhms: num("ledNtcSeries"),
-        ntcBeta: num("ledNtcBeta"),
-        ntcReferenceC: num("ledNtcReference")
-      },
       oled: {
         enabled: ck("oledEn"),
         driver: num("oledDriver"),
@@ -1843,19 +1656,7 @@ pre {
         columns: num("ledColumns"),
         rows: num("ledRows"),
         startCorner: num("ledStartCorner"),
-        wiringPattern: num("ledWiringPattern"),
-        reverseOrder: ck("ledReverseOrder"),
-        digitStyle: num("ledDigitStyle"),
-        scheduleMode: num("ledScheduleMode"),
-        scheduleStart: v("ledScheduleStart"),
-        scheduleEnd: v("ledScheduleEnd"),
-        brightnessScheduleEnabled: ck("ledBrightnessScheduleEn"),
-        brightnessScheduleStart: v("ledBrightnessScheduleStart"),
-        brightnessScheduleEnd: v("ledBrightnessScheduleEnd"),
-        scheduledBrightnessPercent: num("ledScheduledBrightness"),
-        thermalProtectionEnabled: ck("ledThermalEn"),
-        colorMode: num("ledColorMode"),
-        autoColorIntervalSec: num("ledAutoInterval")
+        wiringPattern: num("ledWiringPattern")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
@@ -1895,7 +1696,6 @@ pre {
     return data;
   }
 
-  $("#ledThermalSensorType").addEventListener("change", refreshPinOptions);
   let ledHex = "#FFFFFF";
   function ledHexOf(value, fallback) {
     return "#" + Number(value ?? fallback).toString(16).padStart(6, "0").slice(-6).toUpperCase();

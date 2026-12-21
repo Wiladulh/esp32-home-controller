@@ -13,9 +13,6 @@ assert "weatherEnabled" not in config
 assert "colorRain" not in config
 assert "weatherEnabled:" not in web
 assert "weatherDurationSec:" not in web
-assert 'id="ledColorMode"' in web
-assert '<option value="0">Manual</option>' in web
-assert '<option value="1">Automatic</option>' in web
 assert "savedColorMode == 2" in config, "legacy Weather mode must migrate without invalidating config"
 
 print("Weather implementation is removed; legacy configuration migrates safely.")
