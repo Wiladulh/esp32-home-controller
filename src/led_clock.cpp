@@ -14,9 +14,11 @@
 
 namespace {
 
-constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = LedClockLogic::MIN_BRIGHTNESS_PERCENT;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
+constexpr uint32_t CONTROL_SAVE_DEBOUNCE_MS = 10000UL;
+constexpr uint32_t CONTROL_SAVE_RETRY_MS = 5000UL;
 
 std::unique_ptr<Adafruit_NeoPixel> pixels;
 LedClockCfg activeCfg;
@@ -29,6 +31,9 @@ uint8_t appliedBrightness = 0;
 uint8_t runtimeMode = 0;
 uint32_t runtimeColor = 0xFFFFFF;
 uint8_t runtimeBrightness = 50;
+bool dashboardSavePending = false;
+uint32_t dashboardChangedAtMs = 0;
+uint32_t dashboardSaveAttemptAtMs = 0;
 bool thermalCutoffLatched = false;
 uint32_t thermalCoolSinceMs = 0;
 portMUX_TYPE thermalMux = portMUX_INITIALIZER_UNLOCKED;
@@ -153,11 +158,9 @@ uint32_t currentColor() {
 
 void setPixel(int x, int y, uint32_t color) {
   if (!pixels) return;
-  const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
-  const int index = LedClockLogic::pixelIndex(
-      activeCfg.columns, activeCfg.rows, x, y, landscape,
-      static_cast<uint8_t>(activeCfg.startCorner),
-      static_cast<uint8_t>(activeCfg.wiringPattern), activeCfg.reverseOrder);
+  const bool startAtBlock3 = activeCfg.startCorner == LedStartCorner::TopRight;
+  const int index = LedClockLogic::landscapePixelIndex(
+      activeCfg.columns, activeCfg.rows, x, y, startAtBlock3);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
@@ -188,9 +191,52 @@ void drawLandscapeClockPage(const tm& local, uint32_t color) {
     drawLandscapeClockDigit(LedClockLogic::clockDigitX(i), digits[i], color);
   }
   if (LedClockLogic::clockColonVisible(local.tm_sec)) {
-    setPixel(LedClockLogic::CLOCK_COLON_X, 2, color);
-    setPixel(LedClockLogic::CLOCK_COLON_X, 5, color);
+    setPixel(LedClockLogic::CLOCK_COLON_X, 2, 0xFF0000);
+    setPixel(LedClockLogic::CLOCK_COLON_X, 5, 0xFF0000);
   }
+}
+
+void persistDashboardControls() {
+  const uint32_t now = millis();
+  uint8_t mode = 0;
+  uint8_t brightness = 50;
+  uint32_t color = 0xFFFFFF;
+  bool shouldSave = false;
+
+  portENTER_CRITICAL(&controlMux);
+  if (dashboardSavePending &&
+      now - dashboardChangedAtMs >= CONTROL_SAVE_DEBOUNCE_MS &&
+      (dashboardSaveAttemptAtMs == 0 ||
+       now - dashboardSaveAttemptAtMs >= CONTROL_SAVE_RETRY_MS)) {
+    dashboardSavePending = false;
+    dashboardSaveAttemptAtMs = now;
+    mode = runtimeMode;
+    color = runtimeColor;
+    brightness = runtimeBrightness;
+    shouldSave = true;
+  }
+  portEXIT_CRITICAL(&controlMux);
+
+  if (!shouldSave) return;
+
+  AppConfig cfg = Config::get();
+  cfg.ledClock.colorMode = static_cast<LedColorMode>(mode);
+  cfg.ledClock.manualColor = color;
+  cfg.ledClock.brightness = brightness;
+  if (Config::save(cfg)) {
+    Serial.printf("[led-clock] dashboard settings saved to NVS: mode=%u color=#%06lX brightness=%u%%\\n",
+                  mode, static_cast<unsigned long>(color), brightness);
+    return;
+  }
+
+  portENTER_CRITICAL(&controlMux);
+  if (!dashboardSavePending) {
+    dashboardSavePending = true;
+    dashboardChangedAtMs = now - CONTROL_SAVE_DEBOUNCE_MS;
+  }
+  dashboardSaveAttemptAtMs = now;
+  portEXIT_CRITICAL(&controlMux);
+  Serial.println("[led-clock] dashboard settings save failed; will retry");
 }
 
 void render() {
@@ -247,10 +293,17 @@ bool begin(const LedClockCfg& cfg) {
   }
   activeCfg = cfg;
   activeCfg.orientation = LedOrientation::Landscape;
+  activeCfg.startCorner = cfg.startCorner == LedStartCorner::TopRight
+      ? LedStartCorner::TopRight : LedStartCorner::TopLeft;
+  activeCfg.wiringPattern = LedWiringPattern::Serpentine;
+  activeCfg.reverseOrder = false;
   runtimeMode = static_cast<uint8_t>(cfg.colorMode);
   runtimeColor = cfg.manualColor;
   runtimeBrightness = cfg.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
                       (cfg.brightness > MAX_BRIGHTNESS_PERCENT ? MAX_BRIGHTNESS_PERCENT : cfg.brightness);
+  dashboardSavePending = false;
+  dashboardChangedAtMs = 0;
+  dashboardSaveAttemptAtMs = 0;
   setThermalCutoffLatched(false);
   thermalCoolSinceMs = 0;
 
@@ -286,6 +339,7 @@ bool begin(const LedClockCfg& cfg) {
 
 void tick() {
   if (!ready || !pixels) return;
+  persistDashboardControls();
   updateThermalProtection();
   if (!scheduleAllows(activeCfg)) {
     if (!scheduleWasOff) {
@@ -370,13 +424,16 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
     return false;
   }
   if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
-    error = "brightness must be 25 to 100 percent";
+    error = "brightness must be 3 to 100 percent";
     return false;
   }
   portENTER_CRITICAL(&controlMux);
   if (hasMode) runtimeMode = static_cast<uint8_t>(mode);
   if (hasColor) runtimeColor = color;
   if (hasBrightness) runtimeBrightness = static_cast<uint8_t>(brightnessValue);
+  dashboardSavePending = true;
+  dashboardChangedAtMs = millis();
+  dashboardSaveAttemptAtMs = 0;
   portEXIT_CRITICAL(&controlMux);
   return true;
 }
