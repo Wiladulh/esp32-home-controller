@@ -30,3 +30,22 @@ assert 'new (std::nothrow) AppConfig{}' in source
 assert 'fromJson(json.c_str(), *loaded, err)' in source
 assert 'delete loaded' in source
 assert 'AppConfig loaded;' not in source
+
+# LED Clock runtime controls must round-trip through the same verified NVS config.
+assert 'led["manualColor"] = cfg.ledClock.manualColor;' in source
+assert 'led["brightness"] = cfg.ledClock.brightness;' in source
+assert 'out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;' in source
+assert "if (brightnessPercent < 3) brightnessPercent = 3;" in source
+assert "if (brightnessPercent < 25)" not in source
+
+led_clock = Path("src/led_clock.cpp").read_text(encoding="utf-8")
+assert "CONTROL_SAVE_DEBOUNCE_MS = 10000UL" in led_clock
+assert "CONTROL_SAVE_RETRY_MS = 5000UL" in led_clock
+assert "dashboardChangedAtMs = millis();" in led_clock
+assert "cfg.ledClock.manualColor = color;" in led_clock
+assert "cfg.ledClock.brightness = brightness;" in led_clock
+assert "if (Config::save(cfg))" in led_clock
+assert "dashboard settings saved to NVS" in led_clock
+assert "dashboard settings save failed; will retry" in led_clock
+
+print("LED Clock brightness and manual color are serialized, restored, and debounced for verified NVS persistence.")
