@@ -54,29 +54,30 @@ int main() {
   assert(clockDigitGlyph(0, -1) == 0);
   assert(clockDigitGlyph(0, CLOCK_DIGIT_HEIGHT) == 0);
 
-  // The 8x24 physical matrix becomes a 24x8 logical canvas in Landscape.
-  assert(landscapePixelIndex(8, 24, 0, 0, false) == 0);
-  assert(landscapePixelIndex(8, 24, 0, 7, false) == 7);
-  assert(landscapePixelIndex(8, 24, 1, 0, false) == 15);
-  assert(landscapePixelIndex(8, 24, 7, 0, false) == 63);
-  assert(landscapePixelIndex(8, 24, 8, 0, false) == 64);
-  assert(landscapePixelIndex(8, 24, 16, 0, false) == 128);
-  assert(landscapePixelIndex(8, 24, 23, 0, false) == 191);
-  assert(landscapePixelIndex(8, 24, 0, 0, true) == 191);
-  assert(landscapePixelIndex(8, 24, 0, 7, true) == 184);
-  assert(landscapePixelIndex(8, 24, 1, 0, true) == 176);
-  assert(landscapePixelIndex(8, 24, 7, 0, true) == 128);
-  assert(landscapePixelIndex(8, 24, 8, 0, true) == 127);
-  assert(landscapePixelIndex(8, 24, 16, 0, true) == 63);
-  assert(landscapePixelIndex(8, 24, 23, 0, true) == 0);
-  assert(landscapePixelIndex(8, 24, -1, 0, false) == -1);
-  assert(landscapePixelIndex(8, 24, 24, 0, false) == -1);
-  assert(landscapePixelIndex(8, 24, 0, 8, false) == -1);
-  for (bool startAtBlock3 : {false, true}) {
+  // Physical wiring supplied by the user: each physical row has eight LEDs.
+  // Odd-numbered rows scan right-to-left, even-numbered rows left-to-right.
+  // Logical X advances along the 24 physical rows; logical Y follows the
+  // eight LED positions in the row, so each logical row maps to one chain row.
+  assert(landscapePixelIndex(8, 24, 0, 0) == 0);
+  assert(landscapePixelIndex(8, 24, 0, 7) == 7);
+  assert(landscapePixelIndex(8, 24, 1, 0) == 15);
+  assert(landscapePixelIndex(8, 24, 1, 7) == 8);
+  assert(landscapePixelIndex(8, 24, 7, 0) == 63);
+  assert(landscapePixelIndex(8, 24, 8, 0) == 64);
+  assert(landscapePixelIndex(8, 24, 15, 0) == 127);
+  assert(landscapePixelIndex(8, 24, 16, 0) == 128);
+  assert(landscapePixelIndex(8, 24, 23, 0) == 191);
+  assert(landscapePixelIndex(8, 24, 23, 7) == 184);
+  assert(landscapePixelIndex(8, 24, -1, 0) == -1);
+  assert(landscapePixelIndex(8, 24, 24, 0) == -1);
+  assert(landscapePixelIndex(8, 24, 0, 8) == -1);
+  {
     std::set<int> indices;
-    for (int y = 0; y < 8; ++y) {
-      for (int x = 0; x < 24; ++x) {
-        const int index = landscapePixelIndex(8, 24, x, y, startAtBlock3);
+    for (int x = 0; x < 24; ++x) {
+      for (int y = 0; y < 8; ++y) {
+        const int index = landscapePixelIndex(8, 24, x, y);
+        const int expected = x * 8 + ((x & 1) ? 7 - y : y);
+        assert(index == expected);
         assert(index >= 0 && index < 192);
         indices.insert(index);
       }
