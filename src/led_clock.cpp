@@ -435,7 +435,12 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
   dashboardSavePending = true;
   dashboardChangedAtMs = millis();
   dashboardSaveAttemptAtMs = 0;
+  const uint8_t acceptedMode = runtimeMode;
+  const uint32_t acceptedColor = runtimeColor;
+  const uint8_t acceptedBrightness = runtimeBrightness;
   portEXIT_CRITICAL(&controlMux);
+  Serial.printf("[led-clock] dashboard controls accepted: mode=%u color=#%06lX brightness=%u%%; NVS save due in 10 seconds\\n",
+                acceptedMode, static_cast<unsigned long>(acceptedColor), acceptedBrightness);
   return true;
 }
 
