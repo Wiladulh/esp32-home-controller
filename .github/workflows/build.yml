@@ -134,6 +134,17 @@ jobs:
           FW_TEST_WIFI_PASS: ${{ secrets.FW_TEST_WIFI_PASS }}
         run: pio run -e esp32dev
 
+      - name: Build standalone WS2812B matrix test firmware
+        run: pio run -e led-matrix-test
+
+      - name: Upload standalone WS2812B matrix test firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: led-matrix-test-gpio27-app-only
+          if-no-files-found: error
+          retention-days: 30
+          path: .pio/build/led-matrix-test/firmware.bin
+
       - name: Collect compiler stack-usage reports
         run: |
           set -eu
