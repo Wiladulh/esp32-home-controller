@@ -937,7 +937,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
         savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
-    if (brightnessPercent < 25) brightnessPercent = 25;
+    if (brightnessPercent < 3) brightnessPercent = 3;
     if (brightnessPercent > 100) brightnessPercent = 100;
     out.ledClock.brightness = static_cast<uint8_t>(brightnessPercent);
     out.ledClock.brightnessScheduleEnabled = led["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;
