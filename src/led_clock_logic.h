@@ -65,25 +65,18 @@ inline bool landscapeHardwareSupported(uint8_t columns, uint8_t rows) {
   return columns == 8 && rows == 24;
 }
 
-// Maps the 24 logical columns through three 8x8 modules. The selected first
-// module changes only module order; each module keeps its own serpentine scan.
-inline int landscapePixelIndex(uint8_t columns, uint8_t rows, int x, int y,
-                               bool startAtBlock3) {
+// The physical chain is three 8x8 modules connected in series. The selected
+// first module (Block 1 or Block 3) is physically where LED 0 is connected.
+// Pixel indices are always relative to that data-in point: do not reverse the
+// module rows or mirror a module when the first physical block changes.
+// Logical X advances through the 24 physical rows; each row follows the exact
+// alternating scan shown by the module wiring (row 1: 0..7, row 2: 15..8).
+inline int landscapePixelIndex(uint8_t columns, uint8_t rows, int x, int y) {
   if (columns != 8 || rows != 24 || x < 0 || x >= 24 || y < 0 || y >= 8) return -1;
 
-  const int logicalBlock = x / 8;
-  const int logicalRowInBlock = x % 8;
-
-  // Landscape rotates the physical 8x24 matrix: logical X advances through
-  // physical rows from top-to-bottom, or bottom-to-top for the second option.
-  const int physicalBlock = startAtBlock3 ? 2 - logicalBlock : logicalBlock;
-  const int physicalRowInBlock = startAtBlock3 ? 7 - logicalRowInBlock : logicalRowInBlock;
-  const int physicalRow = physicalBlock * 8 + physicalRowInBlock;
-
-  // The serpentine direction is determined by the physical row, not by the
-  // logical X coordinate. This is essential when the landscape view is rotated.
-  const int physicalColumn = (physicalRow & 1) ? 7 - y : y;
-  return physicalRow * 8 + physicalColumn;
+  const int rowInChain = x;
+  const int indexInRow = (rowInChain & 1) ? 7 - y : y;
+  return rowInChain * 8 + indexInRow;
 }
 
 inline bool clockColonVisible(int second) {
