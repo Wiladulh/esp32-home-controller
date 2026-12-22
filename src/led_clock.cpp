@@ -158,9 +158,8 @@ uint32_t currentColor() {
 
 void setPixel(int x, int y, uint32_t color) {
   if (!pixels) return;
-  const bool startAtBlock3 = activeCfg.startCorner == LedStartCorner::TopRight;
   const int index = LedClockLogic::landscapePixelIndex(
-      activeCfg.columns, activeCfg.rows, x, y, startAtBlock3);
+      activeCfg.columns, activeCfg.rows, x, y);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
@@ -293,8 +292,8 @@ bool begin(const LedClockCfg& cfg) {
   }
   activeCfg = cfg;
   activeCfg.orientation = LedOrientation::Landscape;
-  activeCfg.startCorner = cfg.startCorner == LedStartCorner::TopRight
-      ? LedStartCorner::TopRight : LedStartCorner::TopLeft;
+  activeCfg.startCorner = cfg.startCorner == LedStartCorner::Block3First
+      ? LedStartCorner::Block3First : LedStartCorner::Block1First;
   activeCfg.wiringPattern = LedWiringPattern::Serpentine;
   activeCfg.reverseOrder = false;
   runtimeMode = static_cast<uint8_t>(cfg.colorMode);
@@ -332,8 +331,10 @@ bool begin(const LedClockCfg& cfg) {
   scheduleWasOff = false;
   render();
 
-  Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, manual brightness %u%%\n",
-                cfg.columns, cfg.rows, count, cfg.gpio, runtimeBrightness);
+  Serial.printf("[led-clock] ready: %u x %u = %u LEDs, GPIO %d, first physical block=%s, restored mode=%u color=#%06lX brightness=%u%%\n",
+                cfg.columns, cfg.rows, count, cfg.gpio,
+                activeCfg.startCorner == LedStartCorner::Block3First ? "Block 3" : "Block 1",
+                runtimeMode, static_cast<unsigned long>(runtimeColor), runtimeBrightness);
   return true;
 }
 
