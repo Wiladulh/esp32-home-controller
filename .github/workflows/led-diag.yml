@@ -1,0 +1,86 @@
+name: led-diag-firmware
+
+# Builds the LED matrix diagnostic firmware (env led_diag) and runs its host tests.
+# Runs on demand, and on pushes to diag/led-matrix-test that touch the diagnostic files.
+on:
+  push:
+    branches:
+      - diag/led-matrix-test
+    paths:
+      - "src/led_diag_main.cpp"
+      - "src/diag/**"
+      - "test/led_diag_logic.cpp"
+      - "platformio.ini"
+      - ".github/workflows/led-diag.yml"
+  workflow_dispatch:
+
+jobs:
+  led-diag-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO packages
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
+
+      - name: Install PlatformIO and esptool
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade platformio esptool
+
+      - name: Pin pioarduino Core for custom_sdkconfig
+        run: |
+          printf 'pioarduino==6.2.0\n' > "$RUNNER_TEMP/uv-constraints.txt"
+          echo "UV_CONSTRAINT=$RUNNER_TEMP/uv-constraints.txt" >> "$GITHUB_ENV"
+
+      - name: Host tests for diagnostic logic
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I src test/led_diag_logic.cpp -o led_diag_logic_test
+          ./led_diag_logic_test
+
+      - name: Build LED diagnostic firmware
+        run: pio run -e led_diag
+
+      - name: Confirm only the test source was compiled
+        run: |
+          set -eu
+          B=.pio/build/led_diag
+          test -s "$B/firmware.bin"
+          find "$B/src" -name '*.o' -print > led-diag-objects.txt
+          test "$(wc -l < led-diag-objects.txt)" -eq 1
+          grep -q 'led_diag_main' led-diag-objects.txt
+
+      - name: Merge into one flash image (4 MB)
+        run: |
+          B=.pio/build/led_diag
+          python -m esptool --chip esp32 merge-bin \
+            -o led-diag-full-flash-4MB.bin --flash-mode dio --flash-size 4MB \
+            0x1000  $B/bootloader.bin \
+            0x8000  $B/partitions.bin \
+            0x40000 $B/firmware.bin
+
+      - name: Write build info
+        run: |
+          {
+            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'workflow_run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'platformio_environment=led_diag\n'
+            printf 'led_diag_full_flash_sha256='
+            sha256sum led-diag-full-flash-4MB.bin | cut -d ' ' -f 1
+          } > led-diag-build-info.txt
+
+      - name: Upload LED diagnostic firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: led-diag-full-flash-4MB
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            led-diag-full-flash-4MB.bin
+            led-diag-build-info.txt
