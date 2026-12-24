@@ -99,7 +99,6 @@ struct OledCfg {
 
 enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
 enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
-enum class LedWiringPattern : uint8_t { Serpentine = 0, Progressive = 1 };
 enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1 };
 enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
 
@@ -107,13 +106,10 @@ struct LedClockCfg {
   bool enabled = false;
   int8_t gpio = -1;
   uint8_t columns = 8;
-  uint8_t rows = 15;
+  uint8_t rows = 24;
   LedOrientation orientation = LedOrientation::Portrait;
   LedStartCorner startCorner = LedStartCorner::TopLeft;
-  LedWiringPattern wiringPattern = LedWiringPattern::Serpentine;
   bool reverseOrder = false;
-  uint16_t clockDurationSec = 15;
-  uint16_t dateDurationSec = 15;
   LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
   char scheduleStart[6] = "18:00";
   char scheduleEnd[6] = "06:00";
