@@ -77,6 +77,16 @@ uint32_t localDayKey(const tm& local) {
          static_cast<uint32_t>(local.tm_yday);
 }
 
+time_t lastDailyCutoff(const tm& local, int minuteOfDay) {
+  tm cutoff = local;
+  if (minuteOfDay < RelayStateLogic::RESTORE_CUTOFF_MINUTE) --cutoff.tm_mday;
+  cutoff.tm_hour = 7;
+  cutoff.tm_min = 0;
+  cutoff.tm_sec = 0;
+  cutoff.tm_isdst = -1;
+  return mktime(&cutoff);
+}
+
 bool readPersistedRelayState(PersistedRelayState& output, bool& found) {
   found = false;
   Preferences prefs;
@@ -196,35 +206,49 @@ void tick() {
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   if (timeValid && restorePending) {
     restorePending = false;
-    if (RelayStateLogic::shouldRestore(savedRelayStateValid && savedRelayState.overrideMask != 0,
-                                       savedRelayState.dayKey, dayKey, true, minuteOfDay)) {
-      for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
-        const uint8_t bit = static_cast<uint8_t>(1U << i);
-        State& state = st[i];
-        if (!state.enabled || (savedRelayState.overrideMask & bit) == 0) continue;
-        const bool wantedOn = (savedRelayState.stateMask & bit) != 0;
-        restored[i] = state.on != wantedOn;
-        drive(state, wantedOn);
-        state.manualOverride = true;
-        state.manualOverrideAt = static_cast<time_t>(savedRelayState.overrideAt[i]);
+    const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
+    bool expiredState = false;
+    bool restoredAny = false;
+    for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+      const uint8_t bit = static_cast<uint8_t>(1U << i);
+      if ((savedRelayState.overrideMask & bit) == 0) continue;
+      State& state = st[i];
+      const int64_t savedAt = savedRelayState.overrideAt[i];
+      if (!state.enabled ||
+          !RelayStateLogic::shouldRestore(savedRelayStateValid, savedAt, cutoffAt,
+                                          now, true, minuteOfDay)) {
+        expiredState = true;
+        continue;
       }
-      restoreCallback = changeCb;
-      Serial.printf("[relay] restored same-day manual state before 07:00 (mask=0x%02X)\n",
-                    savedRelayState.overrideMask);
-    } else {
+      const bool wantedOn = (savedRelayState.stateMask & bit) != 0;
+      restored[i] = state.on != wantedOn;
+      drive(state, wantedOn);
+      state.manualOverride = true;
+      state.manualOverrideAt = static_cast<time_t>(savedAt);
+      restoredAny = true;
+    }
+    if (expiredState || !restoredAny) {
       stateWritePending = true;
       statePersistRetryAtMs = 0;
-      Serial.println("[relay] saved state expired or outside restore window; keeping outputs OFF");
+    }
+    if (restoredAny) {
+      restoreCallback = changeCb;
+      Serial.printf("[relay] restored manual state before 07:00 (mask=0x%02X)\\n",
+                    savedRelayState.overrideMask);
+    } else {
+      Serial.println("[relay] saved manual state expired; keeping outputs OFF");
     }
   }
 
-  if (timeValid && minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE &&
-      cutoffCheckedDayKey != dayKey) {
-    cutoffCheckedDayKey = dayKey;
-    stateWritePending = true;
-    statePersistRetryAtMs = 0;
-  }
+  const bool clearAtDailyCutoff =
+      timeValid && minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE &&
+      cutoffCheckedDayKey != dayKey;
+  if (clearAtDailyCutoff) cutoffCheckedDayKey = dayKey;
   xSemaphoreGive(stateMutex);
+
+  if (clearAtDailyCutoff && !clearPersistedRelayState()) {
+    Serial.println("[relay] daily 07:00 state cleanup failed; next boot will still enforce cutoff");
+  }
 
   if (restoreCallback) {
     for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
@@ -277,19 +301,19 @@ void tick() {
   xSemaphoreGive(stateMutex);
 
   if (writeSnapshot) {
-    const bool withinWindow = RelayStateLogic::shouldPersist(timeValid, minuteOfDay);
-    const bool saved = withinWindow ? writePersistedRelayState(snapshot)
-                                    : clearPersistedRelayState();
+    const bool canPersist = RelayStateLogic::shouldPersist(timeValid, minuteOfDay);
+    const bool saved = canPersist ? writePersistedRelayState(snapshot)
+                                  : clearPersistedRelayState();
     if (!saved) {
       Serial.println("[relay] NVS state write failed; retrying in 5 seconds");
       xSemaphoreTake(stateMutex, portMAX_DELAY);
       stateWritePending = true;
       statePersistRetryAtMs = millis() + 5000UL;
       xSemaphoreGive(stateMutex);
-    } else if (withinWindow) {
-      Serial.printf("[relay] manual state persisted (mask=0x%02X)\n", snapshot.overrideMask);
+    } else if (snapshot.overrideMask != 0 && canPersist) {
+      Serial.printf("[relay] manual state persisted (mask=0x%02X)\\n", snapshot.overrideMask);
     } else {
-      Serial.println("[relay] persisted manual state cleared at/after 07:00");
+      Serial.println("[relay] persisted manual state cleared");
     }
   }
 }
