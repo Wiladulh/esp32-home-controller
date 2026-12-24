@@ -121,17 +121,20 @@ bool writePersistedRelayState(PersistedRelayState& value) {
   return written == sizeof(value);
 }
 
-PersistedRelayState makePersistedSnapshot(const tm& local, time_t now) {
+PersistedRelayState makePersistedSnapshot(bool timeValid, const tm& local, time_t now) {
   PersistedRelayState snapshot{};
-  snapshot.dayKey = localDayKey(local);
-  const int minuteOfDay = local.tm_hour * 60 + local.tm_min;
-  const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
+  if (timeValid) snapshot.dayKey = localDayKey(local);
+  const int minuteOfDay = timeValid ? local.tm_hour * 60 + local.tm_min : -1;
+  const time_t cutoffAt = timeValid ? lastDailyCutoff(local, minuteOfDay) : 0;
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     const State& state = st[i];
     if (!state.enabled || !state.manualOverride) continue;
-    const time_t savedAt = state.manualOverrideAt > 0 ? state.manualOverrideAt : now;
-    if (savedAt < cutoffAt || (state.manualOverrideAt == 0 &&
-                               minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE)) {
+    const time_t savedAt = timeValid
+        ? (state.manualOverrideAt > 0 ? state.manualOverrideAt : now)
+        : 0;
+    if (timeValid &&
+        (savedAt < cutoffAt || (state.manualOverrideAt == 0 &&
+                                minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE))) {
       continue;
     }
     const uint8_t bit = static_cast<uint8_t>(1U << i);
@@ -249,7 +252,16 @@ void tick() {
   const bool clearAtDailyCutoff =
       timeValid && minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE &&
       cutoffCheckedDayKey != dayKey;
-  if (clearAtDailyCutoff) cutoffCheckedDayKey = dayKey;
+  if (clearAtDailyCutoff) {
+    cutoffCheckedDayKey = dayKey;
+    restorePending = false;
+    for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+      st[i].manualOverride = false;
+      st[i].manualOverrideAt = 0;
+    }
+    stateWritePending = false;
+    statePersistRetryAtMs = 0;
+  }
   xSemaphoreGive(stateMutex);
 
   if (clearAtDailyCutoff && !clearPersistedRelayState()) {
@@ -296,10 +308,10 @@ void tick() {
   PersistedRelayState snapshot{};
   bool writeSnapshot = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
-  if (timeValid && stateWritePending &&
+  if (stateWritePending &&
       (statePersistRetryAtMs == 0 ||
        static_cast<int32_t>(nowMs - statePersistRetryAtMs) >= 0)) {
-    snapshot = makePersistedSnapshot(local, now);
+    snapshot = makePersistedSnapshot(timeValid, local, now);
     stateWritePending = false;
     statePersistRetryAtMs = 0;
     writeSnapshot = true;
@@ -307,16 +319,14 @@ void tick() {
   xSemaphoreGive(stateMutex);
 
   if (writeSnapshot) {
-    const bool canPersist = RelayStateLogic::shouldPersist(timeValid, minuteOfDay);
-    const bool saved = canPersist ? writePersistedRelayState(snapshot)
-                                  : clearPersistedRelayState();
+    const bool saved = writePersistedRelayState(snapshot);
     if (!saved) {
       Serial.println("[relay] NVS state write failed; retrying in 5 seconds");
       xSemaphoreTake(stateMutex, portMAX_DELAY);
       stateWritePending = true;
       statePersistRetryAtMs = millis() + 5000UL;
       xSemaphoreGive(stateMutex);
-    } else if (snapshot.overrideMask != 0 && canPersist) {
+    } else if (snapshot.overrideMask != 0) {
       Serial.printf("[relay] manual state persisted (mask=0x%02X)\n", snapshot.overrideMask);
     } else {
       Serial.println("[relay] persisted manual state cleared");
@@ -366,20 +376,6 @@ bool setAutomatic(uint8_t index, bool on) {
   xSemaphoreGive(stateMutex);
   if (changed && cb) cb(index, on);
   return enabled;
-}
-
-void clearManualOverrideAtBoundary(uint8_t index, time_t boundary) {
-  if (index >= MAX_RELAYS || !stateMutex) return;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  State& state = st[index];
-  if (RelayPolicy::shouldClearManualOverride(state.manualOverride,
-                                             state.manualOverrideAt, boundary)) {
-    state.manualOverride = false;
-    state.manualOverrideAt = 0;
-    stateWritePending = true;
-    statePersistRetryAtMs = 0;
-  }
-  xSemaphoreGive(stateMutex);
 }
 
 bool get(uint8_t index) {
