@@ -13,6 +13,9 @@ assert 'subscribeTopic("f" + n);' not in sub, "bare fN is no longer used and mus
 assert 'snprintf(suffix, sizeof(suffix), "r%u/set", index + 1);' in src, "relay state must publish on rN/set"
 assert 'snprintf(suffix, sizeof(suffix), "f%u/set", index);' in src, "fan state must publish on fN/set"
 assert "  if (retained) return;" in src, "retained messages must never execute as commands"
+assert "if (value < 0) return;" in src, "valid same-state relay commands must remain manual decisions"
+assert "Relay::get(index) == (value == 1)" not in src, "same-state MQTT relay commands must not be discarded"
+
 state_header = (root / "src" / "mqtt_state_queue.h").read_text(encoding="utf-8")
 assert "char suffix[16] = {};" in state_header, "state queue suffix must fit rN/set"
 
