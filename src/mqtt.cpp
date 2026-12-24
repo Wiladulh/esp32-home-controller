@@ -213,9 +213,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   if (isRelayCommand(rest, index)) {
     if (!Relay::isEnabled(index)) return;
     const int value = parseOnOff(d, dlen);
-    if (value < 0) return;
-    // Even a command matching the current physical output is an explicit manual
-    // decision. This matters while boot keeps outputs OFF pending NTP validation.
+    if (value < 0 || Relay::get(index) == (value == 1)) return;
     if (!commandAllowed(index)) {
       Serial.printf("[mqtt] command relay %u ignored: faster than %u ms\n", index + 1, COMMAND_MIN_INTERVAL_MS);
       return;
