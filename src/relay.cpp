@@ -52,6 +52,8 @@ PersistedRelayState savedRelayState{};
 bool savedRelayStateValid = false;
 bool restorePending = false;
 bool stateWritePending = false;
+bool manualChangedThisBoot[MAX_RELAYS]{};
+bool manualTimePending[MAX_RELAYS]{};
 uint32_t statePersistRetryAtMs = 0;
 uint32_t cutoffCheckedDayKey = 0;
 
@@ -123,22 +125,34 @@ bool writePersistedRelayState(PersistedRelayState& value) {
 
 PersistedRelayState makePersistedSnapshot(bool timeValid, const tm& local, time_t now) {
   PersistedRelayState snapshot{};
+  // Until NTP validates the saved snapshot, preserve untouched relay records when
+  // another relay is manually changed. Otherwise one early command would erase
+  // the other relays' pending restore data.
+  if (restorePending && savedRelayStateValid) snapshot = savedRelayState;
   if (timeValid) snapshot.dayKey = localDayKey(local);
   const int minuteOfDay = timeValid ? local.tm_hour * 60 + local.tm_min : -1;
   const time_t cutoffAt = timeValid ? lastDailyCutoff(local, minuteOfDay) : 0;
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     const State& state = st[i];
-    if (!state.enabled || !state.manualOverride) continue;
+    const uint8_t bit = static_cast<uint8_t>(1U << i);
+    if (!state.enabled) {
+      snapshot.overrideMask &= static_cast<uint8_t>(~bit);
+      snapshot.stateMask &= static_cast<uint8_t>(~bit);
+      snapshot.overrideAt[i] = 0;
+      continue;
+    }
+    if (!state.manualOverride) continue;
     const time_t savedAt = timeValid
         ? (state.manualOverrideAt > 0 ? state.manualOverrideAt : now)
         : 0;
-    if (timeValid &&
-        (savedAt < cutoffAt || (state.manualOverrideAt == 0 &&
-                                minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE))) {
+    if (timeValid && savedAt < cutoffAt) {
+      snapshot.overrideMask &= static_cast<uint8_t>(~bit);
+      snapshot.stateMask &= static_cast<uint8_t>(~bit);
+      snapshot.overrideAt[i] = 0;
       continue;
     }
-    const uint8_t bit = static_cast<uint8_t>(1U << i);
     snapshot.overrideMask |= bit;
+    snapshot.stateMask &= static_cast<uint8_t>(~bit);
     if (state.on) snapshot.stateMask |= bit;
     snapshot.overrideAt[i] = static_cast<int64_t>(savedAt);
   }
@@ -180,6 +194,8 @@ void begin() {
     state.gpio = relay.enabled ? relay.gpio : -1;
     state.button = relay.enabled ? relay.buttonGpio : -1;
     state.activeHigh = relay.activeHigh;
+    manualChangedThisBoot[i] = false;
+    manualTimePending[i] = false;
     if (state.gpio >= 0) {
       const bool level = !state.activeHigh;
       // Preload the GPIO output latch before enabling output mode to avoid a relay pulse.
@@ -213,8 +229,23 @@ void tick() {
   ChangeCb restoreCallback;
 
   xSemaphoreTake(stateMutex, portMAX_DELAY);
+
+  // A manual command issued before NTP is valid has no trustworthy wall-clock
+  // timestamp. Once NTP becomes valid, use the first trusted time as its effective
+  // timestamp so a command made during this boot is not immediately erased by the
+  // first 07:00 check. This is necessarily an approximation: its actual time is
+  // unknowable while the ESP32 has no valid clock.
+  if (timeValid) {
+    for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+      if (!manualTimePending[i]) continue;
+      st[i].manualOverrideAt = now;
+      manualTimePending[i] = false;
+      stateWritePending = true;
+      statePersistRetryAtMs = 0;
+    }
+  }
+
   if (timeValid && restorePending) {
-    restorePending = false;
     const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
     bool expiredState = false;
     bool restoredAny = false;
@@ -222,6 +253,17 @@ void tick() {
       const uint8_t bit = static_cast<uint8_t>(1U << i);
       if ((savedRelayState.overrideMask & bit) == 0) continue;
       State& state = st[i];
+
+      // A command made during this boot is newer than the persisted snapshot for
+      // that relay. Keep the live state and restore the other relays independently.
+      if (manualChangedThisBoot[i]) {
+        state.manualOverride = true;
+        if (state.manualOverrideAt == 0) state.manualOverrideAt = now;
+        stateWritePending = true;
+        statePersistRetryAtMs = 0;
+        continue;
+      }
+
       const int64_t savedAt = savedRelayState.overrideAt[i];
       if (!state.enabled ||
           !RelayStateLogic::shouldRestore(savedRelayStateValid, savedAt, cutoffAt,
@@ -236,7 +278,12 @@ void tick() {
       state.manualOverrideAt = static_cast<time_t>(savedAt);
       restoredAny = true;
     }
-    if (expiredState || !restoredAny) {
+    restorePending = false;
+    savedRelayStateValid = false;
+    savedRelayState = PersistedRelayState{};
+    for (uint8_t i = 0; i < MAX_RELAYS; ++i) manualChangedThisBoot[i] = false;
+
+    if (expiredState || (!restoredAny && !stateWritePending)) {
       stateWritePending = true;
       statePersistRetryAtMs = 0;
     }
@@ -245,7 +292,7 @@ void tick() {
       Serial.printf("[relay] restored manual state before 07:00 (mask=0x%02X)\n",
                     savedRelayState.overrideMask);
     } else {
-      Serial.println("[relay] saved manual state expired; keeping outputs OFF");
+      Serial.println("[relay] saved manual state expired or superseded; keeping safe output state");
     }
   }
 
@@ -255,11 +302,21 @@ void tick() {
   if (clearAtDailyCutoff) {
     cutoffCheckedDayKey = dayKey;
     restorePending = false;
+    bool keepManualState = false;
     for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
-      st[i].manualOverride = false;
-      st[i].manualOverrideAt = 0;
+      State& state = st[i];
+      const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
+      if (RelayStateLogic::shouldKeepManualOverrideAtCutoff(
+              state.manualOverride, state.manualOverrideAt, cutoffAt)) {
+        keepManualState = true;
+        continue;
+      }
+      state.manualOverride = false;
+      state.manualOverrideAt = 0;
     }
-    stateWritePending = false;
+    savedRelayStateValid = false;
+    savedRelayState = PersistedRelayState{};
+    stateWritePending = keepManualState;
     statePersistRetryAtMs = 0;
   }
   xSemaphoreGive(stateMutex);
@@ -291,9 +348,10 @@ void tick() {
         if (state.stable == LOW) {
           newState = !state.on;
           state.manualOverride = true;
-          state.manualOverrideAt = now;
+          state.manualOverrideAt = now >= MIN_VALID_EPOCH ? now : 0;
+          manualTimePending[i] = now < MIN_VALID_EPOCH;
+          manualChangedThisBoot[i] = restorePending;
           drive(state, newState);
-          restorePending = false;
           stateWritePending = true;
           statePersistRetryAtMs = 0;
           cb = changeCb;
@@ -340,9 +398,11 @@ bool set(uint8_t index, bool on) {
   bool changed = false;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   if (st[index].enabled) {
+    const time_t now = time(nullptr);
     st[index].manualOverride = true;
-    st[index].manualOverrideAt = time(nullptr);
-    restorePending = false;
+    st[index].manualOverrideAt = now >= MIN_VALID_EPOCH ? now : 0;
+    manualTimePending[index] = now < MIN_VALID_EPOCH;
+    manualChangedThisBoot[index] = restorePending;
     stateWritePending = true;
     statePersistRetryAtMs = 0;
     changed = st[index].on != on;
