@@ -124,14 +124,20 @@ bool writePersistedRelayState(PersistedRelayState& value) {
 PersistedRelayState makePersistedSnapshot(const tm& local, time_t now) {
   PersistedRelayState snapshot{};
   snapshot.dayKey = localDayKey(local);
+  const int minuteOfDay = local.tm_hour * 60 + local.tm_min;
+  const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     const State& state = st[i];
     if (!state.enabled || !state.manualOverride) continue;
+    const time_t savedAt = state.manualOverrideAt > 0 ? state.manualOverrideAt : now;
+    if (savedAt < cutoffAt || (state.manualOverrideAt == 0 &&
+                               minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE)) {
+      continue;
+    }
     const uint8_t bit = static_cast<uint8_t>(1U << i);
     snapshot.overrideMask |= bit;
     if (state.on) snapshot.stateMask |= bit;
-    snapshot.overrideAt[i] = static_cast<int64_t>(
-        state.manualOverrideAt > 0 ? state.manualOverrideAt : now);
+    snapshot.overrideAt[i] = static_cast<int64_t>(savedAt);
   }
   return snapshot;
 }
