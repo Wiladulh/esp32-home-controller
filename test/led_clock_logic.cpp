@@ -15,10 +15,11 @@ int main() {
   assert(!validDimensions(3, 3));
   assert(!validDimensions(2, 15));
 
+  assert(brightnessPercentToRaw(5) == 13);
   assert(brightnessPercentToRaw(25) == 64);
   assert(brightnessPercentToRaw(50) == 128);
   assert(brightnessPercentToRaw(100) == 255);
-  assert(brightnessPercentToRaw(0) == 64);
+  assert(brightnessPercentToRaw(0) == 13);
   assert(thermalCutoffReached(75.0f));
   assert(thermalCutoffReached(76.0f));
   assert(!thermalCutoffReached(74.9f));
