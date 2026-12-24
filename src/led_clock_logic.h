@@ -9,7 +9,7 @@ constexpr float THERMAL_CUTOFF_C = 75.0f;
 constexpr float THERMAL_RESET_C = 70.0f;
 
 inline uint8_t brightnessPercentToRaw(uint8_t percent) {
-  if (percent < 25) percent = 25;
+  if (percent < 5) percent = 5;
   if (percent > 100) percent = 100;
   return static_cast<uint8_t>((static_cast<uint16_t>(percent) * 255U + 50U) / 100U);
 }
@@ -29,23 +29,21 @@ inline bool validDimensions(uint8_t columns, uint8_t rows) {
 }
 
 inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscape,
-                      uint8_t startCorner = 0, uint8_t wiringPattern = 0,
-                      bool reverseOrder = false) {
+                      uint8_t startCorner = 0, bool reverseOrder = false) {
   const int logicalWidth = landscape ? rows : columns;
   const int logicalHeight = landscape ? columns : rows;
-  if (x < 0 || y < 0 || x >= logicalWidth || y >= logicalHeight ||
-      startCorner > 3 || wiringPattern > 1) return -1;
+  if (x < 0 || y < 0 || x >= logicalWidth || y >= logicalHeight || startCorner > 3) return -1;
 
-  int physicalX = landscape ? y : x;
-  int physicalY = landscape ? static_cast<int>(rows) - 1 - x : y;
+  // Progressive mapping copied from the physically verified Arduino sketch.
+  // Portrait: physical (x, y) = (x, y).
+  // Landscape: physical (x, y) = (columns - 1 - y, x).
+  int physicalX = landscape ? static_cast<int>(columns) - 1 - y : x;
+  int physicalY = landscape ? x : y;
 
-  // Corner describes where LED index 0 is physically mounted.
   if (startCorner == 1 || startCorner == 3) physicalX = static_cast<int>(columns) - 1 - physicalX;
   if (startCorner == 2 || startCorner == 3) physicalY = static_cast<int>(rows) - 1 - physicalY;
 
-  const int rowOffset = physicalY * columns;
-  const bool reverseRow = wiringPattern == 0 && (physicalY & 1);
-  int index = rowOffset + (reverseRow ? static_cast<int>(columns) - 1 - physicalX : physicalX);
+  int index = physicalY * columns + physicalX;
   if (reverseOrder) index = static_cast<int>(columns) * rows - 1 - index;
   return index;
 }

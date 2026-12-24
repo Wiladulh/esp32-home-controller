@@ -57,6 +57,13 @@ jobs:
             -o /tmp/ntc-logic
           /tmp/ntc-logic
 
+      - name: Test relay state persistence policy (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/relay_state_logic.cpp \
+            -o /tmp/relay-state-logic
+          /tmp/relay-state-logic
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

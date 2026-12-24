@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 5;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
 
@@ -22,7 +22,6 @@ std::unique_ptr<Adafruit_NeoPixel> pixels;
 LedClockCfg activeCfg;
 bool ready = false;
 uint32_t lastFrameMs = 0;
-uint32_t pageStartedMs = 0;
 int lastSecond = -1;
 int lastPage = -1;
 uint32_t appliedColor = 0;
@@ -34,8 +33,6 @@ bool thermalCutoffLatched = false;
 uint32_t thermalCoolSinceMs = 0;
 portMUX_TYPE thermalMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE controlMux = portMUX_INITIALIZER_UNLOCKED;
-
-enum class Page : uint8_t { Clock, Date };
 
 bool parseTime(const char* value, int& minutes) {
   if (!value || strlen(value) != 5 || value[2] != ':') return false;
@@ -158,8 +155,7 @@ void setPixel(int x, int y, uint32_t color) {
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   const int index = LedClockLogic::pixelIndex(
       activeCfg.columns, activeCfg.rows, x, y, landscape,
-      static_cast<uint8_t>(activeCfg.startCorner),
-      static_cast<uint8_t>(activeCfg.wiringPattern), activeCfg.reverseOrder);
+      static_cast<uint8_t>(activeCfg.startCorner), activeCfg.reverseOrder);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
@@ -168,69 +164,81 @@ void clearPixels() {
   pixels->clear();
 }
 
-const uint8_t DIGITS[10][5] = {
-  {0x07,0x05,0x05,0x05,0x07}, {0x02,0x06,0x02,0x02,0x07},
-  {0x07,0x01,0x07,0x04,0x07}, {0x07,0x01,0x07,0x01,0x07},
-  {0x05,0x05,0x07,0x01,0x01}, {0x07,0x04,0x07,0x01,0x07},
-  {0x07,0x04,0x07,0x05,0x07}, {0x07,0x01,0x02,0x02,0x02},
-  {0x07,0x05,0x07,0x05,0x07}, {0x07,0x05,0x07,0x01,0x07}
+const uint8_t FONT_4X5[10][5] = {
+  {0b1111, 0b1001, 0b1001, 0b1001, 0b1111},
+  {0b1100, 0b0100, 0b0100, 0b0100, 0b1111},
+  {0b1111, 0b0001, 0b1111, 0b1000, 0b1111},
+  {0b1111, 0b0001, 0b1111, 0b0001, 0b1111},
+  {0b1001, 0b1001, 0b1111, 0b0001, 0b0001},
+  {0b1111, 0b1000, 0b1111, 0b0001, 0b1111},
+  {0b1111, 0b1000, 0b1111, 0b1001, 0b1111},
+  {0b1111, 0b0001, 0b0010, 0b0100, 0b0100},
+  {0b1111, 0b1001, 0b1111, 0b1001, 0b1111},
+  {0b1111, 0b1001, 0b1111, 0b0001, 0b1111}
 };
 
-void drawDigit(int x, int y, int value, uint32_t color) {
+const uint8_t FONT_4X7[10][7] = {
+  {0b1111, 0b1001, 0b1001, 0b1001, 0b1001, 0b1001, 0b1111},
+  {0b1100, 0b0100, 0b0100, 0b0100, 0b0100, 0b0100, 0b1111},
+  {0b1111, 0b0001, 0b0001, 0b1111, 0b1000, 0b1000, 0b1111},
+  {0b1111, 0b0001, 0b0001, 0b1111, 0b0001, 0b0001, 0b1111},
+  {0b1001, 0b1001, 0b1001, 0b1111, 0b0001, 0b0001, 0b0001},
+  {0b1111, 0b1000, 0b1000, 0b1111, 0b0001, 0b0001, 0b1111},
+  {0b1111, 0b1000, 0b1000, 0b1111, 0b1001, 0b1001, 0b1111},
+  {0b1111, 0b0001, 0b0001, 0b0010, 0b0100, 0b0100, 0b0100},
+  {0b1111, 0b1001, 0b1001, 0b1111, 0b1001, 0b1001, 0b1111},
+  {0b1111, 0b1001, 0b1001, 0b1111, 0b0001, 0b0001, 0b1111}
+};
+
+void drawDigit4x5(int value, int x, int y, uint32_t color) {
   if (value < 0 || value > 9) return;
   for (int row = 0; row < 5; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      if (DIGITS[value][row] & (1U << (2 - col))) setPixel(x + col, y + row, color);
+    for (int col = 0; col < 4; ++col) {
+      if (FONT_4X5[value][row] & (0x08U >> col)) setPixel(x + col, y + row, color);
     }
   }
 }
 
-void drawPair(int y, int value, uint32_t color, int logicalWidth) {
-  const int tens = (value / 10) % 10;
-  const int ones = value % 10;
-  if (logicalWidth >= 7) {
-    const int x = (logicalWidth - 7) / 2;
-    drawDigit(x, y, tens, color);
-    drawDigit(x + 4, y, ones, color);
-  } else {
-    const int x = (logicalWidth - 3) / 2;
-    drawDigit(x, y, (millis() / 1000U & 1U) ? ones : tens, color);
+void drawDigit4x7(int value, int x, int y, uint32_t color) {
+  if (value < 0 || value > 9) return;
+  for (int row = 0; row < 7; ++row) {
+    for (int col = 0; col < 4; ++col) {
+      if (FONT_4X7[value][row] & (0x08U >> col)) setPixel(x + col, y + row, color);
+    }
   }
 }
 
-void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
-  const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
-  const int width = landscape ? activeCfg.rows : activeCfg.columns;
-  const int height = landscape ? activeCfg.columns : activeCfg.rows;
-  const int values[3] = {
-    datePage ? local.tm_mday : local.tm_hour,
-    datePage ? local.tm_mon + 1 : local.tm_min,
-    datePage ? (local.tm_year + 1900) % 100 : local.tm_sec
-  };
+void drawClock(const tm& local, uint32_t color) {
+  constexpr uint32_t RED_DOT = 0xFF0000;
+  const uint8_t h1 = static_cast<uint8_t>(local.tm_hour / 10);
+  const uint8_t h2 = static_cast<uint8_t>(local.tm_hour % 10);
+  const uint8_t m1 = static_cast<uint8_t>(local.tm_min / 10);
+  const uint8_t m2 = static_cast<uint8_t>(local.tm_min % 10);
+  const bool blink = (local.tm_sec % 2) == 0;
+
   clearPixels();
-  if (height >= 15) {
-    for (int i = 0; i < 3; ++i) drawPair(i * 5, values[i], color, width);
-  } else if (height >= 5) {
-    const int slot = static_cast<int>((millis() / 1000U) % 3U);
-    drawPair((height - 5) / 2, values[slot], color, width);
+  if (activeCfg.orientation == LedOrientation::Portrait) {
+    drawDigit4x5(h1, 2, 0, color);
+    drawDigit4x5(h2, 2, 6, color);
+    if (blink) {
+      setPixel(2, 11, RED_DOT);
+      setPixel(5, 11, RED_DOT);
+    }
+    drawDigit4x5(m1, 2, 13, color);
+    drawDigit4x5(m2, 2, 19, color);
   } else {
-    const int digit = static_cast<int>((millis() / 1000U) % 6U);
-    const int value = values[digit / 2];
-    drawDigit((width - 3) / 2, 0, digit & 1 ? value % 10 : value / 10, color);
+    drawDigit4x7(h1, 0, 1, color);
+    drawDigit4x7(h2, 5, 1, color);
+    if (blink) {
+      setPixel(10, 2, RED_DOT);
+      setPixel(11, 2, RED_DOT);
+      setPixel(10, 5, RED_DOT);
+      setPixel(11, 5, RED_DOT);
+    }
+    drawDigit4x7(m1, 13, 1, color);
+    drawDigit4x7(m2, 18, 1, color);
   }
 }
-
-uint32_t pageDuration(Page page) {
-  if (page == Page::Clock) return static_cast<uint32_t>(activeCfg.clockDurationSec) * 1000UL;
-  return static_cast<uint32_t>(activeCfg.dateDurationSec) * 1000UL;
-}
-
-Page nextPage(Page page) {
-  if (page == Page::Clock) return Page::Date;
-  return Page::Clock;
-}
-
-Page currentPage = Page::Clock;
 
 void render() {
   if (!pixels) return;
@@ -253,7 +261,7 @@ void render() {
   tm local{};
   const bool synced = now >= 1700000000 && localtime_r(&now, &local);
   if (synced) {
-    drawNumericPage(local, currentPage == Page::Date, color);
+    drawClock(local, color);
   } else {
     clearPixels();
   }
@@ -309,8 +317,6 @@ bool begin(const LedClockCfg& cfg) {
   pixels->show();
 
   ready = true;
-  currentPage = Page::Clock;
-  pageStartedMs = millis();
   lastSecond = -1;
   lastPage = -1;
   render();
@@ -331,19 +337,7 @@ void tick() {
     }
     return;
   }
-  if (lastPage == -2) {
-    currentPage = Page::Clock;
-    pageStartedMs = millis();
-    lastPage = -1;
-  }
-
   const uint32_t nowMs = millis();
-  if (nowMs - pageStartedMs >= pageDuration(currentPage)) {
-    currentPage = nextPage(currentPage);
-    pageStartedMs = nowMs;
-    lastPage = -1;
-  }
-
   const time_t now = time(nullptr);
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
@@ -351,12 +345,12 @@ void tick() {
   const uint8_t brightnessValue = effectiveBrightness();
   const bool colorChanged = color != appliedColor;
   const bool brightnessChanged = brightnessValue != appliedBrightness;
-  const bool pageChanged = static_cast<int>(currentPage) != lastPage;
+  const bool pageChanged = lastPage != 0;
   if (pageChanged || second != lastSecond || colorChanged || brightnessChanged ||
       nowMs - lastFrameMs >= 1000U) {
     render();
     lastSecond = second;
-    lastPage = static_cast<int>(currentPage);
+    lastPage = 0;
   }
 }
 
@@ -384,6 +378,14 @@ uint8_t brightness() {
   value = runtimeBrightness;
   portEXIT_CRITICAL(&controlMux);
   return value;
+}
+
+void dashboardControls(int& mode, uint32_t& color, uint8_t& brightnessValue) {
+  portENTER_CRITICAL(&controlMux);
+  mode = runtimeMode;
+  color = runtimeColor;
+  brightnessValue = runtimeBrightness;
+  portEXIT_CRITICAL(&controlMux);
 }
 
 uint8_t effectiveBrightness() {
@@ -415,7 +417,7 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
     return false;
   }
   if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
-    error = "brightness must be 25 to 100 percent";
+    error = "brightness must be 5 to 100 percent";
     return false;
   }
   portENTER_CRITICAL(&controlMux);

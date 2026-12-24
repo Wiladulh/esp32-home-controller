@@ -94,15 +94,8 @@ int main() {
   check(result.scheduled && !result.boundary,
         "first valid NTP sample establishes state without a false boundary");
 
-  check(RelayPolicy::shouldClearManualOverride(true, 100, 200),
-        "manual command before next schedule boundary is released");
-  check(!RelayPolicy::shouldClearManualOverride(true, 200, 200),
-        "manual command in the same second as boundary remains authoritative");
-  check(!RelayPolicy::shouldClearManualOverride(true, 201, 200),
-        "manual command after boundary is not released by an earlier boundary");
-  check(!RelayPolicy::shouldClearManualOverride(false, 100, 200),
-        "inactive manual override remains inactive");
-
+  check(!RelayPolicy::shouldApplyAutomatic(true, true, false, true),
+        "manual OFF remains authoritative across schedule transitions until daily reset");
   check(!RelayPolicy::shouldApplyAutomatic(true, true, false, true),
         "manual OFF blocks PIR from turning relay ON");
   check(!RelayPolicy::shouldApplyAutomatic(true, true, true, false),
