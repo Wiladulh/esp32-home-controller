@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 25;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 5;
 constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 constexpr uint32_t THERMAL_RESET_HOLD_MS = 30000UL;
 
@@ -380,6 +380,14 @@ uint8_t brightness() {
   return value;
 }
 
+void dashboardControls(int& mode, uint32_t& color, uint8_t& brightnessValue) {
+  portENTER_CRITICAL(&controlMux);
+  mode = runtimeMode;
+  color = runtimeColor;
+  brightnessValue = runtimeBrightness;
+  portEXIT_CRITICAL(&controlMux);
+}
+
 uint8_t effectiveBrightness() {
   if (activeCfg.thermalProtectionEnabled &&
       (isThermalCutoffLatched() || !thermalSensorReadyInternal())) return 0;
@@ -409,7 +417,7 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
     return false;
   }
   if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
-    error = "brightness must be 25 to 100 percent";
+    error = "brightness must be 5 to 100 percent";
     return false;
   }
   portENTER_CRITICAL(&controlMux);
