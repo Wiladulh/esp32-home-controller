@@ -10,7 +10,7 @@ inline bool shouldRestore(bool recordValid, int64_t savedAt,
                           int64_t lastCutoffAt, int64_t now,
                           bool timeValid, int minuteOfDay) {
   return recordValid && timeValid &&
-         minuteOfDay >= 0 && minuteOfDay < RESTORE_CUTOFF_MINUTE &&
+         minuteOfDay >= 0 &&
          (savedAt == 0 || (savedAt >= lastCutoffAt && savedAt <= now));
 }
 
