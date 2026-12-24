@@ -6,7 +6,7 @@
 int main() {
   using namespace LedClockLogic;
 
-  assert(validDimensions(8, 15));
+  assert(validDimensions(8, 24));
   assert(validDimensions(32, 8));
   assert(validDimensions(3, 5));
   assert(validDimensions(5, 3));
@@ -26,47 +26,47 @@ int main() {
   assert(thermalResetEligible(68.0f));
   assert(!thermalResetEligible(70.1f));
 
-  // Preserve the original top-left, row-serpentine mapping by default.
-  assert(pixelIndex(8, 15, 0, 0, false) == 0);
-  assert(pixelIndex(8, 15, 7, 0, false) == 7);
-  assert(pixelIndex(8, 15, 0, 1, false) == 15);
-  assert(pixelIndex(8, 15, 7, 1, false) == 8);
-  assert(pixelIndex(8, 15, -1, 0, false) == -1);
+  // The physically verified matrix uses progressive rows, never serpentine.
+  assert(pixelIndex(8, 24, 0, 0, false) == 0);
+  assert(pixelIndex(8, 24, 7, 0, false) == 7);
+  assert(pixelIndex(8, 24, 0, 1, false) == 8);
+  assert(pixelIndex(8, 24, 7, 1, false) == 15);
+  assert(pixelIndex(8, 24, -1, 0, false) == -1);
 
-  // Starting corner changes the physical origin without changing wiring.
-  assert(pixelIndex(8, 15, 0, 0, false, 0, 0, false) == 0);
-  assert(pixelIndex(8, 15, 0, 0, false, 1, 0, false) == 7);
-  assert(pixelIndex(8, 15, 0, 0, false, 2, 0, false) == 112);
-  assert(pixelIndex(8, 15, 0, 0, false, 3, 0, false) == 119);
+  // Landscape transform matches the supplied sketch: physical (7 - y, x).
+  assert(pixelIndex(8, 24, 0, 0, true) == 7);
+  assert(pixelIndex(8, 24, 0, 7, true) == 0);
+  assert(pixelIndex(8, 24, 1, 0, true) == 15);
+  assert(pixelIndex(8, 24, 23, 0, true) == 191);
+  assert(pixelIndex(8, 24, 23, 7, true) == 184);
 
-  // Progressive rows do not reverse every other row.
-  assert(pixelIndex(8, 15, 0, 1, false, 0, 0, false) == 15);
-  assert(pixelIndex(8, 15, 0, 1, false, 0, 1, false) == 8);
+  // Starting-corner transforms remain supported on top of progressive mapping.
+  assert(pixelIndex(8, 24, 0, 0, false, 0, false) == 0);
+  assert(pixelIndex(8, 24, 0, 0, false, 1, false) == 7);
+  assert(pixelIndex(8, 24, 0, 0, false, 2, false) == 184);
+  assert(pixelIndex(8, 24, 0, 0, false, 3, false) == 191);
 
-  // Reverse order is a final whole-chain reversal.
-  assert(pixelIndex(8, 15, 0, 0, false, 0, 0, true) == 119);
-  assert(pixelIndex(8, 15, 7, 14, false, 0, 0, true) == 0);
-  assert(pixelIndex(8, 15, 0, 0, false, 4, 0, false) == -1);
-  assert(pixelIndex(8, 15, 0, 0, false, 0, 2, false) == -1);
+  // Reverse order remains a final whole-chain reversal.
+  assert(pixelIndex(8, 24, 0, 0, false, 0, true) == 191);
+  assert(pixelIndex(8, 24, 7, 23, false, 0, true) == 0);
+  assert(pixelIndex(8, 24, 0, 0, false, 4, false) == -1);
 
-  // Every supported mapping must produce a unique in-range index in both orientations.
+  // Both orientations and all retained corner/reverse combinations are bijections.
   for (bool landscape : {false, true}) {
-    const int width = landscape ? 15 : 8;
-    const int height = landscape ? 8 : 15;
+    const int width = landscape ? 24 : 8;
+    const int height = landscape ? 8 : 24;
     for (uint8_t corner = 0; corner < 4; ++corner) {
-      for (uint8_t pattern = 0; pattern < 2; ++pattern) {
-        for (bool reverse : {false, true}) {
-          std::set<int> indices;
-          for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-              const int index = pixelIndex(8, 15, x, y, landscape, corner, pattern, reverse);
-              assert(index >= 0 && index < 120);
-              indices.insert(index);
-            }
+      for (bool reverse : {false, true}) {
+        std::set<int> indices;
+        for (int y = 0; y < height; ++y) {
+          for (int x = 0; x < width; ++x) {
+            const int index = pixelIndex(8, 24, x, y, landscape, corner, reverse);
+            assert(index >= 0 && index < 192);
+            indices.insert(index);
           }
-          assert(indices.size() == 120);
-          assert(*indices.begin() == 0 && *indices.rbegin() == 119);
         }
+        assert(indices.size() == 192);
+        assert(*indices.begin() == 0 && *indices.rbegin() == 191);
       }
     }
   }
