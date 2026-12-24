@@ -268,7 +268,7 @@ void tick() {
 
       // A command made during this boot is newer than the persisted snapshot for
       // that relay. Keep the live state and restore the other relays independently.
-      if (manualChangedThisBoot[i]) {
+      if (RelayStateLogic::shouldSkipPersistedRestore(true, manualChangedThisBoot[i])) {
         state.manualOverride = true;
         if (state.manualOverrideAt == 0) state.manualOverrideAt = now;
         stateWritePending = true;
