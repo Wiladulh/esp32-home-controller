@@ -380,6 +380,14 @@ uint8_t brightness() {
   return value;
 }
 
+void dashboardControls(int& mode, uint32_t& color, uint8_t& brightnessValue) {
+  portENTER_CRITICAL(&controlMux);
+  mode = runtimeMode;
+  color = runtimeColor;
+  brightnessValue = runtimeBrightness;
+  portEXIT_CRITICAL(&controlMux);
+}
+
 uint8_t effectiveBrightness() {
   if (activeCfg.thermalProtectionEnabled &&
       (isThermalCutoffLatched() || !thermalSensorReadyInternal())) return 0;
