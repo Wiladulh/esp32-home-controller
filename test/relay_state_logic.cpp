@@ -17,36 +17,39 @@ void check(bool condition, const char* name) {
 }
 
 int main() {
-  constexpr uint32_t today = 2026360;
-  constexpr uint32_t yesterday = 2026359;
+  constexpr int64_t yesterday0700 = 1766102400LL;
+  constexpr int64_t previous0600 = 1766098800LL;
+  constexpr int64_t previous2000 = 1766149200LL;
+  constexpr int64_t today0600 = 1766185200LL;
+  constexpr int64_t today0800 = 1766192400LL;
 
   check(RelayStateLogic::shouldPersist(true, 0),
         "state may persist at midnight when local time is valid");
-  check(RelayStateLogic::shouldPersist(true, 419),
-        "state may persist at 06:59");
-  check(!RelayStateLogic::shouldPersist(true, 420),
-        "state is not persisted from 07:00 onward");
-  check(!RelayStateLogic::shouldPersist(true, 1439),
-        "state is not persisted late in the day");
+  check(RelayStateLogic::shouldPersist(true, 1439),
+        "state may persist at 23:59");
   check(!RelayStateLogic::shouldPersist(false, 360),
         "state is not persisted before NTP time is valid");
   check(!RelayStateLogic::shouldPersist(true, -1),
         "invalid minute is rejected");
 
-  check(RelayStateLogic::shouldRestore(true, today, today, true, 0),
-        "same-day state restores after midnight");
-  check(RelayStateLogic::shouldRestore(true, today, today, true, 419),
-        "same-day state restores at 06:59");
-  check(!RelayStateLogic::shouldRestore(true, today, today, true, 420),
-        "same-day state does not restore at 07:00");
-  check(!RelayStateLogic::shouldRestore(true, yesterday, today, true, 360),
-        "yesterday state does not restore on a new day");
-  check(!RelayStateLogic::shouldRestore(true, today, today, false, 360),
+  check(RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
+                                       today0600, true, 360),
+        "last night's state restores before 07:00 next morning");
+  check(!RelayStateLogic::shouldRestore(true, previous0600, yesterday0700,
+                                        today0600, true, 360),
+        "state from before the previous 07:00 cutoff is expired");
+  check(!RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
+                                        today0800, true, 480),
+        "state does not restore at or after 07:00");
+  check(!RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
+                                        today0600, false, 360),
         "state does not restore until NTP time is valid");
-  check(!RelayStateLogic::shouldRestore(false, today, today, true, 360),
+  check(!RelayStateLogic::shouldRestore(false, previous2000, yesterday0700,
+                                        today0600, true, 360),
         "invalid saved record is rejected");
-  check(!RelayStateLogic::shouldRestore(true, today, today, true, -1),
-        "invalid restore minute is rejected");
+  check(!RelayStateLogic::shouldRestore(true, today0600, yesterday0700,
+                                        today0600 - 1, true, 360),
+        "future-dated saved state is rejected");
 
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";
