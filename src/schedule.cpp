@@ -32,9 +32,6 @@ void tick() {
         relay.schedule.enabled, relay.schedule.on, relay.schedule.off,
         relay.humanDetector.enabled, presenceActive, now, states[i]);
 
-    if (result.boundary) {
-      Relay::clearManualOverrideAtBoundary(i, result.boundaryAt);
-    }
     if (result.shouldApply) {
       const bool before = Relay::get(i);
       Relay::setAutomatic(i, result.automaticOn);
