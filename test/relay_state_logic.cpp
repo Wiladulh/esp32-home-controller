@@ -8,9 +8,9 @@ int failures = 0;
 
 void check(bool condition, const char* name) {
   if (condition) {
-    std::cout << "PASS: " << name << '\\n';
+    std::cout << "PASS: " << name << '\n';
   } else {
-    std::cerr << "FAIL: " << name << '\\n';
+    std::cerr << "FAIL: " << name << '\n';
     ++failures;
   }
 }
@@ -49,9 +49,9 @@ int main() {
         "invalid restore minute is rejected");
 
   if (failures != 0) {
-    std::cerr << failures << " test(s) failed\\n";
+    std::cerr << failures << " test(s) failed\n";
     return 1;
   }
-  std::cout << "All relay state persistence tests passed\\n";
+  std::cout << "All relay state persistence tests passed\n";
   return 0;
 }
