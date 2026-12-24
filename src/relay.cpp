@@ -475,6 +475,14 @@ bool isEnabled(uint8_t index) {
   return value;
 }
 
+bool manualOverrideActive(uint8_t index) {
+  if (index >= MAX_RELAYS || !stateMutex) return false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  const bool value = st[index].manualOverride;
+  xSemaphoreGive(stateMutex);
+  return value;
+}
+
 void onChange(ChangeCb cb) {
   if (!stateMutex) return;
   xSemaphoreTake(stateMutex, portMAX_DELAY);
