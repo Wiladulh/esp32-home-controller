@@ -29,9 +29,14 @@ int main() {
   check(!RelayStateLogic::shouldRestore(true, previous0600, yesterday0700,
                                         today0600, true, 360),
         "state from before the previous 07:00 cutoff is expired");
-  check(!RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
+  constexpr int64_t today0700 = today0800 - 3600;
+  constexpr int64_t today0900 = today0800 + 3600;
+  check(!RelayStateLogic::shouldRestore(true, previous2000, today0700,
                                         today0800, true, 480),
-        "state does not restore at or after 07:00");
+        "previous day's manual state is expired after today's 07:00 cutoff");
+  check(RelayStateLogic::shouldRestore(true, today0800, today0700,
+                                       today0900, true, 540),
+        "manual state created after 07:00 restores after a same-day restart");
   check(!RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
                                         today0600, false, 360),
         "state waits for valid local time before restore");
