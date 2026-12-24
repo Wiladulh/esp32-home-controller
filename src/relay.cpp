@@ -303,7 +303,7 @@ void tick() {
     }
     if (restoredAny) {
       restoreCallback = changeCb;
-      Serial.printf("[relay] restored manual state before 07:00 (mask=0x%02X)\n",
+      Serial.printf("[relay] restored valid manual state (mask=0x%02X)\n",
                     savedOverrideMask);
     } else {
       Serial.println("[relay] saved manual state expired or superseded; keeping safe output state");
