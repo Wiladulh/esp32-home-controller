@@ -220,6 +220,35 @@ void drawNumericPage(const tm& local, bool datePage, uint32_t color) {
   }
 }
 
+// Landscape 24x8 (or wider): HH:MM only, 4x7 font, red colon that blinks every second.
+bool horizontalClockActive() {
+  return LedClockLogic::horizontalClockFits(
+      activeCfg.columns, activeCfg.rows, activeCfg.orientation == LedOrientation::Landscape);
+}
+
+void drawHorizontalClock(const tm& local, uint32_t color) {
+  constexpr uint32_t COLON_COLOR = 0xFF0000;
+  const int digits[4] = {local.tm_hour / 10, local.tm_hour % 10, local.tm_min / 10, local.tm_min % 10};
+  const int xs[4] = {LedClockLogic::CLOCK_X_HOUR_TENS, LedClockLogic::CLOCK_X_HOUR_ONES,
+                     LedClockLogic::CLOCK_X_MIN_TENS, LedClockLogic::CLOCK_X_MIN_ONES};
+  clearPixels();
+  for (int i = 0; i < 4; ++i) {
+    for (int row = 0; row < LedClockLogic::CLOCK_GLYPH_H; ++row) {
+      for (int col = 0; col < LedClockLogic::CLOCK_GLYPH_W; ++col) {
+        if (LedClockLogic::clockGlyphPixel(digits[i], row, col)) {
+          setPixel(xs[i] + col, LedClockLogic::CLOCK_Y_TOP + row, color);
+        }
+      }
+    }
+  }
+  if (local.tm_sec % 2 == 0) {
+    for (int dx = 0; dx < 2; ++dx) {
+      setPixel(LedClockLogic::CLOCK_X_COLON + dx, LedClockLogic::CLOCK_Y_COLON_A, COLON_COLOR);
+      setPixel(LedClockLogic::CLOCK_X_COLON + dx, LedClockLogic::CLOCK_Y_COLON_B, COLON_COLOR);
+    }
+  }
+}
+
 uint32_t pageDuration(Page page) {
   if (page == Page::Clock) return static_cast<uint32_t>(activeCfg.clockDurationSec) * 1000UL;
   return static_cast<uint32_t>(activeCfg.dateDurationSec) * 1000UL;
@@ -252,7 +281,9 @@ void render() {
   const time_t now = time(nullptr);
   tm local{};
   const bool synced = now >= 1700000000 && localtime_r(&now, &local);
-  if (synced) {
+  if (synced && horizontalClockActive()) {
+    drawHorizontalClock(local, color);
+  } else if (synced) {
     drawNumericPage(local, currentPage == Page::Date, color);
   } else {
     clearPixels();
@@ -338,7 +369,7 @@ void tick() {
   }
 
   const uint32_t nowMs = millis();
-  if (nowMs - pageStartedMs >= pageDuration(currentPage)) {
+  if (!horizontalClockActive() && nowMs - pageStartedMs >= pageDuration(currentPage)) {
     currentPage = nextPage(currentPage);
     pageStartedMs = nowMs;
     lastPage = -1;

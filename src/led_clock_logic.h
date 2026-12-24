@@ -50,6 +50,46 @@ inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscap
   return index;
 }
 
+// Horizontal HH:MM layout for the landscape frame (24 columns x 8 rows, Progressive wiring,
+// start corner 3). Verified on hardware with the standalone clock sketch. Bit 3 = leftmost column.
+constexpr uint8_t CLOCK_GLYPH_W = 4;
+constexpr uint8_t CLOCK_GLYPH_H = 7;
+constexpr uint8_t CLOCK_GLYPH_4X7[10][7] = {
+  {0x0F, 0x09, 0x09, 0x09, 0x09, 0x09, 0x0F},  // 0
+  {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0F},  // 1
+  {0x0F, 0x01, 0x01, 0x0F, 0x08, 0x08, 0x0F},  // 2
+  {0x0F, 0x01, 0x01, 0x0F, 0x01, 0x01, 0x0F},  // 3
+  {0x09, 0x09, 0x09, 0x0F, 0x01, 0x01, 0x01},  // 4
+  {0x0F, 0x08, 0x08, 0x0F, 0x01, 0x01, 0x0F},  // 5
+  {0x0F, 0x08, 0x08, 0x0F, 0x09, 0x09, 0x0F},  // 6
+  {0x0F, 0x01, 0x01, 0x02, 0x04, 0x04, 0x04},  // 7
+  {0x0F, 0x09, 0x09, 0x0F, 0x09, 0x09, 0x0F},  // 8
+  {0x0F, 0x09, 0x09, 0x0F, 0x01, 0x01, 0x0F},  // 9
+};
+
+// Column of each HH:MM glyph and the two colon columns. Sketch positions, 24-column frame.
+constexpr uint8_t CLOCK_X_HOUR_TENS = 0;
+constexpr uint8_t CLOCK_X_HOUR_ONES = 5;
+constexpr uint8_t CLOCK_X_COLON = 10;   // colon is 2 px wide: columns 10 and 11
+constexpr uint8_t CLOCK_X_MIN_TENS = 13;
+constexpr uint8_t CLOCK_X_MIN_ONES = 18;
+constexpr uint8_t CLOCK_Y_TOP = 1;      // first glyph row
+constexpr uint8_t CLOCK_Y_COLON_A = 2;  // colon dot rows
+constexpr uint8_t CLOCK_Y_COLON_B = 5;
+
+inline bool clockGlyphPixel(int digit, int row, int col) {
+  if (digit < 0 || digit > 9 || row < 0 || row >= CLOCK_GLYPH_H || col < 0 || col >= CLOCK_GLYPH_W) {
+    return false;
+  }
+  return (CLOCK_GLYPH_4X7[digit][row] >> (CLOCK_GLYPH_W - 1 - col)) & 1U;
+}
+
+// The horizontal HH:MM layout needs a landscape frame at least 22 columns wide and 8 rows tall.
+inline bool horizontalClockFits(uint8_t columns, uint8_t rows, bool landscape) {
+  if (!landscape) return false;
+  return static_cast<int>(rows) >= 22 && static_cast<int>(columns) >= 8;
+}
+
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {
   if (currentMinute < 0 || currentMinute >= 1440 ||
       startMinute < 0 || startMinute >= 1440 ||

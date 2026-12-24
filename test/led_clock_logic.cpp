@@ -83,5 +83,29 @@ int main() {
   assert(scheduleAllows(1019, 480, 1020));
   assert(!scheduleAllows(1020, 480, 1020));
   assert(!scheduleAllows(100, 100, 100));
+
+  // Horizontal HH:MM clock: landscape 8x24 with Progressive wiring and start corner 3 must
+  // give index = x*8 + (7-y), the mapping of the verified standalone sketch.
+  for (int y = 0; y < 8; ++y) {
+    for (int x = 0; x < 24; ++x) {
+      assert(pixelIndex(8, 24, x, y, true, 3, 1, false) == x * 8 + (7 - y));
+    }
+  }
+  assert(horizontalClockFits(8, 24, true));
+  assert(!horizontalClockFits(8, 24, false));
+  assert(!horizontalClockFits(8, 15, true));
+
+  // Glyph bitmaps: spot checks against the sketch, and nothing outside the 4x7 box.
+  assert(clockGlyphPixel(8, 0, 0) && clockGlyphPixel(8, 0, 3));
+  assert(clockGlyphPixel(1, 0, 0) && clockGlyphPixel(1, 0, 1) && !clockGlyphPixel(1, 0, 2));
+  assert(clockGlyphPixel(7, 1, 3) && !clockGlyphPixel(7, 1, 0));
+  assert(!clockGlyphPixel(8, 0, 4) && !clockGlyphPixel(10, 0, 0) && !clockGlyphPixel(8, 7, 0));
+
+  // Clock columns must fit in 24 and must not overlap: digits at 0,5,13,18 (4 wide), colon at 10-11.
+  assert(CLOCK_X_HOUR_ONES >= CLOCK_X_HOUR_TENS + CLOCK_GLYPH_W);
+  assert(CLOCK_X_COLON >= CLOCK_X_HOUR_ONES + CLOCK_GLYPH_W);
+  assert(CLOCK_X_MIN_TENS >= CLOCK_X_COLON + 2);
+  assert(CLOCK_X_MIN_ONES >= CLOCK_X_MIN_TENS + CLOCK_GLYPH_W);
+  assert(CLOCK_X_MIN_ONES + CLOCK_GLYPH_W <= 24);
   return 0;
 }
