@@ -96,7 +96,7 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
 - Columns, Rows, data GPIO, orientation, starting corner, and reverse order are configurable without reflashing.
 - Clock shows HH:MM only, with no seconds or date.
-- Clock and date pages alternate with their independently configured durations.
+- Clock remains on the configured LED matrix; no date-page rotation is present.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
 - Schedule turns LEDs off outside active hours, including overnight ranges.
 - LED Clock and OLED work concurrently with non-conflicting GPIOs.
