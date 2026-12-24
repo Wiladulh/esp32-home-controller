@@ -141,6 +141,10 @@ PersistedRelayState makePersistedSnapshot(bool timeValid, const tm& local, time_
       snapshot.overrideAt[i] = 0;
       continue;
     }
+    if (restorePending && savedRelayStateValid &&
+        (savedRelayState.overrideMask & bit) != 0 && !manualChangedThisBoot[i]) {
+      continue;  // retain this untouched relay's original persisted state
+    }
     if (!state.manualOverride) continue;
     const time_t savedAt = timeValid
         ? (state.manualOverrideAt > 0 ? state.manualOverrideAt : now)
@@ -196,6 +200,13 @@ void begin() {
     state.activeHigh = relay.activeHigh;
     manualChangedThisBoot[i] = false;
     manualTimePending[i] = false;
+    if (recordValid && state.enabled &&
+        (loaded.overrideMask & static_cast<uint8_t>(1U << i)) != 0) {
+      // Keep automation from overriding a persisted manual decision while NTP is
+      // unavailable. The physical output remains OFF until the saved state is validated.
+      state.manualOverride = true;
+      state.manualOverrideAt = static_cast<time_t>(loaded.overrideAt[i]);
+    }
     if (state.gpio >= 0) {
       const bool level = !state.activeHigh;
       // Preload the GPIO output latch before enabling output mode to avoid a relay pulse.
@@ -269,6 +280,8 @@ void tick() {
       if (!state.enabled ||
           !RelayStateLogic::shouldRestore(savedRelayStateValid, savedAt, cutoffAt,
                                           now, true, minuteOfDay)) {
+        state.manualOverride = false;
+        state.manualOverrideAt = 0;
         expiredState = true;
         continue;
       }
