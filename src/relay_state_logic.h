@@ -20,4 +20,9 @@ inline bool shouldKeepManualOverrideAtCutoff(bool manualOverride,
   return manualOverride && overrideAt >= cutoffAt;
 }
 
+inline bool shouldSkipPersistedRestore(bool hasSavedState,
+                                       bool manualChangedThisBoot) {
+  return hasSavedState && manualChangedThisBoot;
+}
+
 }  // namespace RelayStateLogic
