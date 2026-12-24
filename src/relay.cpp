@@ -1,13 +1,24 @@
 #include "relay.h"
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
-#include "config.h"
-#include "relay_policy.h"
+
+#include <Preferences.h>
+#include <stddef.h>
+#include <string.h>
 #include <time.h>
 #include <driver/gpio.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
+#include "config.h"
+#include "relay_policy.h"
+#include "relay_state_logic.h"
 
 namespace {
 constexpr uint32_t DEBOUNCE_MS = 40;
+constexpr time_t MIN_VALID_EPOCH = 1700000000;
+constexpr uint32_t RELAY_STATE_MAGIC = 0x52535431UL;
+constexpr uint16_t RELAY_STATE_VERSION = 1;
+constexpr char RELAY_STATE_NAMESPACE[] = "relaystate";
+constexpr char RELAY_STATE_KEY[] = "state";
 
 struct State {
   bool on = false;
@@ -22,15 +33,104 @@ struct State {
   uint32_t lastChangeMs = 0;
 };
 
+struct PersistedRelayState {
+  uint32_t magic = RELAY_STATE_MAGIC;
+  uint32_t dayKey = 0;
+  uint8_t stateMask = 0;
+  uint8_t overrideMask = 0;
+  uint16_t version = RELAY_STATE_VERSION;
+  int64_t overrideAt[MAX_RELAYS]{};
+  uint32_t checksum = 0;
+};
+
+static_assert(sizeof(PersistedRelayState) <= 128, "relay state blob unexpectedly large");
+
 State st[MAX_RELAYS];
 Relay::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
+PersistedRelayState savedRelayState{};
+bool savedRelayStateValid = false;
+bool restorePending = false;
+bool stateWritePending = false;
+uint32_t statePersistRetryAtMs = 0;
+uint32_t cutoffCheckedDayKey = 0;
 
-void drive(State& s, bool on) {
-  s.on = on;
-  if (s.gpio < 0) return;
-  const bool level = (on == s.activeHigh);
-  digitalWrite(s.gpio, level ? HIGH : LOW);
+uint32_t relayStateChecksum(const PersistedRelayState& value) {
+  const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+  uint32_t hash = 2166136261UL;
+  for (size_t i = 0; i < offsetof(PersistedRelayState, checksum); ++i) {
+    hash ^= bytes[i];
+    hash *= 16777619UL;
+  }
+  return hash;
+}
+
+bool validPersistedRelayState(const PersistedRelayState& value) {
+  return value.magic == RELAY_STATE_MAGIC &&
+         value.version == RELAY_STATE_VERSION &&
+         value.overrideMask != 0 &&
+         value.checksum == relayStateChecksum(value);
+}
+
+uint32_t localDayKey(const tm& local) {
+  return static_cast<uint32_t>(local.tm_year + 1900) * 1000UL +
+         static_cast<uint32_t>(local.tm_yday);
+}
+
+bool readPersistedRelayState(PersistedRelayState& output, bool& found) {
+  found = false;
+  Preferences prefs;
+  if (!prefs.begin(RELAY_STATE_NAMESPACE, true)) return false;
+
+  found = prefs.isKey(RELAY_STATE_KEY);
+  bool valid = false;
+  if (found && prefs.getBytesLength(RELAY_STATE_KEY) == sizeof(output)) {
+    valid = prefs.getBytes(RELAY_STATE_KEY, &output, sizeof(output)) == sizeof(output) &&
+            validPersistedRelayState(output);
+  }
+  prefs.end();
+  return valid;
+}
+
+bool clearPersistedRelayState() {
+  Preferences prefs;
+  if (!prefs.begin(RELAY_STATE_NAMESPACE, false)) return false;
+  const bool cleared = !prefs.isKey(RELAY_STATE_KEY) || prefs.remove(RELAY_STATE_KEY);
+  prefs.end();
+  return cleared;
+}
+
+bool writePersistedRelayState(PersistedRelayState& value) {
+  if (value.overrideMask == 0) return clearPersistedRelayState();
+  value.checksum = relayStateChecksum(value);
+
+  Preferences prefs;
+  if (!prefs.begin(RELAY_STATE_NAMESPACE, false)) return false;
+  const size_t written = prefs.putBytes(RELAY_STATE_KEY, &value, sizeof(value));
+  prefs.end();
+  return written == sizeof(value);
+}
+
+PersistedRelayState makePersistedSnapshot(const tm& local, time_t now) {
+  PersistedRelayState snapshot{};
+  snapshot.dayKey = localDayKey(local);
+  for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+    const State& state = st[i];
+    if (!state.enabled || !state.manualOverride) continue;
+    const uint8_t bit = static_cast<uint8_t>(1U << i);
+    snapshot.overrideMask |= bit;
+    if (state.on) snapshot.stateMask |= bit;
+    snapshot.overrideAt[i] = static_cast<int64_t>(
+        state.manualOverrideAt > 0 ? state.manualOverrideAt : now);
+  }
+  return snapshot;
+}
+
+void drive(State& state, bool on) {
+  state.on = on;
+  if (state.gpio < 0) return;
+  const bool level = (on == state.activeHigh);
+  digitalWrite(state.gpio, level ? HIGH : LOW);
 }
 }  // namespace
 
@@ -39,36 +139,99 @@ namespace Relay {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
+
+  PersistedRelayState loaded{};
+  bool recordFound = false;
+  const bool recordValid = readPersistedRelayState(loaded, recordFound);
+
   xSemaphoreTake(stateMutex, portMAX_DELAY);
+  savedRelayState = loaded;
+  savedRelayStateValid = recordValid;
+  restorePending = recordValid;
+  stateWritePending = recordFound && !recordValid;
+  statePersistRetryAtMs = 0;
+  cutoffCheckedDayKey = 0;
+
   const AppConfig& cfg = Config::ref();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
-    State& s = st[i];
-    const RelayCfg& r = cfg.relays[i];
-    s = State{};
-    s.enabled = r.enabled;
-    s.gpio = r.enabled ? r.gpio : -1;
-    s.button = r.enabled ? r.buttonGpio : -1;
-    s.activeHigh = r.activeHigh;
-    if (s.gpio >= 0) {
-      const bool level = !s.activeHigh;
-      // Preload the GPIO output latch before enabling output mode. This avoids
-      // both Arduino's digitalWrite-before-pinMode warning and a relay pulse
-      // while the pin changes from input to output. Relays always boot OFF.
-      gpio_set_level(static_cast<gpio_num_t>(s.gpio), level ? 1 : 0);
-      pinMode(s.gpio, OUTPUT);
+    State& state = st[i];
+    const RelayCfg& relay = cfg.relays[i];
+    state = State{};
+    state.enabled = relay.enabled;
+    state.gpio = relay.enabled ? relay.gpio : -1;
+    state.button = relay.enabled ? relay.buttonGpio : -1;
+    state.activeHigh = relay.activeHigh;
+    if (state.gpio >= 0) {
+      const bool level = !state.activeHigh;
+      // Preload the GPIO output latch before enabling output mode to avoid a relay pulse.
+      gpio_set_level(static_cast<gpio_num_t>(state.gpio), level ? 1 : 0);
+      pinMode(state.gpio, OUTPUT);
     }
-    if (s.button >= 0) {
-      pinMode(s.button, INPUT_PULLUP);
-      s.lastRaw = digitalRead(s.button);
-      s.stable = s.lastRaw;
+    if (state.button >= 0) {
+      pinMode(state.button, INPUT_PULLUP);
+      state.lastRaw = digitalRead(state.button);
+      state.stable = state.lastRaw;
     }
   }
   xSemaphoreGive(stateMutex);
+
+  Serial.printf("[relay] initialized; saved manual state %s\n",
+                recordValid ? "available for same-day restore" :
+                (recordFound ? "invalid and scheduled for cleanup" : "not found"));
 }
 
 void tick() {
   if (!stateMutex) return;
-  const uint32_t now = millis();
+
+  const uint32_t nowMs = millis();
+  const time_t now = time(nullptr);
+  tm local{};
+  const bool timeValid = now >= MIN_VALID_EPOCH && localtime_r(&now, &local) != nullptr;
+  const int minuteOfDay = timeValid ? local.tm_hour * 60 + local.tm_min : -1;
+  const uint32_t dayKey = timeValid ? localDayKey(local) : 0;
+
+  bool restored[MAX_RELAYS]{};
+  ChangeCb restoreCallback;
+
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  if (timeValid && restorePending) {
+    restorePending = false;
+    if (RelayStateLogic::shouldRestore(savedRelayStateValid && savedRelayState.overrideMask != 0,
+                                       savedRelayState.dayKey, dayKey, true, minuteOfDay)) {
+      for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+        const uint8_t bit = static_cast<uint8_t>(1U << i);
+        State& state = st[i];
+        if (!state.enabled || (savedRelayState.overrideMask & bit) == 0) continue;
+        const bool wantedOn = (savedRelayState.stateMask & bit) != 0;
+        restored[i] = state.on != wantedOn;
+        drive(state, wantedOn);
+        state.manualOverride = true;
+        state.manualOverrideAt = static_cast<time_t>(savedRelayState.overrideAt[i]);
+      }
+      restoreCallback = changeCb;
+      Serial.printf("[relay] restored same-day manual state before 07:00 (mask=0x%02X)\n",
+                    savedRelayState.overrideMask);
+    } else {
+      stateWritePending = true;
+      statePersistRetryAtMs = 0;
+      Serial.println("[relay] saved state expired or outside restore window; keeping outputs OFF");
+    }
+  }
+
+  if (timeValid && minuteOfDay >= RelayStateLogic::RESTORE_CUTOFF_MINUTE &&
+      cutoffCheckedDayKey != dayKey) {
+    cutoffCheckedDayKey = dayKey;
+    stateWritePending = true;
+    statePersistRetryAtMs = 0;
+  }
+  xSemaphoreGive(stateMutex);
+
+  if (restoreCallback) {
+    for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
+      if (restored[i]) restoreCallback(i, get(i));
+    }
+  }
+
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     ChangeCb cb;
     bool changed = false;
@@ -79,15 +242,18 @@ void tick() {
       const bool raw = digitalRead(state.button);
       if (raw != state.lastRaw) {
         state.lastRaw = raw;
-        state.lastChangeMs = now;
+        state.lastChangeMs = nowMs;
       }
-      if (raw != state.stable && now - state.lastChangeMs >= DEBOUNCE_MS) {
+      if (raw != state.stable && nowMs - state.lastChangeMs >= DEBOUNCE_MS) {
         state.stable = raw;
         if (state.stable == LOW) {
           newState = !state.on;
           state.manualOverride = true;
-          state.manualOverrideAt = time(nullptr);
+          state.manualOverrideAt = now;
           drive(state, newState);
+          restorePending = false;
+          stateWritePending = true;
+          statePersistRetryAtMs = 0;
           cb = changeCb;
           changed = true;
         }
@@ -95,6 +261,36 @@ void tick() {
     }
     xSemaphoreGive(stateMutex);
     if (changed && cb) cb(i, newState);
+  }
+
+  PersistedRelayState snapshot{};
+  bool writeSnapshot = false;
+  xSemaphoreTake(stateMutex, portMAX_DELAY);
+  if (timeValid && stateWritePending &&
+      (statePersistRetryAtMs == 0 ||
+       static_cast<int32_t>(nowMs - statePersistRetryAtMs) >= 0)) {
+    snapshot = makePersistedSnapshot(local, now);
+    stateWritePending = false;
+    statePersistRetryAtMs = 0;
+    writeSnapshot = true;
+  }
+  xSemaphoreGive(stateMutex);
+
+  if (writeSnapshot) {
+    const bool withinWindow = RelayStateLogic::shouldPersist(timeValid, minuteOfDay);
+    const bool saved = withinWindow ? writePersistedRelayState(snapshot)
+                                    : clearPersistedRelayState();
+    if (!saved) {
+      Serial.println("[relay] NVS state write failed; retrying in 5 seconds");
+      xSemaphoreTake(stateMutex, portMAX_DELAY);
+      stateWritePending = true;
+      statePersistRetryAtMs = millis() + 5000UL;
+      xSemaphoreGive(stateMutex);
+    } else if (withinWindow) {
+      Serial.printf("[relay] manual state persisted (mask=0x%02X)\n", snapshot.overrideMask);
+    } else {
+      Serial.println("[relay] persisted manual state cleared at/after 07:00");
+    }
   }
 }
 
@@ -106,6 +302,9 @@ bool set(uint8_t index, bool on) {
   if (st[index].enabled) {
     st[index].manualOverride = true;
     st[index].manualOverrideAt = time(nullptr);
+    restorePending = false;
+    stateWritePending = true;
+    statePersistRetryAtMs = 0;
     changed = st[index].on != on;
     if (changed) {
       drive(st[index], on);
@@ -147,6 +346,8 @@ void clearManualOverrideAtBoundary(uint8_t index, time_t boundary) {
                                              state.manualOverrideAt, boundary)) {
     state.manualOverride = false;
     state.manualOverrideAt = 0;
+    stateWritePending = true;
+    statePersistRetryAtMs = 0;
   }
   xSemaphoreGive(stateMutex);
 }
