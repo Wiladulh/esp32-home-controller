@@ -360,7 +360,14 @@ void tick() {
       if (raw != state.stable && nowMs - state.lastChangeMs >= DEBOUNCE_MS) {
         state.stable = raw;
         if (state.stable == LOW) {
-          newState = !state.on;
+          bool logicalCurrent = state.on;
+          const uint8_t relayBit = static_cast<uint8_t>(1U << i);
+          if (restorePending && savedRelayStateValid &&
+              (savedRelayState.overrideMask & relayBit) != 0 &&
+              !manualChangedThisBoot[i]) {
+            logicalCurrent = (savedRelayState.stateMask & relayBit) != 0;
+          }
+          newState = !logicalCurrent;
           state.manualOverride = true;
           state.manualOverrideAt = now >= MIN_VALID_EPOCH ? now : 0;
           manualTimePending[i] = now < MIN_VALID_EPOCH;
