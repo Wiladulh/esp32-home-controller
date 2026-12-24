@@ -106,8 +106,8 @@ bool clearLegacyStateNamespace(const char* name) {
     Serial.printf("[cfg] cannot open legacy state namespace %s for reset\n", name);
     return false;
   }
-  bool hasLegacyState = statePrefs.isKey("speed") || statePrefs.isKey("manual") ||
-                        statePrefs.isKey("max");
+  bool hasLegacyState = statePrefs.isKey("state") || statePrefs.isKey("speed") ||
+                        statePrefs.isKey("manual") || statePrefs.isKey("max");
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     char key[4];
     snprintf(key, sizeof(key), "s%u", i);
