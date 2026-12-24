@@ -175,7 +175,7 @@ void begin() {
   }
   xSemaphoreGive(stateMutex);
 
-  Serial.printf("[relay] initialized; saved manual state %s\\n",
+  Serial.printf("[relay] initialized; saved manual state %s\n",
                 recordValid ? "available for same-day restore" :
                 (recordFound ? "invalid and scheduled for cleanup" : "not found"));
 }
@@ -209,7 +209,7 @@ void tick() {
         state.manualOverrideAt = static_cast<time_t>(savedRelayState.overrideAt[i]);
       }
       restoreCallback = changeCb;
-      Serial.printf("[relay] restored same-day manual state before 07:00 (mask=0x%02X)\\n",
+      Serial.printf("[relay] restored same-day manual state before 07:00 (mask=0x%02X)\n",
                     savedRelayState.overrideMask);
     } else {
       stateWritePending = true;
@@ -287,7 +287,7 @@ void tick() {
       statePersistRetryAtMs = millis() + 5000UL;
       xSemaphoreGive(stateMutex);
     } else if (withinWindow) {
-      Serial.printf("[relay] manual state persisted (mask=0x%02X)\\n", snapshot.overrideMask);
+      Serial.printf("[relay] manual state persisted (mask=0x%02X)\n", snapshot.overrideMask);
     } else {
       Serial.println("[relay] persisted manual state cleared at/after 07:00");
     }
@@ -330,7 +330,7 @@ bool setAutomatic(uint8_t index, bool on) {
     drive(st[index], on);
     cb = changeCb;
   } else if (enabled && overridden && current != on) {
-    Serial.printf("[relay] automatic %s blocked for relay %u; manual override is active\\n",
+    Serial.printf("[relay] automatic %s blocked for relay %u; manual override is active\n",
                   on ? "ON" : "OFF", index + 1);
   }
   xSemaphoreGive(stateMutex);
