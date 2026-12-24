@@ -48,6 +48,16 @@ int main() {
                                         today0800, true, 480),
         "unknown timestamp never restores at or after 07:00");
 
+  check(RelayStateLogic::shouldKeepManualOverrideAtCutoff(
+            true, today0800, today0800 - 3600),
+        "manual command timestamped after 07:00 survives that day's cutoff check");
+  check(!RelayStateLogic::shouldKeepManualOverrideAtCutoff(
+            true, previous2000, today0800 - 3600),
+        "manual override from before 07:00 is cleared at the cutoff");
+  check(!RelayStateLogic::shouldKeepManualOverrideAtCutoff(
+            false, today0800, today0800 - 3600),
+        "a relay without manual override is not preserved by cutoff");
+
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";
     return 1;
