@@ -106,8 +106,8 @@ bool clearLegacyStateNamespace(const char* name) {
     Serial.printf("[cfg] cannot open legacy state namespace %s for reset\n", name);
     return false;
   }
-  bool hasLegacyState = statePrefs.isKey("speed") || statePrefs.isKey("manual") ||
-                        statePrefs.isKey("max");
+  bool hasLegacyState = statePrefs.isKey("state") || statePrefs.isKey("speed") ||
+                        statePrefs.isKey("manual") || statePrefs.isKey("max");
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     char key[4];
     snprintf(key, sizeof(key), "s%u", i);
@@ -608,11 +608,11 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
       !checkInt(doc["ledClock"]["colorMode"], 0, 2, "ledClock.colorMode", err) ||
       !checkInt(doc["ledClock"]["manualColor"], 0, 0xFFFFFF, "ledClock.manualColor", err) ||
-      !checkInt(doc["ledClock"]["brightness"], 1, 100, "ledClock.brightness", err) ||
+      !checkInt(doc["ledClock"]["brightness"], 5, 100, "ledClock.brightness", err) ||
       !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleEnd"], 6, "ledClock.brightnessScheduleEnd", err) ||
-      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 25, 100, "ledClock.scheduledBrightnessPercent", err) ||
+      !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 5, 100, "ledClock.scheduledBrightnessPercent", err) ||
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
@@ -927,7 +927,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
         savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
-    if (brightnessPercent < 25) brightnessPercent = 25;
+    if (brightnessPercent < 5) brightnessPercent = 5;
     if (brightnessPercent > 100) brightnessPercent = 100;
     out.ledClock.brightness = static_cast<uint8_t>(brightnessPercent);
     out.ledClock.brightnessScheduleEnabled = led["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;
