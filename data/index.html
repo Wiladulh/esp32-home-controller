@@ -1638,8 +1638,6 @@ pre {
     setVal("ledOrientation", led.orientation ?? 0);
     setVal("ledStartCorner", led.startCorner ?? 0);
     setChk("ledReverseOrder", led.reverseOrder ?? false);
-    setVal("ledClockDuration", led.clockDurationSec ?? 15);
-    setVal("ledDateDuration", led.dateDurationSec ?? 15);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
@@ -1696,9 +1694,6 @@ pre {
           num("ledRows") < 3 || num("ledRows") > 32 ||
           (num("ledColumns") < 5 && num("ledRows") < 5) || ledCount > 256) {
         return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
-      }
-      for (const id of ["ledClockDuration", "ledDateDuration"]) {
-        if (!Number.isInteger(num(id)) || num(id) < 1 || num(id) > 3600) return fail("LED page durations must be 1–3600 whole seconds.");
       }
       if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
       if (ck("ledBrightnessScheduleEn") &&
