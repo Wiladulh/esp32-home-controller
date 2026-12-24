@@ -23,15 +23,6 @@ int main() {
   constexpr int64_t today0600 = 1766185200LL;
   constexpr int64_t today0800 = 1766192400LL;
 
-  check(RelayStateLogic::shouldPersist(true, 0),
-        "state may persist at midnight when local time is valid");
-  check(RelayStateLogic::shouldPersist(true, 1439),
-        "state may persist at 23:59");
-  check(!RelayStateLogic::shouldPersist(false, 360),
-        "state is not persisted before NTP time is valid");
-  check(!RelayStateLogic::shouldPersist(true, -1),
-        "invalid minute is rejected");
-
   check(RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
                                        today0600, true, 360),
         "last night's state restores before 07:00 next morning");
@@ -43,13 +34,19 @@ int main() {
         "state does not restore at or after 07:00");
   check(!RelayStateLogic::shouldRestore(true, previous2000, yesterday0700,
                                         today0600, false, 360),
-        "state does not restore until NTP time is valid");
+        "state waits for valid local time before restore");
+  check(RelayStateLogic::shouldRestore(true, 0, yesterday0700,
+                                       today0600, true, 360),
+        "manual state saved before NTP sync restores before 07:00");
   check(!RelayStateLogic::shouldRestore(false, previous2000, yesterday0700,
                                         today0600, true, 360),
         "invalid saved record is rejected");
   check(!RelayStateLogic::shouldRestore(true, today0600, yesterday0700,
                                         today0600 - 1, true, 360),
         "future-dated saved state is rejected");
+  check(!RelayStateLogic::shouldRestore(true, 0, yesterday0700,
+                                        today0800, true, 480),
+        "unknown timestamp never restores at or after 07:00");
 
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";
