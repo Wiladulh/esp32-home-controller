@@ -179,6 +179,69 @@ struct ConfigJob {
 
 ConfigJob configJob;
 SemaphoreHandle_t configJobMutex = nullptr;
+
+struct LedControlSave {
+  int mode = 0;
+  uint32_t color = 0xFFFFFF;
+  uint8_t brightness = 50;
+  uint32_t changedAtMs = 0;
+  bool pending = false;
+};
+
+LedControlSave ledControlSave;
+SemaphoreHandle_t ledControlSaveMutex = nullptr;
+constexpr uint32_t LED_CONTROL_AUTOSAVE_DELAY_MS = 5000;
+
+void queueLedControlSave() {
+  if (!ledControlSaveMutex) return;
+  xSemaphoreTake(ledControlSaveMutex, portMAX_DELAY);
+  LedControlSave next;
+  LedClock::dashboardControls(next.mode, next.color, next.brightness);
+  next.changedAtMs = millis();
+  next.pending = true;
+  ledControlSave = next;
+  xSemaphoreGive(ledControlSaveMutex);
+}
+
+void processLedControlSave() {
+  if (!ledControlSaveMutex || xSemaphoreTake(ledControlSaveMutex, 0) != pdTRUE) return;
+  if (!ledControlSave.pending ||
+      millis() - ledControlSave.changedAtMs < LED_CONTROL_AUTOSAVE_DELAY_MS) {
+    xSemaphoreGive(ledControlSaveMutex);
+    return;
+  }
+
+  const LedControlSave snapshot = ledControlSave;
+  ledControlSave.pending = false;
+  xSemaphoreGive(ledControlSaveMutex);
+
+  if (Config::loadFailed()) {
+    Serial.println("[led-clock] dashboard auto-save skipped: configuration load failed");
+    return;
+  }
+
+  static AppConfig nextConfig;
+  nextConfig = Config::get();
+  nextConfig.ledClock.colorMode = static_cast<LedColorMode>(snapshot.mode);
+  nextConfig.ledClock.manualColor = snapshot.color;
+  nextConfig.ledClock.brightness = snapshot.brightness;
+
+  if (Config::save(nextConfig)) {
+    Serial.printf("[led-clock] dashboard controls saved to NVS: mode=%d color=#%06lX brightness=%u%%\n",
+                  snapshot.mode, static_cast<unsigned long>(snapshot.color),
+                  static_cast<unsigned>(snapshot.brightness));
+    return;
+  }
+
+  Serial.println("[led-clock] dashboard auto-save failed; retrying in 5 seconds");
+  xSemaphoreTake(ledControlSaveMutex, portMAX_DELAY);
+  if (!ledControlSave.pending) {
+    ledControlSave = snapshot;
+    ledControlSave.changedAtMs = millis();
+    ledControlSave.pending = true;
+  }
+  xSemaphoreGive(ledControlSaveMutex);
+}
 constexpr size_t CONFIG_RESPONSE_CAPACITY = 6144;
 constexpr uint32_t CONFIG_RESPONSE_TIMEOUT_MS = 10000;
 char configResponseBuffer[CONFIG_RESPONSE_CAPACITY];
@@ -485,7 +548,7 @@ void registerRoutes(bool filesystemReady) {
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
-  // Dashboard-only LED appearance controls; these do not change GPIO or configuration.
+  // Dashboard LED appearance controls apply immediately and persist after 5 seconds of inactivity.
   server.on("/api/led-control", HTTP_POST, [](AsyncWebServerRequest* req) {
     RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
@@ -506,6 +569,7 @@ void registerRoutes(bool filesystemReady) {
           hasMode, hasColor, hasBrightness, error)) {
       return sendError(req, 409, error.c_str());
     }
+    queueLedControlSave();
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
@@ -734,9 +798,10 @@ namespace Web {
 bool begin(bool filesystemReady) {
   bodyMutex = xSemaphoreCreateMutex();
   configJobMutex = xSemaphoreCreateMutex();
+  ledControlSaveMutex = xSemaphoreCreateMutex();
   authMutex = xSemaphoreCreateMutex();
   restartMutex = xSemaphoreCreateMutex();
-  if (!bodyMutex || !configJobMutex || !authMutex || !restartMutex) {
+  if (!bodyMutex || !configJobMutex || !ledControlSaveMutex || !authMutex || !restartMutex) {
     Serial.println("[web] failed to create required mutexes; server not started");
     return false;
   }
@@ -755,6 +820,7 @@ void requestRestart(uint32_t delayMs) {
 
 void tick() {
   processConfigJob();
+  processLedControlSave();
   bool shouldRestart = false;
   if (restartMutex) {
     xSemaphoreTake(restartMutex, portMAX_DELAY);
