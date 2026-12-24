@@ -233,7 +233,7 @@ void tick() {
     }
     if (restoredAny) {
       restoreCallback = changeCb;
-      Serial.printf("[relay] restored manual state before 07:00 (mask=0x%02X)\\n",
+      Serial.printf("[relay] restored manual state before 07:00 (mask=0x%02X)\n",
                     savedRelayState.overrideMask);
     } else {
       Serial.println("[relay] saved manual state expired; keeping outputs OFF");
@@ -311,7 +311,7 @@ void tick() {
       statePersistRetryAtMs = millis() + 5000UL;
       xSemaphoreGive(stateMutex);
     } else if (snapshot.overrideMask != 0 && canPersist) {
-      Serial.printf("[relay] manual state persisted (mask=0x%02X)\\n", snapshot.overrideMask);
+      Serial.printf("[relay] manual state persisted (mask=0x%02X)\n", snapshot.overrideMask);
     } else {
       Serial.println("[relay] persisted manual state cleared");
     }
