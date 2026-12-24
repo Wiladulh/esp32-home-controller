@@ -20,38 +20,16 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
 - Orientation selector: Vertical (Portrait) or Horizontal (Landscape). Orientation changes layout, not physical Rows/Columns or LED count.
-- Implement deterministic physical pixel mapping independently of screen orientation. Config must expose the first-LED starting corner (four corners), serpentine/zig-zag versus progressive/straight row wiring, and a whole-chain reverse-order toggle. Do not assume that changing screen orientation changes the wiring topology.
+- Use progressive (straight-row) indexing only; serpentine/zig-zag mapping is not supported. Portrait maps logical (x, y) to index y × Columns + x. Landscape applies the verified transform physical (Columns − 1 − y, x) before progressive indexing. Keep the existing first-LED starting-corner and whole-chain reverse-order controls.
 
-## Page order and independent durations
+## Clock layout
 
-Fixed cycle:
-1. Clock
-2. Date
-3. Repeat.
+Display only 24-hour `HH:MM`; do not display seconds or date.
 
-Provide two independent integer duration inputs in Config, in seconds:
-- Clock duration
-- Date duration
-
-Values such as 15, 30, or 60 seconds must be accepted. Reject empty, zero, negative, non-integer, or excessively large values.
-
-Page changes must be non-blocking (elapsed-time scheduling, not delay-based) so relay, fan, sensor, MQTT, WebUI, and NTP continue operating.
-
-## Clock and date layouts
-
-Clock page uses three vertically stacked numeric rows:
-- HH
-- MM
-- SS
-
-Use 24-hour local time from the existing NTP clock. SS means seconds; do not label seconds as Ms (milliseconds).
-
-Date page uses three vertically stacked numeric rows:
-- DD
-- MM
-- YY
-
-Both layouts adapt to Portrait/Landscape and configured matrix dimensions. Avoid silently clipping digits; use a legible compact font or scrolling when the matrix is too small.
+- Portrait / Vertical: use the supplied 4×5 bitmap font and stack the four digits vertically with the red colon between hour and minute pairs.
+- Landscape / Horizontal: use the supplied 4×7 bitmap font and arrange `HH:MM` across the 24×8 display.
+- The colon blinks red only. Hour and minute digits use the configured LED color.
+- Reuse the controller's existing NTP/local time; do not add a second time-sync implementation.
 
 ## RGB color and brightness
 
@@ -99,8 +77,8 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
-- The first renderer uses 3×5 digit glyphs. With at least 8 columns × 15 rows, HH/MM/SS and DD/MM/YY appear as three stacked pairs. Smaller matrices cycle individual pairs to avoid clipping.
-- Physical mapping is configurable in Config: starting corner (Top Left/Top Right/Bottom Left/Bottom Right), wiring pattern (Serpentine/Zigzag or Progressive/Straight rows), and Reverse LED Order. Defaults preserve the original Top Left + Serpentine mapping. Landscape applies its display coordinate transform before the physical mapping, so orientation and wiring topology remain independent. This first version supports row-wise wiring; column-wise serpentine routing is not a selectable pattern.
+- The renderer uses the 4×5 vertical and 4×7 horizontal bitmap fonts copied from the user's physically verified Arduino sketch.
+- Physical mapping is progressive only; serpentine/zigzag mapping is removed. Portrait and landscape transforms match the user's physically verified Arduino sketch. Existing starting-corner and whole-chain reverse controls remain available.
 - Dashboard controls update mode, manual RGB color, and manual brightness in RAM immediately; they are intentionally not written to NVS. The saved startup color mode and manual color remain in Config. Brightness schedule and thermal-protection settings are persisted in NVS.
 
 ## Configuration, validation and lifecycle
@@ -116,12 +94,12 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 ## Acceptance criteria
 
 - Fresh defaults leave LED Clock OFF and allocate no LED buffer.
-- Columns, Rows, data GPIO, orientation, starting corner, wiring pattern, and reverse order are configurable without reflashing.
-- Clock shows HH/MM/SS; date shows DD/MM/YY.
+- Columns, Rows, data GPIO, orientation, starting corner, and reverse order are configurable without reflashing.
+- Clock shows HH:MM only, with no seconds or date.
 - Clock and date pages alternate with their independently configured durations.
 - Dashboard color changes apply immediately; Manual and Automatic modes work.
 - Schedule turns LEDs off outside active hours, including overnight ranges.
 - LED Clock and OLED work concurrently with non-conflicting GPIOs.
 - Existing relay, fan, sensor, MQTT, iTag, and WebUI behavior remains unchanged.
-- CI host-tests matrix dimensions, all four starting corners, serpentine and progressive mapping, whole-chain reversal, Portrait/Landscape mapping coverage, and schedules including midnight crossing. A manual workflow run can execute host-side checks only by setting `build_firmware=false`; normal push and pull-request workflows still build firmware. CI does not replace physical hardware acceptance.
+- CI host-tests matrix dimensions, progressive mapping in Portrait/Landscape, all four starting corners, whole-chain reversal, and schedules including midnight crossing. A manual workflow run can execute host-side checks only by setting `build_firmware=false`; normal push and pull-request workflows still build firmware. CI does not replace physical hardware acceptance.
 - Hardware requires a separate regulated 5 V supply sized for the actual LED count, common ground with ESP32, and a suitable 3.3 V-to-5 V data level shifter where required by the strip. Do not power a large matrix from the ESP32 board's 5 V pin.
