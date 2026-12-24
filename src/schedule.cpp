@@ -32,16 +32,17 @@ void tick() {
         relay.schedule.enabled, relay.schedule.on, relay.schedule.off,
         relay.humanDetector.enabled, presenceActive, now, states[i]);
 
-    if (result.shouldApply) {
-      const bool before = Relay::get(i);
-      Relay::setAutomatic(i, result.automaticOn);
-      const bool after = Relay::get(i);
-      if (before != after) {
-        Serial.printf("[schedule] relay %u -> %s (schedule=%s, presence=%s)\n",
-                      i + 1, after ? "ON" : "OFF",
-                      result.scheduled ? "active" : "inactive",
-                      result.presence ? "active" : "inactive");
-      }
+    // Re-assert the current automatic target every loop. Relay::setAutomatic
+    // only drives on a real state change; this also hands control back immediately
+    // after the daily manual-override cutoff.
+    const bool before = Relay::get(i);
+    Relay::setAutomatic(i, result.automaticOn);
+    const bool after = Relay::get(i);
+    if (before != after) {
+      Serial.printf("[schedule] relay %u -> %s (schedule=%s, presence=%s)\\n",
+                    i + 1, after ? "ON" : "OFF",
+                    result.scheduled ? "active" : "inactive",
+                    result.presence ? "active" : "inactive");
     }
   }
 }
