@@ -155,8 +155,7 @@ void setPixel(int x, int y, uint32_t color) {
   const bool landscape = activeCfg.orientation == LedOrientation::Landscape;
   const int index = LedClockLogic::pixelIndex(
       activeCfg.columns, activeCfg.rows, x, y, landscape,
-      static_cast<uint8_t>(activeCfg.startCorner),
-      static_cast<uint8_t>(activeCfg.wiringPattern), activeCfg.reverseOrder);
+      static_cast<uint8_t>(activeCfg.startCorner), activeCfg.reverseOrder);
   if (index >= 0 && index < pixels->numPixels()) pixels->setPixelColor(index, color);
 }
 
@@ -338,12 +337,6 @@ void tick() {
     }
     return;
   }
-  if (lastPage == -2) {
-    currentPage = Page::Clock;
-    pageStartedMs = millis();
-    lastPage = -1;
-  }
-
   const time_t now = time(nullptr);
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
@@ -351,12 +344,12 @@ void tick() {
   const uint8_t brightnessValue = effectiveBrightness();
   const bool colorChanged = color != appliedColor;
   const bool brightnessChanged = brightnessValue != appliedBrightness;
-  const bool pageChanged = static_cast<int>(currentPage) != lastPage;
+  const bool pageChanged = lastPage != 0;
   if (pageChanged || second != lastSecond || colorChanged || brightnessChanged ||
       nowMs - lastFrameMs >= 1000U) {
     render();
     lastSecond = second;
-    lastPage = static_cast<int>(currentPage);
+    lastPage = 0;
   }
 }
 
