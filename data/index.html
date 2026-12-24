@@ -537,7 +537,7 @@ pre {
       </div>
       <div class="led-bright">
         <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">50</span>%</label>
-        <input id="ledDashBrightness" type="range" min="25" max="100" step="1" value="50">
+        <input id="ledDashBrightness" type="range" min="5" max="100" step="1" value="50">
       </div>
       <div class="actions">
         <button type="button" class="btn secondary small" data-led-color="#ffffff">White</button>
@@ -548,6 +548,7 @@ pre {
         <button type="button" class="btn secondary small" data-led-color="#ff9a00">Orange</button>
       </div>
       <p class="field-note">Brightness schedule can override this value during its time window. Thermal protection always has priority.</p>
+      <p class="field-note" id="ledSaveStatus">Color, color mode, and brightness are saved automatically 5 seconds after the last change.</p>
       <p class="field-note" id="ledThermalStatus">Thermal protection: disabled</p>
 
       <dialog id="colorDialog" class="color-dialog" aria-labelledby="colorDialogTitle">
@@ -967,7 +968,7 @@ pre {
                   <div id="ledBrightnessScheduleFields" class="row3">
                     <div><label for="ledBrightnessScheduleStart">Start</label><input id="ledBrightnessScheduleStart" type="time" value="22:00"></div>
                     <div><label for="ledBrightnessScheduleEnd">End</label><input id="ledBrightnessScheduleEnd" type="time" value="06:00"></div>
-                    <div><label for="ledScheduledBrightness">Brightness (%)</label><input id="ledScheduledBrightness" type="number" min="25" max="100" step="1" value="50"></div>
+                    <div><label for="ledScheduledBrightness">Brightness (%)</label><input id="ledScheduledBrightness" type="number" min="5" max="100" step="1" value="50"></div>
                   </div>
                   <p class="field-note">Outside this window the dashboard brightness is used. Independent from the operating schedule.</p>
                 </div>
