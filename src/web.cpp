@@ -227,7 +227,7 @@ void processLedControlSave() {
   nextConfig.ledClock.brightness = snapshot.brightness;
 
   if (Config::save(nextConfig)) {
-    Serial.printf("[led-clock] dashboard controls saved to NVS: mode=%d color=#%06lX brightness=%u%%\\n",
+    Serial.printf("[led-clock] dashboard controls saved to NVS: mode=%d color=#%06lX brightness=%u%%\n",
                   snapshot.mode, static_cast<unsigned long>(snapshot.color),
                   static_cast<unsigned>(snapshot.brightness));
     return;
