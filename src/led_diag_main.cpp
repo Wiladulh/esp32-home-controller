@@ -80,7 +80,7 @@ struct Params {
   DiagLogic::Mapping map;
   uint8_t panel = 0;          // T_PANEL: 0..2
   uint8_t digit = 0;          // T_FONT, T_RENDERING
-  uint8_t font = DiagLogic::FONT_5X7;
+  uint8_t font = DiagLogic::FONT_4X7;  // 24-column layout: 4x7 keeps 1-column gaps around the colon
   bool colon = true;          // T_LAYOUT
   char timeText[6] = "12:34";
   uint8_t color = 3;          // index into PALETTE
@@ -378,6 +378,7 @@ void handleApply(AsyncWebServerRequest* req) {
   int offX = next.offX, offY = next.offY, percent = next.percent, interval = next.intervalMs;
   int portrait = next.map.portrait, mirrorX = next.map.mirrorX, mirrorY = next.map.mirrorY;
   int serpentine = next.map.serpentine, evenRows = next.map.evenRowsReversed, chainRev = next.map.chainReversed;
+  int ntpXY = next.map.ntpXY;
 
   bool ok = readInt(req, "test", 0, T_COUNT - 1, test, err) &&
             readInt(req, "panel", 0, 2, panel, err) &&
@@ -396,7 +397,8 @@ void handleApply(AsyncWebServerRequest* req) {
             readInt(req, "mirrorY", 0, 1, mirrorY, err) &&
             readInt(req, "serpentine", 0, 1, serpentine, err) &&
             readInt(req, "evenRows", 0, 1, evenRows, err) &&
-            readInt(req, "chainRev", 0, 1, chainRev, err);
+            readInt(req, "chainRev", 0, 1, chainRev, err) &&
+            readInt(req, "ntpXY", 0, 1, ntpXY, err);
   if (!ok) {
     req->send(400, "text/plain", err);
     return;
@@ -430,6 +432,7 @@ void handleApply(AsyncWebServerRequest* req) {
   next.map.serpentine = serpentine != 0;
   next.map.evenRowsReversed = evenRows != 0;
   next.map.chainReversed = chainRev != 0;
+  next.map.ntpXY = ntpXY != 0;
 
   if (action == "stop" || action == "clear") next.test = T_OFF;
   if (action != "start" && action != "stop" && action != "clear") {
@@ -477,12 +480,15 @@ pre,textarea{background:#f4f4f4;padding:8px;white-space:pre-wrap;width:100%;box-
 <label><input type="checkbox" id="evenRows" checked> Baris genap mundur</label>
 <label><input type="checkbox" id="chainRev"> Urutan chain dibalik</label>
 </div>
+<div class="row">
+<label><input type="checkbox" id="ntpXY" checked> Rumus repo NTP (XY kolom, landscape)</label>
+</div>
 </fieldset>
 <fieldset><legend>Parameter</legend>
 <div class="row">
 <label>Panel (0-2)<input type="number" id="panel" min="0" max="2" value="0"></label>
 <label>Digit (0-9)<input type="number" id="digit" min="0" max="9" value="8"></label>
-<label>Font<select id="font"><option value="0">5×7</option><option value="1">4×7</option></select></label>
+<label>Font<select id="font"><option value="0">5×7</option><option value="1" selected>4×7</option></select></label>
 </div>
 <label>Waktu HH:MM<input type="text" id="time" value="12:34" maxlength="5"></label>
 <div class="row">
@@ -552,7 +558,7 @@ function query(action){
   q.set("action",action);
   q.set("test",testSel.value);
   q.set("portrait",ck("portrait"));q.set("mirrorX",ck("mirrorX"));q.set("mirrorY",ck("mirrorY"));
-  q.set("serpentine",ck("serpentine"));q.set("evenRows",ck("evenRows"));q.set("chainRev",ck("chainRev"));
+  q.set("serpentine",ck("serpentine"));q.set("evenRows",ck("evenRows"));q.set("chainRev",ck("chainRev"));q.set("ntpXY",ck("ntpXY"));
   q.set("panel",$("panel").value);q.set("digit",$("digit").value);q.set("font",$("font").value);
   q.set("colon",ck("colon"));q.set("clearBefore",ck("clearBefore"));q.set("dynamic",ck("dynamic"));
   q.set("offX",$("offX").value);q.set("offY",$("offY").value);q.set("interval",$("interval").value);

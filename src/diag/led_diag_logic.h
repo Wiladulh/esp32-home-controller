@@ -25,6 +25,10 @@ struct Mapping {
   bool serpentine = true;        // rows alternate direction (zigzag)
   bool evenRowsReversed = true;  // with serpentine: stack rows 1, 3, 5... (r = 0, 2, 4...) run right-to-left
   bool chainReversed = false;    // reverse the whole chain order (index = 191 - index)
+  // Formula from the NTP clock repo (Wiladulh/ntp-esp32-ws2812b), landscape frame only:
+  // index = x*8 + (x odd ? 7-y : y). With the logical frame placed as the stack is laid out,
+  // this matches the user's chain table. Ignores serpentine/evenRowsReversed.
+  bool ntpXY = true;
 };
 
 inline int frameWidth(const Mapping& m) { return m.portrait ? STACK_COLS : LANDSCAPE_W; }
@@ -35,6 +39,13 @@ inline int ledIndex(const Mapping& m, int x, int y) {
   const int w = frameWidth(m);
   const int h = frameHeight(m);
   if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+  if (m.ntpXY && !m.portrait) {
+    const int xx = m.mirrorX ? (LANDSCAPE_W - 1 - x) : x;
+    const int yy = m.mirrorY ? (LANDSCAPE_H - 1 - y) : y;
+    int index = xx * LANDSCAPE_H + ((xx & 1) ? (LANDSCAPE_H - 1 - yy) : yy);
+    if (m.chainReversed) index = LED_COUNT - 1 - index;
+    return index;
+  }
   int col;
   int row;
   if (m.portrait) {

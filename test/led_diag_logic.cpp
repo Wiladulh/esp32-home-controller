@@ -37,7 +37,7 @@ int main() {
   }
 
   // 2. Every mapping option combination is a bijection: each chain index is used exactly once.
-  for (int bits = 0; bits < 64; ++bits) {
+  for (int bits = 0; bits < 128; ++bits) {
     Mapping m;
     m.portrait = bits & 1;
     m.mirrorX = bits & 2;
@@ -45,6 +45,7 @@ int main() {
     m.serpentine = bits & 8;
     m.evenRowsReversed = bits & 16;
     m.chainReversed = bits & 32;
+    m.ntpXY = bits & 64;
     bool seen[LED_COUNT] = {};
     for (int y = 0; y < frameHeight(m); ++y) {
       for (int x = 0; x < frameWidth(m); ++x) {
@@ -61,6 +62,17 @@ int main() {
   Mapping land;
   assert(frameWidth(land) == 24 && frameHeight(land) == 8);
   assert(ledIndex(land, -1, 0) == -1 && ledIndex(land, 24, 0) == -1 && ledIndex(land, 0, 8) == -1);
+
+  // 3b. NTP repo formula: index = x*8 + (x odd ? 7-y : y). It matches the user's table when
+  // logical (x, y) sits on stack position (col = 7-y, row = x).
+  Mapping ntp;
+  ntp.ntpXY = true;
+  for (int y = 0; y < 8; ++y) {
+    for (int x = 0; x < 24; ++x) {
+      assert(ledIndex(ntp, x, y) == x * 8 + ((x & 1) ? (7 - y) : y));
+      assert(USER_TABLE[x][7 - y] - 1 == ledIndex(ntp, x, y));
+    }
+  }
 
   // 4. Mirror X on the portrait frame reverses the columns; mirror Y reverses the rows.
   Mapping mx = table;
