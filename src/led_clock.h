@@ -10,6 +10,7 @@ bool enabled();
 uint8_t colorMode();
 uint32_t manualColor();
 uint8_t brightness();
+void dashboardControls(int& mode, uint32_t& color, uint8_t& brightness);
 uint8_t effectiveBrightness();
 bool thermalProtectionEnabled();
 bool thermalSensorReady();
