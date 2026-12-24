@@ -337,6 +337,7 @@ void tick() {
     }
     return;
   }
+  const uint32_t nowMs = millis();
   const time_t now = time(nullptr);
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
