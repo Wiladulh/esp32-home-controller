@@ -14,4 +14,10 @@ inline bool shouldRestore(bool recordValid, int64_t savedAt,
          (savedAt == 0 || (savedAt >= lastCutoffAt && savedAt <= now));
 }
 
+inline bool shouldKeepManualOverrideAtCutoff(bool manualOverride,
+                                             int64_t overrideAt,
+                                             int64_t cutoffAt) {
+  return manualOverride && overrideAt >= cutoffAt;
+}
+
 }  // namespace RelayStateLogic
