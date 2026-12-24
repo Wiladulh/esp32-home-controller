@@ -194,11 +194,11 @@ constexpr uint32_t LED_CONTROL_AUTOSAVE_DELAY_MS = 5000;
 
 void queueLedControlSave() {
   if (!ledControlSaveMutex) return;
+  xSemaphoreTake(ledControlSaveMutex, portMAX_DELAY);
   LedControlSave next;
   LedClock::dashboardControls(next.mode, next.color, next.brightness);
   next.changedAtMs = millis();
   next.pending = true;
-  xSemaphoreTake(ledControlSaveMutex, portMAX_DELAY);
   ledControlSave = next;
   xSemaphoreGive(ledControlSaveMutex);
 }
