@@ -58,6 +58,13 @@ int main() {
             false, today0800, today0800 - 3600),
         "a relay without manual override is not preserved by cutoff");
 
+  check(RelayStateLogic::shouldSkipPersistedRestore(true, true),
+        "a manual command in this boot supersedes that relay's saved state");
+  check(!RelayStateLogic::shouldSkipPersistedRestore(true, false),
+        "untouched relays retain their saved restore candidate");
+  check(!RelayStateLogic::shouldSkipPersistedRestore(false, true),
+        "a new manual relay command does not require a saved-state restore");
+
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";
     return 1;
