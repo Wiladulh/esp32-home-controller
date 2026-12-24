@@ -13,6 +13,7 @@ bool set(uint8_t index, bool on);
 bool setAutomatic(uint8_t index, bool on);
 bool get(uint8_t index);
 bool isEnabled(uint8_t index);
+bool manualOverrideActive(uint8_t index);
 void onChange(ChangeCb cb);
 void allOff();
 
