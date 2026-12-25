@@ -1,0 +1,39 @@
+name: esp8266-build
+
+on:
+  push:
+    branches: [feat/esp8266-port]
+    paths:
+      - "src/**"
+      - "data/**"
+      - "platformio.ini"
+      - ".github/workflows/esp8266-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  esp8266-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build ESP8266 (NodeMCU / ESP-12F)
+        run: pio run -e esp8266 2>&1 | tee build.log
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp8266-build-log
+          path: build.log
+          retention-days: 7

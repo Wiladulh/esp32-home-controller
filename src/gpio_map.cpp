@@ -4,18 +4,38 @@
 #include <utility>
 
 namespace {
+#if defined(HC_BOARD_ESP8266)
+// NodeMCU / ESP-12F. GPIO 6-11 are flash and are not listed. GPIO 0, 2 and 15 are boot-strapping
+// pins; they are allowed only for uses that tolerate the level at reset (e.g. a touch button).
+constexpr int8_t BOARD_PINS[] = {0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16};
+constexpr const char* BOARD_NAME = "NodeMCU ESP-12F (ESP8266)";
+#else
 constexpr int8_t BOARD_PINS[] = {4, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
-constexpr size_t BOARD_PIN_COUNT = sizeof(BOARD_PINS) / sizeof(BOARD_PINS[0]);
 constexpr const char* BOARD_NAME = "Wemos D1 mini ESP32";
+#endif
+constexpr size_t BOARD_PIN_COUNT = sizeof(BOARD_PINS) / sizeof(BOARD_PINS[0]);
 
-bool isAdc1Pin(int8_t gpio) { return gpio == 32 || gpio == 33; }
+// The ESP8266 has one ADC (A0, 0-1 V, not a GPIO), so no GPIO can be an NTC input there.
+bool isAdc1Pin(int8_t gpio) {
+#if defined(HC_BOARD_ESP8266)
+  (void)gpio;
+  return false;
+#else
+  return gpio == 32 || gpio == 33;
+#endif
+}
 
 bool onBoard(int8_t gpio) {
   for (size_t i = 0; i < BOARD_PIN_COUNT; i++) if (BOARD_PINS[i] == gpio) return true;
   return false;
 }
 bool reservedForPsram(int8_t gpio) {
+#if defined(HC_BOARD_ESP8266)
+  (void)gpio;
+  return false;  // no PSRAM on the ESP8266
+#else
   return psramFound() && (gpio == 16 || gpio == 17);
+#endif
 }
 bool claim(std::vector<std::pair<int8_t, String>>& used, int8_t gpio, const String& who,
            String& err, bool shareInput = false) {
@@ -88,6 +108,7 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
       }
     }
   }
+#if !defined(HC_NO_FAN)
   if (cfg.fan.enabled) {
     if (cfg.fan.maxSpeed != 2 && cfg.fan.maxSpeed != 3) {
       err = "Fan: max speed must be 2 or 3"; return false;
@@ -100,6 +121,7 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
       if (!claim(used, cfg.fan.speedGpio[s], "Fan speed " + String(s + 1), err)) return false;
     }
   }
+#endif
   if (cfg.sensor.type != SensorType::None) {
     if (cfg.sensor.gpio < 0) { err = "Room sensor: GPIO is not set"; return false; }
     if (cfg.sensor.type == SensorType::Ntc && !isAdc1Pin(cfg.sensor.gpio)) {
