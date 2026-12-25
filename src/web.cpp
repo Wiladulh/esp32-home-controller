@@ -168,6 +168,8 @@ struct RequestBodyGuard {
   uint32_t ticket;
   explicit RequestBodyGuard(RequestBody* b) : body(b), ticket(b ? b->ticket : 0) {}
   ~RequestBodyGuard() { releaseBodySlot(body, ticket); }
+  // Hands the slot to the config job, which releases it when the job ends.
+  void release() { body = nullptr; }
   RequestBodyGuard(const RequestBodyGuard&) = delete;
   RequestBodyGuard& operator=(const RequestBodyGuard&) = delete;
 };
@@ -175,8 +177,11 @@ struct RequestBodyGuard {
 enum class ConfigJobState : uint8_t { Idle, Queued, Processing, Succeeded, Failed };
 enum class ConfigJobType : uint8_t { Save, FactoryReset };
 
+// The job does not copy the submitted JSON. It owns the request body slot while the job is
+// queued or processing, which saves a second 4 KB buffer on the ESP8266.
 struct ConfigJob {
-  char body[MAX_BODY + 1]{};
+  RequestBody* body = nullptr;
+  uint32_t bodyTicket = 0;
   char error[128]{};
   ConfigJobType type = ConfigJobType::Save;
   ConfigJobState state = ConfigJobState::Idle;
@@ -264,7 +269,7 @@ void finishConfigResponse(uint32_t generation) {
   portEXIT_CRITICAL(&configResponseMux);
 }
 
-bool queueConfigSave(const RequestBody* body) {
+bool queueConfigSave(RequestBody* body) {
   if (!configJobMutex || !body) return false;
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
   if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing ||
@@ -272,7 +277,13 @@ bool queueConfigSave(const RequestBody* body) {
     xSemaphoreGive(configJobMutex);
     return false;
   }
-  memcpy(configJob.body, body->data, body->length + 1);
+  // A new ticket stops the request's disconnect callback (it holds the old ticket) from freeing
+  // the slot while the job still reads it.
+  if (bodyMutex) xSemaphoreTake(bodyMutex, portMAX_DELAY);
+  body->ticket = nextBodyTicket.fetch_add(1, std::memory_order_relaxed);
+  if (bodyMutex) xSemaphoreGive(bodyMutex);
+  configJob.body = body;
+  configJob.bodyTicket = body->ticket;
   configJob.type = ConfigJobType::Save;
   configJob.error[0] = '\0';
   configJob.verified = false;
@@ -290,7 +301,8 @@ bool queueFactoryReset() {
     return false;
   }
   configJob.type = ConfigJobType::FactoryReset;
-  configJob.body[0] = '\0';
+  configJob.body = nullptr;
+  configJob.bodyTicket = 0;
   configJob.error[0] = '\0';
   configJob.verified = false;
   configJob.state = ConfigJobState::Queued;
@@ -633,6 +645,7 @@ void registerRoutes(bool filesystemReady) {
       sendError(req, 503, "configuration save queue busy");
       return;
     }
+    bodyGuard.release();  // the config job now owns the slot
     sendJson(req, 202, "{\"queued\":true}");
   }, nullptr, bodyChunk);
 
@@ -748,6 +761,7 @@ void processConfigJob() {
     return;
   }
   const ConfigJobType type = configJob.type;
+  RequestBody* held = configJob.body;  // read before the state changes
   configJob.state = ConfigJobState::Processing;
   xSemaphoreGive(configJobMutex);
 
@@ -763,10 +777,12 @@ void processConfigJob() {
     if (!saved) err = "factory reset failed";
   } else if (Config::loadFailed()) {
     err = "stored configuration could not be read; use factory reset before saving";
+  } else if (!held) {
+    err = "configuration body missing";
   } else {
     AppConfig next = Config::get();
     Serial.println("[cfg] parsing submitted configuration");
-    if (!Config::fromJson(configJob.body, next, err)) {
+    if (!Config::fromJson(held->data, next, err)) {
       Serial.printf("[cfg] configuration rejected: %s\n", err.c_str());
     } else {
       Serial.println("[cfg] configuration parsed; validating GPIO map");
@@ -793,7 +809,11 @@ void processConfigJob() {
     configJob.state = ConfigJobState::Failed;
     strlcpy(configJob.error, err.c_str(), sizeof(configJob.error));
   }
+  const uint32_t heldTicket = configJob.bodyTicket;
+  configJob.body = nullptr;
+  configJob.bodyTicket = 0;
   xSemaphoreGive(configJobMutex);
+  releaseBodySlot(held, heldTicket);  // the job is done with the request body
   if (saved && restartNeeded) Web::requestRestart(8000);
 }
 
