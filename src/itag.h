@@ -1,12 +1,15 @@
 #pragma once
 #include <Arduino.h>
 #include <vector>
+#if !defined(HC_NO_ITAG)
 #include <sdkconfig.h>
+#endif
 
 // iTag single-button BLE remote, one device, drives the fan.
 // Click counting: each notification counts as one press; presses closer than
 // CLICK_WINDOW_MS are grouped. Learn mode exposes raw notification bytes.
-// The implementation is compiled only when Bluetooth is enabled (CONFIG_BT_ENABLED).
+// The implementation is compiled only when Bluetooth is enabled (CONFIG_BT_ENABLED)
+// and HC_NO_ITAG is not defined (ESP8266 builds).
 
 namespace ITag {
 
@@ -23,7 +26,7 @@ struct RawEvent {
 
 using ClickCb = void (*)(uint8_t clicks);
 
-#if CONFIG_BT_ENABLED
+#if !defined(HC_NO_ITAG) && CONFIG_BT_ENABLED
 
 void begin(ClickCb cb);       // initialises BLE stack (only when iTag is enabled)
 void tick();                  // non-blocking: connects, reconnects, groups clicks
@@ -36,7 +39,8 @@ void stop();
 
 #else
 
-// Bluetooth is disabled in sdkconfig.custom: iTag is unavailable. No-op stubs keep callers unchanged.
+// Bluetooth is disabled in sdkconfig.custom or removed for this build: iTag is unavailable.
+// No-op stubs keep callers unchanged.
 inline void begin(ClickCb) {}
 inline void tick() {}
 inline void startScan(uint32_t = 5000) {}
