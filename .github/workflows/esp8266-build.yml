@@ -28,7 +28,11 @@ jobs:
         run: pip install platformio
 
       - name: Build ESP8266 (NodeMCU / ESP-12F)
-        run: pio run -e esp8266 2>&1 | tee build.log
+        shell: bash
+        # pipefail: without it the step reports the status of tee, not of pio.
+        run: |
+          set -o pipefail
+          pio run -e esp8266 2>&1 | tee build.log
 
       - name: Upload build log on failure
         if: failure()
