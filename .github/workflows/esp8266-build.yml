@@ -43,8 +43,11 @@ jobs:
           "$NM" -S --size-sort -t d .pio/build/esp8266/firmware.elf \
             | awk '$3 ~ /[dDbB]/ {print}' > ram-symbols.txt
           "$NM" -S --size-sort -t d .pio/build/esp8266/firmware.elf \
-            | awk '$3 ~ /[dDbB]/ {s+=strtonum("0x"$2)} END {print "total static bytes:", s}' >> ram-symbols.txt || true
-          tail -3 ram-symbols.txt
+            | awk '$3 ~ /[dDbB]/ {s+=$2} END {print "total static bytes:", s}' >> ram-symbols.txt || true
+          echo "=== Top 30 static RAM symbols (bytes, address, type, name) ==="
+          sort -k2,2 -n -r ram-symbols.txt | head -30 || true
+          echo "=== Total ==="
+          tail -1 ram-symbols.txt
 
       - name: Upload RAM report
         if: success()
