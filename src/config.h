@@ -148,7 +148,9 @@ AppConfig get();
 // save() and resetToDefaults() also run there, so no writer can race with this reader.
 // Other tasks (web, MQTT, BLE) must keep using get().
 const AppConfig& ref();
-bool save(const AppConfig& cfg);       // persists to NVS
+// Persists to NVS. `buffer` is caller-owned scratch space of at least 4001 bytes
+// (the stored JSON limit plus the terminator); it is overwritten.
+bool save(const AppConfig& cfg, char* buffer, size_t bufferCapacity);
 bool resetToDefaults();                // true only after NVS keys are cleared
 bool loadFailed();                     // stored config could not be read or was rejected
 bool needsRestart(const AppConfig& before, const AppConfig& after);  // a begin()-time setting changed

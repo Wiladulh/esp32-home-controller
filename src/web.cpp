@@ -222,6 +222,15 @@ void processLedControlSave() {
     return;
   }
 
+  // The save needs a scratch buffer for its JSON. It borrows a request body slot; when all
+  // slots are busy the save is retried on a later tick.
+  RequestBody* slot = acquireRequestBody();
+  if (!slot) {
+    xSemaphoreGive(ledControlSaveMutex);
+    return;
+  }
+  RequestBodyGuard slotGuard(slot);
+
   const LedControlSave snapshot = ledControlSave;
   ledControlSave.pending = false;
   xSemaphoreGive(ledControlSaveMutex);
@@ -237,7 +246,7 @@ void processLedControlSave() {
   nextConfig.ledClock.manualColor = snapshot.color;
   nextConfig.ledClock.brightness = snapshot.brightness;
 
-  if (Config::save(nextConfig)) {
+  if (Config::save(nextConfig, slot->data, sizeof(slot->data))) {
     Serial.printf("[led-clock] dashboard controls saved to NVS: mode=%d color=#%06lX brightness=%u%%\n",
                   snapshot.mode, static_cast<unsigned long>(snapshot.color),
                   static_cast<unsigned>(snapshot.brightness));
@@ -253,10 +262,8 @@ void processLedControlSave() {
   }
   xSemaphoreGive(ledControlSaveMutex);
 }
-constexpr size_t CONFIG_RESPONSE_CAPACITY = 6144;
+// The config response has no buffer of its own: it borrows a request body slot while it streams.
 constexpr uint32_t CONFIG_RESPONSE_TIMEOUT_MS = 10000;
-char configResponseBuffer[CONFIG_RESPONSE_CAPACITY];
-size_t configResponseLength = 0;
 bool configResponseBusy = false;
 uint32_t configResponseGeneration = 0;
 uint32_t configResponseStartedAt = 0;
@@ -451,27 +458,27 @@ String statusJson() {
 }
 
 // Config as shown in the Config tab: secrets blanked, plus board profile and PIN state.
-bool configJson(size_t& length) {
-  if (!Config::writeJson(false, configResponseBuffer, sizeof(configResponseBuffer), length) ||
-      length == 0 || configResponseBuffer[length - 1] != '}') return false;
+bool configJson(char* out, size_t capacity, size_t& length) {
+  if (!Config::writeJson(false, out, capacity, length) ||
+      length == 0 || out[length - 1] != '}') return false;
   --length;
 
-  size_t remaining = sizeof(configResponseBuffer) - length;
-  size_t used = snprintf(configResponseBuffer + length, remaining,
+  size_t remaining = capacity - length;
+  size_t used = snprintf(out + length, remaining,
                          ",\"defaultPin\":%s,\"board\":{\"name\":\"%s\",\"pins\":[",
                          strcmp(Config::get().pin, DEFAULT_PIN) == 0 ? "true" : "false",
                          GpioMap::boardName());
   if (used >= remaining) return false;
   length += used;
   for (size_t i = 0; i < GpioMap::allowedCount(); i++) {
-    remaining = sizeof(configResponseBuffer) - length;
-    const int written = snprintf(configResponseBuffer + length, remaining, "%s%d",
+    remaining = capacity - length;
+    const int written = snprintf(out + length, remaining, "%s%d",
                                  i ? "," : "", (int)GpioMap::allowedPin(i));
     if (written < 0 || (size_t)written >= remaining) return false;
     length += (size_t)written;
   }
-  remaining = sizeof(configResponseBuffer) - length;
-  const int written = snprintf(configResponseBuffer + length, remaining, "]}}");
+  remaining = capacity - length;
+  const int written = snprintf(out + length, remaining, "]}}");
   if (written < 0 || (size_t)written >= remaining) return false;
   length += (size_t)written;
   return true;
@@ -608,7 +615,19 @@ void registerRoutes(bool filesystemReady) {
     portEXIT_CRITICAL(&configResponseMux);
     if (busy) return sendError(req, 503, "configuration response is already in progress");
 
-    if (!configJson(configResponseLength)) {
+    // The response borrows a request body slot as its buffer. The slot is released when the
+    // stream ends, when it is superseded, or when the client disconnects (ticket-checked).
+    RequestBody* slot = acquireRequestBody();
+    if (!slot) {
+      finishConfigResponse(generation);
+      return sendError(req, 503, "request body capacity unavailable");
+    }
+    const uint32_t slotTicket = slot->ticket;
+    req->onDisconnect([slot, slotTicket]() { releaseBodySlot(slot, slotTicket); });
+
+    size_t length = 0;
+    if (!configJson(slot->data, sizeof(slot->data), length)) {
+      releaseBodySlot(slot, slotTicket);
       finishConfigResponse(generation);
       Serial.printf("[web] config response serialization failed, heap=%u largest=%u\n",
                     (unsigned)ESP.getFreeHeap(),
@@ -616,21 +635,30 @@ void registerRoutes(bool filesystemReady) {
       return sendError(req, 503, "configuration could not be serialized");
     }
     AsyncWebServerResponse* response = req->beginChunkedResponse(
-        "application/json", [generation](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+        "application/json",
+        [generation, slot, slotTicket, length](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
           portENTER_CRITICAL(&configResponseMux);
           const bool owner = generation == configResponseGeneration;
           portEXIT_CRITICAL(&configResponseMux);
-          if (!owner) return 0;
-          if (index >= configResponseLength) {
+          if (!owner) {
+            releaseBodySlot(slot, slotTicket);
+            return 0;
+          }
+          if (index >= length) {
+            releaseBodySlot(slot, slotTicket);
             finishConfigResponse(generation);
             return 0;
           }
-          const size_t count = std::min(maxLen, configResponseLength - index);
-          memcpy(buffer, configResponseBuffer + index, count);
-          if (index + count >= configResponseLength) finishConfigResponse(generation);
+          const size_t count = std::min(maxLen, length - index);
+          memcpy(buffer, slot->data + index, count);
+          if (index + count >= length) {
+            releaseBodySlot(slot, slotTicket);
+            finishConfigResponse(generation);
+          }
           return count;
         });
     if (!response) {
+      releaseBodySlot(slot, slotTicket);
       finishConfigResponse(generation);
       return sendError(req, 503, "configuration response could not be started");
     }
@@ -792,7 +820,7 @@ void processConfigJob() {
       } else {
         Serial.println("[cfg] validation passed; writing and verifying NVS");
         restartNeeded = Config::needsRestart(Config::ref(), next);
-        saved = Config::save(next);
+        saved = Config::save(next, held->data, sizeof(held->data));
         Serial.printf("[cfg] NVS save result: %s, restart %s\n", saved ? "success" : "failure",
                       restartNeeded ? "required" : "not required");
         if (!saved) err = "save failed, config not changed";

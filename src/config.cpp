@@ -465,26 +465,26 @@ bool needsRestart(const AppConfig& before, const AppConfig& after) {
   return !ledEqual(before.ledClock, after.ledClock);
 }
 
-bool save(const AppConfig& cfg) {
+bool save(const AppConfig& cfg, char* buffer, size_t bufferCapacity) {
   if (configLoadFailed) {
     Serial.println("[cfg] save refused: stored configuration could not be read; factory reset first");
     return false;
   }
-  // Static, not heap: a 4 KB allocation fails once TLS has fragmented the heap.
-  static char buffer[MAX_CONFIG_NVS_STRING_SIZE + 1];
+  // The caller supplies the scratch buffer (a request body slot), so no 4 KB static remains here.
+  if (!buffer || bufferCapacity < MAX_CONFIG_NVS_STRING_SIZE + 1) return false;
   size_t expectedLength = 0;
-  if (!writeJsonFor(cfg, true, buffer, sizeof(buffer), expectedLength) ||
+  if (!writeJsonFor(cfg, true, buffer, bufferCapacity, expectedLength) ||
       expectedLength == 0 || expectedLength > MAX_CONFIG_NVS_STRING_SIZE) {
     Serial.println("[cfg] serialized config is invalid or too large");
     return false;
   }
   const uint64_t expectedFingerprint = configFingerprint(buffer, expectedLength);
   if (!storeConfigString(buffer)) return false;
-  if (!verifyConfigString(buffer, sizeof(buffer), expectedLength, expectedFingerprint)) {
+  if (!verifyConfigString(buffer, bufferCapacity, expectedLength, expectedFingerprint)) {
     // Put the running configuration back so NVS and RAM agree after a failed save.
     const AppConfig running = get();
     size_t runningLength = 0;
-    if (writeJsonFor(running, true, buffer, sizeof(buffer), runningLength)) {
+    if (writeJsonFor(running, true, buffer, bufferCapacity, runningLength)) {
       storeConfigString(buffer);
     }
     return false;
