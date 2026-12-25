@@ -4,7 +4,7 @@
 // shared code uses. The ESP8266 runs the Arduino loop and the network callbacks on one
 // cooperative context, so mutexes are no-ops and critical sections only mask interrupts.
 
-#if defined(HC_BOARD_ESP8266)
+#if defined(HC_BOARD_ESP8266) && defined(__cplusplus)
 
 #include <Arduino.h>
 #include <stdint.h>
@@ -20,9 +20,14 @@ using portMUX_TYPE = hc_portmux_t;
 
 // ---- Heap --------------------------------------------------------------------------------
 #define MALLOC_CAP_8BIT 0
+#define MALLOC_CAP_INTERNAL 0
 inline size_t heap_caps_get_free_size(uint32_t) { return ESP.getFreeHeap(); }
 inline size_t heap_caps_get_largest_free_block(uint32_t) { return ESP.getMaxFreeBlockSize(); }
 inline bool psramFound() { return false; }
+// Hardware random word (ESP-IDF esp_random). Two 31-bit draws from the core's RNG.
+inline uint32_t esp_random() {
+  return (static_cast<uint32_t>(random(0x7FFFFFFF)) << 1) ^ static_cast<uint32_t>(random(0x7FFFFFFF));
+}
 
 // ---- FreeRTOS (only what the shared code touches) ---------------------------------------
 using SemaphoreHandle_t = void*;
