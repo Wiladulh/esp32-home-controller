@@ -160,10 +160,15 @@ bool begin(OledDriver driver, int8_t sda, int8_t scl, uint8_t address,
     return false;
   }
 
+#if defined(HC_BOARD_ESP8266)
+  // The ESP8266 core returns void from Wire.begin(sda, scl); there is no bus error to check.
+  Wire.begin(sda, scl);
+#else
   if (!Wire.begin(sda, scl, 100000)) {
     Serial.println("[oled] I2C initialization failed");
     return false;
   }
+#endif
   Wire.setClock(100000);
 
   useSh1106 = driver == OledDriver::Sh1106;
