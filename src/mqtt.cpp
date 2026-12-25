@@ -1,27 +1,33 @@
 #include "mqtt.h"
-#include <mqtt_client.h>
 #include "mqtt_ca.h"
 #include <string.h>
 #include <strings.h>
 #include <algorithm>
-#include <esp_heap_caps.h>
 #include <atomic>
 #include <errno.h>
-#include <freertos/FreeRTOS.h>
 #include "mqtt_state_queue.h"
-#include <esp_err.h>
 #include "config.h"
 #include "fan.h"
 #include "relay.h"
 
+#if defined(HC_BOARD_ESP8266)
+#include <PubSubClient.h>
+#include "mqtt_ws_esp8266.h"
+#else
+#include <mqtt_client.h>
+#include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <esp_err.h>
+#endif
+
 namespace {
 
-// esp-mqtt retries every fixed interval, and each attempt is a full WSS/TLS handshake.
-// Those attempts fragment the heap, so the client reconnects on its own schedule:
-// 5 s, doubling up to 5 min. The backoff is reset after a successful connection.
+// Reconnects are scheduled by Mqtt::tick() with backoff, not by the transport. Each attempt is a
+// full TLS handshake, which fragments the heap, so the client waits 5 s, then doubles up to 5 min.
+// The backoff is reset after a successful connection.
 constexpr uint32_t MQTT_RETRY_MIN_MS = 5000;
 constexpr uint32_t MQTT_RETRY_MAX_MS = 300000;
-uint32_t reconnectBackoffMs = MQTT_RETRY_MIN_MS;  // touched only from the MQTT event task
+uint32_t reconnectBackoffMs = MQTT_RETRY_MIN_MS;  // touched only from the MQTT task / loop
 std::atomic<uint32_t> reconnectAtMs{0};
 std::atomic<bool> reconnectPending{false};
 
@@ -30,7 +36,7 @@ void scheduleReconnect() {
   reconnectPending.store(true, std::memory_order_release);
   reconnectBackoffMs = std::min(reconnectBackoffMs * 2, MQTT_RETRY_MAX_MS);
 }
-esp_mqtt_client_handle_t client = nullptr;
+
 std::atomic<bool> isConnected{false};
 String prefix;
 constexpr std::size_t PENDING_STATE_COUNT = MAX_RELAYS + FAN_MAX_SPEEDS;
@@ -52,8 +58,246 @@ String topic(const char* suffix) {
   return base + "/" + leaf;
 }
 
+// ---- Transport: the only code that differs between ESP32 (esp-mqtt) and ESP8266 (PubSubClient) ----
+#if defined(HC_BOARD_ESP8266)
+
+WsTlsClient wsClient;
+PubSubClient mqttClient(wsClient);
+bool transportStarted = false;
+bool wasTransportConnected = false;
+uint32_t commandsIgnoredUntilMs = 0;  // retained replays arrive right after subscribing
+String brokerHost;
+uint16_t brokerPort = 443;
+String brokerPath;
+String brokerUser;
+String brokerPass;
+String brokerClientId;
+String brokerWillTopic;
+
+bool transportReady() { return transportStarted; }
+
+// qos is not used: PubSubClient sends QoS 0 only. Retained state still reaches the broker.
+int transportPublish(const char* t, const char* payload, int, bool retained) {
+  if (!mqttClient.connected()) return -1;
+  return mqttClient.publish(t, payload, retained) ? 1 : -1;
+}
+
+int transportSubscribe(const char* t) { return mqttClient.subscribe(t) ? 1 : -1; }
+
+void onConnectedEvent();
+void onDisconnectedEvent();
+void onDataEvent(const char* t, int tlen, const char* d, int dlen, bool retained);
+
+void onMqttMessage(char* topic, uint8_t* payload, unsigned int length) {
+  // PubSubClient does not expose the retained flag. Commands are ignored for a short time after
+  // subscribing so that retained replays cannot execute.
+  if (static_cast<int32_t>(millis() - commandsIgnoredUntilMs) < 0) return;
+  onDataEvent(topic, strlen(topic), reinterpret_cast<const char*>(payload), length, false);
+}
+
+// Opens the WSS connection and the MQTT session. Returns true when connected.
+bool transportConnect() {
+  wsClient.configure(brokerPath.c_str(), kMqttBrokerCaPem);
+  mqttClient.setServer(brokerHost.c_str(), brokerPort);
+  const char* user = brokerUser.length() ? brokerUser.c_str() : nullptr;
+  const char* pass = brokerPass.length() ? brokerPass.c_str() : nullptr;
+  const bool ok = mqttClient.connect(brokerClientId.c_str(), user, pass, brokerWillTopic.c_str(),
+                                     0, true, "offline");
+  if (!ok) {
+    Serial.printf("[mqtt] connect failed: state=%d\n", mqttClient.state());
+    wsClient.stop();
+    return false;
+  }
+  return true;
+}
+
+bool transportStart(const AppConfig& cfg, const String& willTopic) {
+  // The ESP8266 transport supports wss (WebSocket over TLS, the default) only. Plain TCP and
+  // mqtts are not built for this board.
+  if (strcmp(cfg.mqtt.scheme, "wss") != 0) {
+    Serial.printf("[mqtt] scheme %s is not supported on ESP8266; use wss\n", cfg.mqtt.scheme);
+    return false;
+  }
+  brokerHost = cfg.mqtt.host;
+  brokerPort = cfg.mqtt.port;
+  brokerPath = cfg.mqtt.path[0] == '/' ? String(cfg.mqtt.path) : String("/") + cfg.mqtt.path;
+  brokerUser = cfg.mqtt.user;
+  brokerPass = cfg.mqtt.pass;
+  brokerWillTopic = willTopic;
+  brokerClientId = String("hc-") + String(ESP.getChipId(), HEX);
+  mqttClient.setBufferSize(512);
+  mqttClient.setKeepAlive(30);
+  mqttClient.setCallback(onMqttMessage);
+  transportStarted = true;
+  return true;
+}
+
+void transportStop() {
+  if (transportStarted) {
+    if (mqttClient.connected()) mqttClient.disconnect();
+    wsClient.stop();
+  }
+  transportStarted = false;
+  wasTransportConnected = false;
+}
+
+// Called from Mqtt::tick(): drives PubSubClient and reports connection changes.
+void transportLoop() {
+  if (!transportStarted) return;
+  if (mqttClient.connected()) {
+    mqttClient.loop();
+    if (!wasTransportConnected) {
+      wasTransportConnected = true;
+      onConnectedEvent();
+    }
+  } else if (wasTransportConnected) {
+    wasTransportConnected = false;
+    wsClient.stop();
+    onDisconnectedEvent();
+  }
+}
+
+// Reconnect attempt, scheduled by scheduleReconnect().
+void transportReconnect() {
+  if (!transportStarted) return;
+  if (transportConnect()) {
+    wasTransportConnected = true;
+    onConnectedEvent();
+  } else {
+    scheduleReconnect();
+  }
+}
+
+#else  // ESP32: esp-mqtt
+
+esp_mqtt_client_handle_t client = nullptr;
+
+bool transportReady() { return client != nullptr; }
+
+int transportPublish(const char* t, const char* payload, int qos, bool retained) {
+  return esp_mqtt_client_enqueue(client, t, payload, 0, qos, retained ? 1 : 0, true);
+}
+
+int transportSubscribe(const char* t) { return esp_mqtt_client_subscribe(client, t, 1); }
+
+void logMqttError(const esp_mqtt_error_codes_t* error) {
+  if (!error) {
+    Serial.println("[mqtt] error event without error details");
+    return;
+  }
+  Serial.printf("[mqtt] error type=%d", (int)error->error_type);
+  if (error->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+    Serial.printf(" esp_err=%s tls_stack=%d cert_flags=0x%x socket_errno=%d (%s)",
+                  esp_err_to_name(error->esp_tls_last_esp_err),
+                  error->esp_tls_stack_err,
+                  error->esp_tls_cert_verify_flags,
+                  error->esp_transport_sock_errno,
+                  strerror(error->esp_transport_sock_errno));
+  } else if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+    Serial.printf(" broker_return_code=%d", (int)error->connect_return_code);
+  }
+  Serial.println();
+}
+
+void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
+  esp_mqtt_event_handle_t e = (esp_mqtt_event_handle_t)data;
+  switch (id) {
+    case MQTT_EVENT_CONNECTED:
+      onConnectedEvent();
+      break;
+    case MQTT_EVENT_DISCONNECTED:
+      onDisconnectedEvent();
+      break;
+    case MQTT_EVENT_ERROR:
+      logMqttError(e->error_handle);
+      // A failed connect or TLS handshake may be reported only as an error event. Retry
+      // from here too, unless a retry is already scheduled.
+      if (!isConnected.load(std::memory_order_acquire) &&
+          !reconnectPending.load(std::memory_order_acquire)) {
+        scheduleReconnect();
+      }
+      break;
+    case MQTT_EVENT_DATA:
+      onDataEvent(e->topic, e->topic_len, e->data, e->data_len, e->retain);
+      break;
+    default:
+      break;
+  }
+}
+
+bool transportStart(const AppConfig& cfg, const String& willTopic) {
+  String uri = String(cfg.mqtt.scheme) + "://" + cfg.mqtt.host + ":" + String(cfg.mqtt.port) +
+               (cfg.mqtt.path[0] == '/' ? String(cfg.mqtt.path) : String("/") + cfg.mqtt.path);
+
+  esp_mqtt_client_config_t mc = {};
+  mc.broker.address.uri = uri.c_str();
+  // Sizes are explicit: esp-mqtt takes these blocks from the same heap as the WebUI.
+  mc.task.stack_size = 6144;   // the TLS handshake runs on this stack; do not lower it
+  mc.buffer.size = 1024;       // receive buffer
+  mc.buffer.out_size = 512;    // publish buffer; the payloads here are short
+  // Verify the broker with the pinned ISRG Root X1. The built-in bundle could not validate
+  // the current Let's Encrypt YE1 chain (signature check failed on the bundle entry).
+  if (uri.startsWith("wss://") || uri.startsWith("mqtts://")) {
+    mc.broker.verification.certificate = kMqttBrokerCaPem;
+    mc.broker.verification.certificate_len = sizeof(kMqttBrokerCaPem);
+  }
+  if (cfg.mqtt.user[0] != '\0') {
+    mc.credentials.username = cfg.mqtt.user;
+    mc.credentials.authentication.password = cfg.mqtt.pass;
+  }
+  mc.session.last_will.topic = willTopic.c_str();
+  mc.session.last_will.msg = "offline";
+  mc.session.last_will.msg_len = 7;
+  mc.session.last_will.qos = 1;
+  mc.session.last_will.retain = 1;
+  mc.session.keepalive = 30;
+  // Reconnects are driven by Mqtt::tick() with backoff; esp-mqtt must not retry on its own.
+  mc.network.disable_auto_reconnect = true;
+
+  Serial.printf("[mqtt] heap before start=%u largest=%u\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+  client = esp_mqtt_client_init(&mc);
+  if (!client) {
+    Serial.println("[mqtt] esp_mqtt_client_init failed");
+    return false;
+  }
+  const esp_err_t registerResult = esp_mqtt_client_register_event(
+      client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, eventHandler, nullptr);
+  if (registerResult != ESP_OK) {
+    Serial.printf("[mqtt] event registration failed: %s\n", esp_err_to_name(registerResult));
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+    return false;
+  }
+  const esp_err_t startResult = esp_mqtt_client_start(client);
+  if (startResult != ESP_OK) {
+    Serial.printf("[mqtt] client start failed: %s\n", esp_err_to_name(startResult));
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+    return false;
+  }
+  return true;
+}
+
+void transportStop() {
+  if (client) {
+    esp_mqtt_client_stop(client);
+    esp_mqtt_client_destroy(client);
+    client = nullptr;
+  }
+}
+
+void transportLoop() {}
+
+void transportReconnect() {
+  if (client) esp_mqtt_client_reconnect(client);
+}
+
+#endif  // transport
+
 void flushPendingState(std::size_t index) {
-  if (!client || !isConnected.load(std::memory_order_acquire)) return;
+  if (!transportReady() || !isConnected.load(std::memory_order_acquire)) return;
   while (true) {
     char suffix[16] = {};
     char payload[4] = {};
@@ -65,7 +309,7 @@ void flushPendingState(std::size_t index) {
     if (!ready) return;
 
     const String t = topic(suffix);
-    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), payload, 0, 1, 1, true);
+    const int messageId = transportPublish(t.c_str(), payload, 1, true);
     portENTER_CRITICAL(&pendingStatesMux);
     const bool stillPending = pendingStates.finishSend(index, revision, messageId >= 0);
     portEXIT_CRITICAL(&pendingStatesMux);
@@ -83,10 +327,10 @@ void flushPendingStates() {
 }
 
 void flushPendingSensors() {
-  if (!client || !isConnected.load(std::memory_order_acquire)) return;
+  if (!transportReady() || !isConnected.load(std::memory_order_acquire)) return;
   if (sensorTempPending) {
     const String t = topic("sensor/temp");
-    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), pendingSensorTemp, 0, 0, 1, true);
+    const int messageId = transportPublish(t.c_str(), pendingSensorTemp, 0, true);
     if (messageId >= 0) {
       sensorTempPending = false;
     } else {
@@ -95,7 +339,7 @@ void flushPendingSensors() {
   }
   if (sensorHumidityPending) {
     const String t = topic("sensor/humidity");
-    const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), pendingSensorHumidity, 0, 0, 1, true);
+    const int messageId = transportPublish(t.c_str(), pendingSensorHumidity, 0, true);
     if (messageId >= 0) {
       sensorHumidityPending = false;
     } else {
@@ -113,7 +357,7 @@ void queueState(std::size_t index, const char* suffix, const char* payload) {
 
 void subscribeTopic(const String& name) {
   String t = topic(name.c_str());
-  const int messageId = esp_mqtt_client_subscribe(client, t.c_str(), 1);
+  const int messageId = transportSubscribe(t.c_str());
   if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
@@ -239,77 +483,35 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   }
 }
 
-void logMqttError(const esp_mqtt_error_codes_t* error) {
-  if (!error) {
-    Serial.println("[mqtt] error event without error details");
-    return;
-  }
-  Serial.printf("[mqtt] error type=%d", (int)error->error_type);
-  if (error->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
-    Serial.printf(" esp_err=%s tls_stack=%d cert_flags=0x%x socket_errno=%d (%s)",
-                  esp_err_to_name(error->esp_tls_last_esp_err),
-                  error->esp_tls_stack_err,
-                  error->esp_tls_cert_verify_flags,
-                  error->esp_transport_sock_errno,
-                  strerror(error->esp_transport_sock_errno));
-  } else if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
-    Serial.printf(" broker_return_code=%d", (int)error->connect_return_code);
-  }
-  Serial.println();
+void onConnectedEvent() {
+  Serial.println("[mqtt] connected");
+  isConnected = true;
+  reconnectBackoffMs = MQTT_RETRY_MIN_MS;
+  reconnectPending.store(false, std::memory_order_release);
+  String st = topic("status");
+  const int statusId = transportPublish(st.c_str(), "online", 1, true);
+  if (statusId < 0) Serial.printf("[mqtt] status enqueue failed: result=%d\n", statusId);
+  // Publish state before subscribing to the same command topics. This prevents
+  // the initial state snapshot from being reflected back as a live command.
+  publishAllStates();
+  flushPendingStates();
+  subscribeAll();
+#if defined(HC_BOARD_ESP8266)
+  commandsIgnoredUntilMs = millis() + 3000;
+#endif
 }
 
-void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
-  esp_mqtt_event_handle_t e = (esp_mqtt_event_handle_t)data;
-  switch (id) {
-    case MQTT_EVENT_CONNECTED: {
-      Serial.printf("[mqtt] connected heap=%u largest=%u\n",
-                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-      isConnected = true;
-      reconnectBackoffMs = MQTT_RETRY_MIN_MS;
-      reconnectPending.store(false, std::memory_order_release);
-      String st = topic("status");
-      const int statusId = esp_mqtt_client_enqueue(client, st.c_str(), "online", 0, 1, 1, true);
-      if (statusId < 0) Serial.printf("[mqtt] status enqueue failed: result=%d\n", statusId);
-      // Publish state before subscribing to the same command topics. This prevents
-      // the initial state snapshot from being reflected back as a live command.
-      publishAllStates();
-      flushPendingStates();
-      subscribeAll();
-      break;
-    }
-    case MQTT_EVENT_DISCONNECTED:
-      Serial.printf("[mqtt] disconnected; next attempt in %u s, heap=%u largest=%u\n",
-                    (unsigned)(reconnectBackoffMs / 1000), (unsigned)ESP.getFreeHeap(),
-                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-      isConnected = false;
-      scheduleReconnect();
-      break;
-    case MQTT_EVENT_ERROR:
-      logMqttError(e->error_handle);
-      // A failed connect or TLS handshake may be reported only as an error event. Retry
-      // from here too, unless a retry is already scheduled.
-      if (!isConnected.load(std::memory_order_acquire) &&
-          !reconnectPending.load(std::memory_order_acquire)) {
-        scheduleReconnect();
-      }
-      break;
-    case MQTT_EVENT_DATA:
-      handleCommand(e->topic, e->topic_len, e->data, e->data_len, e->retain);
-      break;
-    default:
-      break;
-  }
+void onDisconnectedEvent() {
+  Serial.printf("[mqtt] disconnected; next attempt in %u s, heap=%u\n",
+                (unsigned)(reconnectBackoffMs / 1000), (unsigned)ESP.getFreeHeap());
+  isConnected = false;
+  scheduleReconnect();
 }
 
-String buildUri(const MqttCfg& m) {
-  // wss://host:port/path  (scheme chosen in config: "wss" or "ws" or "mqtt" for TCP)
-  String scheme = m.scheme;
-  String path = m.path;
-  if (path.length() == 0) path = "/";
-  if (!path.startsWith("/")) path = "/" + path;
-  return scheme + "://" + m.host + ":" + String(m.port) + path;
+void onDataEvent(const char* t, int tlen, const char* d, int dlen, bool retained) {
+  handleCommand(t, tlen, d, dlen, retained);
 }
+
 }  // namespace
 
 namespace Mqtt {
@@ -321,36 +523,10 @@ bool begin() {
     Serial.println("[mqtt] broker host is empty; MQTT remains inactive");
     return true;
   }
-  if (client) return true;
+  if (transportReady()) return true;
 
   prefix = cfg.mqtt.topicPrefix;
-  String uri = buildUri(cfg.mqtt);
-
-  esp_mqtt_client_config_t mc = {};
-  mc.broker.address.uri = uri.c_str();
-  // Sizes are explicit: esp-mqtt takes these blocks from the same heap as the WebUI.
-  mc.task.stack_size = 6144;   // the TLS handshake runs on this stack; do not lower it
-  mc.buffer.size = 1024;       // receive buffer
-  mc.buffer.out_size = 512;    // publish buffer; the payloads here are short
-  // Verify the broker with the pinned ISRG Root X1. The built-in bundle could not validate
-  // the current Let's Encrypt YE1 chain (signature check failed on the bundle entry).
-  if (uri.startsWith("wss://") || uri.startsWith("mqtts://")) {
-    mc.broker.verification.certificate = kMqttBrokerCaPem;
-    mc.broker.verification.certificate_len = sizeof(kMqttBrokerCaPem);
-  }
-  if (cfg.mqtt.user[0] != '\0') {
-    mc.credentials.username = cfg.mqtt.user;
-    mc.credentials.authentication.password = cfg.mqtt.pass;
-  }
   String willTopic = topic("status");
-  mc.session.last_will.topic = willTopic.c_str();
-  mc.session.last_will.msg = "offline";
-  mc.session.last_will.msg_len = 7;
-  mc.session.last_will.qos = 1;
-  mc.session.last_will.retain = 1;
-  mc.session.keepalive = 30;
-  // Reconnects are driven by Mqtt::tick() with backoff; esp-mqtt must not retry on its own.
-  mc.network.disable_auto_reconnect = true;
 
   {
     const time_t epoch = time(nullptr);
@@ -363,38 +539,11 @@ bool begin() {
   Serial.printf("[mqtt] starting scheme=%s host=%s port=%u path=%s prefix=%s\n",
                 cfg.mqtt.scheme, cfg.mqtt.host, cfg.mqtt.port,
                 cfg.mqtt.path, cfg.mqtt.topicPrefix);
-  Serial.printf("[mqtt] heap before start=%u largest=%u\n",
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-  client = esp_mqtt_client_init(&mc);
-  if (!client) {
-    Serial.println("[mqtt] esp_mqtt_client_init failed");
-    return false;
-  }
-  const esp_err_t registerResult = esp_mqtt_client_register_event(
-      client, (esp_mqtt_event_id_t)ESP_EVENT_ANY_ID, eventHandler, nullptr);
-  if (registerResult != ESP_OK) {
-    Serial.printf("[mqtt] event registration failed: %s\n", esp_err_to_name(registerResult));
-    esp_mqtt_client_destroy(client);
-    client = nullptr;
-    return false;
-  }
-  const esp_err_t startResult = esp_mqtt_client_start(client);
-  if (startResult != ESP_OK) {
-    Serial.printf("[mqtt] client start failed: %s\n", esp_err_to_name(startResult));
-    esp_mqtt_client_destroy(client);
-    client = nullptr;
-    return false;
-  }
-  return true;
+  return transportStart(cfg, willTopic);
 }
 
 void stop() {
-  if (client) {
-    esp_mqtt_client_stop(client);
-    esp_mqtt_client_destroy(client);
-    client = nullptr;
-  }
+  transportStop();
   isConnected = false;
 }
 
@@ -419,14 +568,14 @@ void publishFan(uint8_t speed) {
 }
 
 void tick() {
-  if (client && reconnectPending.load(std::memory_order_acquire) &&
+  transportLoop();
+  if (transportReady() && reconnectPending.load(std::memory_order_acquire) &&
       static_cast<int32_t>(millis() - reconnectAtMs.load(std::memory_order_acquire)) >= 0) {
     reconnectPending.store(false, std::memory_order_release);
-    Serial.printf("[mqtt] reconnecting heap=%u largest=%u\n", (unsigned)ESP.getFreeHeap(),
-                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-    esp_mqtt_client_reconnect(client);
+    Serial.printf("[mqtt] reconnecting heap=%u\n", (unsigned)ESP.getFreeHeap());
+    transportReconnect();
   }
-  if (!client || !isConnected.load(std::memory_order_acquire)) return;
+  if (!transportReady() || !isConnected.load(std::memory_order_acquire)) return;
   const uint32_t now = millis();
   if (now - lastPendingRetryMs < 1000) return;
   lastPendingRetryMs = now;
