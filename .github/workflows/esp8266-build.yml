@@ -34,6 +34,26 @@ jobs:
           set -o pipefail
           pio run -e esp8266 2>&1 | tee build.log
 
+      - name: RAM report by symbol
+        if: success()
+        shell: bash
+        run: |
+          NM=$(ls ~/.platformio/packages/toolchain-xtensa/bin/xtensa-lx106-elf-nm)
+          # Data (d/D) and BSS (b/B) symbols are the static RAM the linker reserves.
+          "$NM" -S --size-sort -t d .pio/build/esp8266/firmware.elf \
+            | awk '$3 ~ /[dDbB]/ {print}' > ram-symbols.txt
+          "$NM" -S --size-sort -t d .pio/build/esp8266/firmware.elf \
+            | awk '$3 ~ /[dDbB]/ {s+=strtonum("0x"$2)} END {print "total static bytes:", s}' >> ram-symbols.txt || true
+          tail -3 ram-symbols.txt
+
+      - name: Upload RAM report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp8266-ram-report
+          path: ram-symbols.txt
+          retention-days: 14
+
       - name: Upload firmware image
         if: success()
         uses: actions/upload-artifact@v4
