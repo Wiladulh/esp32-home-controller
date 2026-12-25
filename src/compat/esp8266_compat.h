@@ -46,6 +46,14 @@ using esp_err_t = int;
 #define ESP_FAIL -1
 inline const char* esp_err_to_name(esp_err_t) { return "ESP8266 error"; }
 
+// ---- GPIO (driver/gpio.h) ----------------------------------------------------------------
+// GPIO numbers on the ESP8266 are plain integers; the level call maps to digitalWrite.
+using gpio_num_t = int;
+inline esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level) {
+  digitalWrite(pin, level ? HIGH : LOW);
+  return ESP_OK;
+}
+
 // ---- ADC ---------------------------------------------------------------------------------
 // The ESP8266 has one analog input (A0, 0-1 V, 10 bit). Attenuation does not exist there.
 #define ADC_11db 0

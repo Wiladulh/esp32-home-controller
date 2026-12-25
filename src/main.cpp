@@ -46,14 +46,39 @@ bool safeMode = false;
 uint32_t resetHoldStart = 0;
 
 
+// Short device id used in the setup AP name. ESP32: low 16 bits of the eFuse MAC.
+uint32_t chipShortId() {
+#if defined(HC_BOARD_ESP8266)
+  return ESP.getChipId() & 0xFFFFU;
+#else
+  return static_cast<uint32_t>(ESP.getEfuseMac() & 0xFFFF);
+#endif
+}
+
+// Lowest free heap since boot. The ESP8266 core does not track it, so it reports the current value.
+uint32_t freeHeapMinimum() {
+#if defined(HC_BOARD_ESP8266)
+  return ESP.getFreeHeap();
+#else
+  return ESP.getMinFreeHeap();
+#endif
+}
+
 void logChipInfo() {
+#if defined(HC_BOARD_ESP8266)
+  Serial.printf("Chip: ESP8266 id %06X, cores 1\n", (unsigned)ESP.getChipId());
+  Serial.printf("Flash: %u bytes\n", (unsigned)ESP.getFlashChipSize());
+#else
   esp_chip_info_t info;
   esp_chip_info(&info);
   Serial.printf("Chip: %s rev %d, cores %d\n", ESP.getChipModel(), info.revision, info.cores);
   Serial.printf("Flash: %u bytes, PSRAM: %s\n", ESP.getFlashChipSize(), psramFound() ? "yes" : "no");
+#endif
+#if !defined(HC_BOARD_ESP8266)
   if (psramFound()) {
     Serial.println("WARNING: PSRAM detected (WROVER). GPIO16/17 may be in use by PSRAM.");
   }
+#endif
   if (ESP.getFlashChipSize() < 4UL * 1024 * 1024) {
     Serial.println("ERROR: flash smaller than 4 MB, partition table will not fit.");
   }
@@ -64,7 +89,7 @@ void startAp() {
   // Open AP is never allowed. Password comes from config (default 11111111).
   const AppConfig& cfg = Config::get();
   const char* pw = strlen(cfg.apPass) >= 8 ? cfg.apPass : "11111111";
-  String ssid = String("ESP32-Setup-") + String((uint32_t)(ESP.getEfuseMac() & 0xFFFF), HEX);
+  String ssid = String("ESP32-Setup-") + String(chipShortId(), HEX);
   // AP+STA: the station keeps retrying in the background, so a router that comes back
   // later brings the device back online without a reboot.
   WiFi.mode(WIFI_AP_STA);
@@ -215,7 +240,11 @@ void setup() {
   Serial.println("\nESP32 Home Controller starting");
   logChipInfo();
 
+#if defined(HC_BOARD_ESP8266)
+  const bool filesystemReady = LittleFS.begin();
+#else
   const bool filesystemReady = LittleFS.begin(false);
+#endif
   if (!filesystemReady) {
     Serial.println("LittleFS mount failed; WebUI fallback page will be served.");
   }
@@ -334,7 +363,7 @@ static void logDiagnostics() {
   const uint32_t loopStackFree = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
   const uint32_t asyncStackFree = asyncTask ? uxTaskGetStackHighWaterMark(asyncTask) * sizeof(StackType_t) : 0;
   Serial.printf("[diag] rssi=%d heap=%u min=%u largest=%u mqtt=%d\n",
-                rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
+                rssi, ESP.getFreeHeap(), freeHeapMinimum(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                 Mqtt::connected() ? 1 : 0);
   Serial.printf("[diag] stack_free loop=%u async_tcp=%u\n", (unsigned)loopStackFree, (unsigned)asyncStackFree);
