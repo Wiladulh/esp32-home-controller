@@ -14,6 +14,8 @@
 #include <ESP8266WiFi.h>
 #include <WiFiClientSecure.h>
 #include <memory>
+#include <new>
+#include <string.h>
 
 class WsTlsClient : public Client {
  public:
@@ -28,7 +30,13 @@ class WsTlsClient : public Client {
   int connect(const char* host, uint16_t port) override {
     stop();
     if (!caPem_ || !host) return 0;
-    anchors_.reset(new BearSSL::X509List(caPem_));
+    // The PEM is in flash. Copy it to the heap only for this call; X509List keeps its own decoded copy.
+    const size_t caLength = strlen_P(caPem_);
+    std::unique_ptr<char[]> pem(new (std::nothrow) char[caLength + 1]);
+    if (!pem) return 0;
+    memcpy_P(pem.get(), caPem_, caLength + 1);
+    anchors_.reset(new BearSSL::X509List(pem.get()));
+    pem.reset();
     tls_.setTrustAnchors(anchors_.get());
     tls_.setBufferSizes(1024, 512);  // BearSSL record buffers; smaller than the default to save RAM
     tls_.setTimeout(10000);

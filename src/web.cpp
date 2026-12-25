@@ -107,7 +107,13 @@ struct RequestBody {
 // Body buffers live in static storage, not on the heap. A 4 KB heap allocation per
 // request failed once the WSS/TLS connection had fragmented the heap, and the
 // device then answered 503 "request body capacity unavailable".
+// ESP8266 has about 80 KB of RAM for everything. One body slot there (4 KB saved); requests that
+// arrive while it is busy get the 503 answer, the same as on the ESP32 when both slots are used.
+#if defined(HC_BOARD_ESP8266)
+constexpr uint8_t MAX_ACTIVE_BODIES = 1;
+#else
 constexpr uint8_t MAX_ACTIVE_BODIES = 2;
+#endif
 RequestBody bodyPool[MAX_ACTIVE_BODIES];
 std::atomic<bool> bodyInUse[MAX_ACTIVE_BODIES]{};
 

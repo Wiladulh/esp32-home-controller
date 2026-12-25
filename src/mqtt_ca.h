@@ -1,4 +1,11 @@
 #pragma once
+// On the ESP8266 the PEM lives in flash (PROGMEM) and is copied to the heap only while connecting.
+#if defined(HC_BOARD_ESP8266)
+#include <pgmspace.h>
+#define HC_CA_ATTR PROGMEM
+#else
+#define HC_CA_ATTR
+#endif
 // Trust anchors for the MQTT broker (mqtt.giebux.my.id). The server certificate is issued by
 // Let's Encrypt YE1 (Gen Y hierarchy, root ISRG Root YE). Trusting only ISRG Root X1 made the
 // handshake fail with -0x2700 whenever the server sent a YE chain.
@@ -7,7 +14,7 @@
 //   ISRG Root X2  valid until 2040-09-17
 //   ISRG Root YE  valid until 2045-09-02
 // mbedTLS parses every certificate in the string, so any chain ending at one of them verifies.
-static const char kMqttBrokerCaPem[] =
+static const char kMqttBrokerCaPem[] HC_CA_ATTR =
 "-----BEGIN CERTIFICATE-----\n"
 "MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw\n"
 "TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh\n"
