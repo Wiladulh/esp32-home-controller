@@ -43,6 +43,8 @@ assert "Original retro-game fanfare" in alarm_logic
 assert 'checkInt(doc["alarm"]["pattern"], 0, 3' in config
 assert 'checkInt(doc["sensor"]["ntcNominalOhms"]' in config
 assert "validNtcParameters" in config and "validLandscapeMatrix" in config
+assert "validAlarmPattern(alarmPattern, buzzerType)" in config
+assert "validAlarmPattern" in validation
 assert "ConfigJobState::Succeeded" not in web.split("bool queueConfigSave", 1)[1].split("bool jsonContentType", 1)[0]
 assert "restartRequired" in web and "result.restartRequired === true" in html
 assert "columns >= 8" in validation and "rows >= 22" in validation
