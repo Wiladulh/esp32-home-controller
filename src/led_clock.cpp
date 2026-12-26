@@ -1,4 +1,5 @@
 #include "led_clock.h"
+#include "led_gradient_logic.h"
 #include "gpio_map.h"
 #include "led_clock_logic.h"
 #include "sensor.h"
@@ -153,8 +154,7 @@ uint32_t currentColor() {
     portENTER_CRITICAL(&controlMux);
     speed = runtimeGradientSpeed;
     portEXIT_CRITICAL(&controlMux);
-    const uint32_t cycleMs = 120000UL / (speed < 1 ? 1U : (speed > 10 ? 10U : speed));
-    const uint16_t hue = static_cast<uint16_t>((static_cast<uint64_t>(millis() % cycleMs) * 65535ULL) / cycleMs);
+    const uint16_t hue = LedGradientLogic::hueAt(millis(), speed);
     return pixels ? pixels->ColorHSV(hue, 255, 255) : manual;
   }
   return manual;
