@@ -2052,6 +2052,18 @@ pre {
       flash(err.message);
     }
   }
+  window.addEventListener("load", () => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const nav = performance.getEntriesByType("navigation")[0];
+      if (!nav) return;
+      const loadMs = nav.loadEventEnd > 0 ? nav.loadEventEnd - nav.startTime : performance.now();
+      const connectMs = Math.max(0, nav.connectEnd - nav.connectStart);
+      setText("webUiPerf", "Page load: " + loadMs.toFixed(1) +
+        " ms; connection setup: " + connectMs.toFixed(1) +
+        " ms; HTML transfer: " + nav.transferSize + " bytes.");
+    }));
+  });
+
   $("#alarmStopBtn").addEventListener("click", async () => {
     try {
       await api("/api/alarm/stop", { method: "POST" });
