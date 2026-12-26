@@ -168,7 +168,10 @@ void onSensor(float t, float h, bool hasH) {
     Mqtt::publishSensor(t, h, hasH);
     return;
   }
-  SensorTelemetry latest{t, h, hasH};
+  SensorTelemetry latest;
+  latest.temperature = t;
+  latest.humidity = h;
+  latest.hasHumidity = hasH;
   xQueueOverwrite(sensorTelemetryQueue, &latest);
 }
 
