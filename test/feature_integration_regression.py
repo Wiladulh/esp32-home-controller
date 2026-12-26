@@ -25,7 +25,7 @@ assert "alarmstate" in alarm and "lastday" in alarm
 assert "Local alarm" in gpio and "cfg.alarm.gpio" in gpio
 assert "Alarm::begin();" in main and "Alarm::tick();" in main
 assert 'server.on("/api/alarm/stop", HTTP_POST' in web
-assert "alarm[\\"active\\"]" in web
+assert 'alarm["active"]' in web
 assert "alarmStopBtn" in html and "alarmTime" in html and "alarmGpio" in html
 assert "if NTP is unavailable at the scheduled minute, that day's alarm is skipped" in html
 assert "struct AlarmCfg" in config_header and "AlarmCfg alarm" in config_header
