@@ -21,8 +21,30 @@ pio run -t buildfs      # LittleFS berisi data/
 ```
 
 Framework: Arduino-ESP32 3.3.x lewat pioarduino (platformio.ini dipin ke rilis 55.03.312).
-Partisi tanpa OTA: aplikasi 3 MB, LittleFS 832 KiB (`partitions.csv`, label `spiffs`), dan core dump 128 KiB. Pengaturan core dump, full default root CA bundle, serta MQTT WebSocket/WSS diterapkan melalui `custom_sdkconfig` khusus platform pioarduino (`sdkconfig.custom`). Build CI harus membuktikan konfigurasi tersebut berhasil diterapkan.
-Tidak ada OTA. Update firmware dilakukan dengan flash ulang dari PC.
+Partisi 4 MB menyediakan dua slot aplikasi OTA masing-masing 1.5 MiB, OTA metadata 8 KiB, LittleFS 768 KiB, NVS, PHY init, dan core dump 128 KiB. Pengaturan rollback OTA, core dump, full default root CA bundle, serta MQTT WebSocket/WSS diterapkan melalui `sdkconfig.custom` dan diverifikasi oleh CI.
+
+## OTA firmware update
+
+Setelah migrasi partisi satu kali, firmware aplikasi dapat diperbarui lewat WebUI tanpa USB:
+
+1. Buka Config dan login memakai PIN perangkat.
+2. Masuk ke System → Firmware update.
+3. Pilih artifact `firmware-app-only.bin` dari GitHub Actions.
+4. Tekan Upload firmware. Jangan memutus daya atau WiFi selama proses.
+5. Perangkat memverifikasi image, restart, lalu mengonfirmasi startup. Jika startup baru gagal sebelum konfirmasi, bootloader mengembalikan firmware sebelumnya.
+
+OTA hanya mengganti aplikasi firmware. File WebUI di LittleFS tidak ikut berubah pada upload aplikasi-only.
+
+### Migrasi OTA satu kali
+
+Firmware yang sudah terpasang sebelumnya memakai satu slot aplikasi dan belum dapat menerima OTA. Untuk mengaktifkan OTA, lakukan satu kali migrasi melalui USB memakai artifact `ota-migration-4MB` dari GitHub Actions. Ekstrak artifact tersebut, masuk ke mode download, lalu jalankan:
+
+```bash
+python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
+```
+
+Sesuaikan port jika berbeda. **Jangan menjalankan `erase-flash` untuk migrasi ini.** Perintah sengaja tidak menulis area NVS di alamat `0x9000`, sehingga konfigurasi WiFi, MQTT, dan perangkat tetap tersimpan. Setelah migrasi berhasil, pembaruan aplikasi berikutnya dapat dilakukan melalui WebUI.
+
 
 ## Flash dari PC
 
