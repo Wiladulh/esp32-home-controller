@@ -4,9 +4,9 @@
 // MQTT over WSS/WS/TCP using ESP-IDF esp_mqtt (bundled with Arduino-ESP32).
 //
 // Topics (prefix comes from WebUI, e.g. "set/set"; may be empty):
-//   relay command + state: {prefix}/r1 .. {prefix}/r8, payload on | off (also 1 / 0)
-//   fan command + state:   {prefix}/f1 .. {prefix}/f3, payload on | off; ON selects that speed
-//   Legacy command aliases relay1..relay8 and fan1..fan3 remain accepted; state is published on rN/fN.
+//   relay command + state: {prefix}/r1/set .. {prefix}/r8/set, payload on | off (also 1 / 0)
+//   fan command + state:   {prefix}/f1/set .. {prefix}/f3/set, payload on | off; ON selects that speed
+//   Legacy command aliases relay1..relay8 and fan1..fan3 remain accepted.
 //   Device status:         {prefix}/status, retained online | offline (LWT)
 //   Sensor values:         {prefix}/sensor/temp and /sensor/humidity, retained
 //   sensor:   {prefix}/sensor/temp                retained, degrees C
