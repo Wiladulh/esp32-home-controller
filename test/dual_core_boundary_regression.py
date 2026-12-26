@@ -15,7 +15,7 @@ required = [
     "if (safeMode || !sensorTelemetryQueue)",
     "sensorTaskRunning = startSensorTask()",
     "if (!sensorTaskRunning) measureTick(tickMetrics[5], [] { Sensor::tick(); });",
-    "measureTick(tickMetrics[13], [] { flushSensorTelemetry(); })",
+    "measureTick(tickMetrics[14], [] { flushSensorTelemetry(); })",
 ]
 for text in required:
     if text not in main:
