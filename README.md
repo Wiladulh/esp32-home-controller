@@ -120,7 +120,7 @@ Aturan validasi (dicek di firmware saat simpan dan saat boot):
 - Saat batas jadwal berikutnya tercapai, override manual dihapus dan kendali otomatis mengambil alih.
 - Jika jadwal tidak diaktifkan untuk relay, tidak ada batas jadwal untuk menghapus override. Perintah manual akan tetap mengunci PIR sampai perangkat restart atau jadwal diaktifkan dan mencapai batas berikutnya.
 - Jadwal hanya dijalankan setelah waktu NTP valid, memakai zona WIB yang sudah dikonfigurasi firmware.
-- Jika NTP belum valid setelah boot, output otomatis tetap OFF sampai waktu valid; firmware tidak menebak jam atau memulihkan override tanpa timestamp yang sah. Alarm lokal juga dilewati pada hari tersebut bila menit jadwal terlewat saat NTP belum valid.
+- Jika NTP belum valid setelah boot, output otomatis tetap OFF sampai waktu valid; firmware tidak menebak jam atau memulihkan override tanpa timestamp yang sah. Perintah manual saat NTP belum valid berlaku selama perangkat tetap hidup, tetapi tidak dapat dipulihkan setelah kehilangan daya sebelum sinkronisasi waktu. Alarm lokal juga dilewati pada hari tersebut bila menit jadwal terlewat saat NTP belum valid.
 - Jika konfigurasi tidak valid, firmware masuk safe mode: relay tidak diaktifkan dan pesan error tampil di serial.
 
 ## Wiring
@@ -144,9 +144,13 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 
 ## Dashboard dan Config
 
-- **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan, serta kontrol warna/kecerahan LED Clock jika modul aktif.
+- **Dashboard** (tanpa PIN): status MQTT, iTag, suhu dan kelembapan, tombol relay besar, tombol kecepatan fan, kontrol LED Clock, kontrol Stop untuk alarm lokal, dan metrik round-trip WebUI/status API.
 - **LED Clock** (opsional, default OFF): matriks WS2812B dengan tampilan HH:MM saja, titik dua merah berkedip, brightness minimum 5%, thermal cutoff 75°C, mode Manual/Automatic/Smooth Gradient, dan kecepatan gradasi 1–10. Smooth Gradient bergerak kontinu; mode Automatic lama tetap berupa pergantian warna diskret. Pengaturan dashboard tersimpan otomatis setelah 5 detik tanpa perubahan. Batas 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32.
 - **Config** (PIN 6 digit): semua pengaturan, termasuk mapping GPIO, WiFi, password AP, MQTT, iTag, sensor, PIN, dan factory reset.
+
+## WebUI performance
+
+WebUI tidak lagi bergantung pada Google Fonts/CDN. `index.html` dikirim dengan gzip bila browser mendukungnya, memakai header `Vary: Accept-Encoding` dan `Cache-Control: no-cache`. Dashboard menampilkan round-trip status/config API; payload status juga menyertakan waktu build JSON server-side. Angka aktual bergantung pada WiFi, browser, TLS/MQTT load, dan kondisi heap perangkat.
 
 ## MQTT
 
