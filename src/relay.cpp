@@ -316,13 +316,11 @@ void tick() {
   if (clearAtDailyCutoff) {
     cutoffCheckedDayKey = dayKey;
     restorePending = false;
-    bool keepManualState = false;
     for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
       State& state = st[i];
       const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
       if (RelayStateLogic::shouldKeepManualOverrideAtCutoff(
               state.manualOverride, state.manualOverrideAt, cutoffAt)) {
-        keepManualState = true;
         continue;
       }
       state.manualOverride = false;
@@ -330,14 +328,14 @@ void tick() {
     }
     savedRelayStateValid = false;
     savedRelayState = PersistedRelayState{};
-    stateWritePending = keepManualState;
+    // Persist the post-cutoff snapshot through the normal single-key putBytes path.
+    // Do not remove the old blob first: if power fails, its timestamps still cause
+    // the next boot to reject expired overrides, while valid post-cutoff overrides
+    // remain recoverable until the replacement snapshot is committed.
+    stateWritePending = true;
     statePersistRetryAtMs = 0;
   }
   xSemaphoreGive(stateMutex);
-
-  if (clearAtDailyCutoff && !clearPersistedRelayState()) {
-    Serial.println("[relay] daily 07:00 state cleanup failed; next boot will still enforce cutoff");
-  }
 
   if (restoreCallback) {
     for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
