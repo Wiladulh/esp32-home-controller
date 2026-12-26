@@ -347,7 +347,7 @@ void setup() {
   }
 
   otaVerificationPending = Ota::isPendingVerification();
-  otaBootHealthy = filesystemReady && webStarted && !Config::loadFailed();
+  otaBootHealthy = filesystemReady && LittleFS.exists("/index.html") && webStarted &&\n                   !Config::loadFailed() && !safeMode;
   otaVerificationAtMs = millis() + 15000;
   if (otaVerificationPending) {
     Serial.printf("[ota] pending image verification; startup check in 15 seconds (healthy=%d)\n",
