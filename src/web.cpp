@@ -823,6 +823,7 @@ void processConfigJob() {
   bool restartNeeded = false;
   if (type == ConfigJobType::FactoryReset) {
     saved = Config::resetToDefaults();
+    if (saved) Alarm::resetHistory();
     restartNeeded = saved;  // a reset returns every setting to its boot-time value
     if (!saved) err = "factory reset failed";
   } else if (Config::loadFailed()) {
