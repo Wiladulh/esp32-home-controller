@@ -150,7 +150,7 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 
 ## WebUI performance
 
-WebUI tidak lagi bergantung pada Google Fonts/CDN. `index.html` dikirim dengan gzip bila browser mendukungnya, memakai header `Vary: Accept-Encoding` dan `Cache-Control: no-cache`. Dashboard menampilkan round-trip status/config API; payload status juga menyertakan waktu build JSON server-side. Angka aktual bergantung pada WiFi, browser, TLS/MQTT load, dan kondisi heap perangkat.
+WebUI tidak lagi bergantung pada Google Fonts/CDN. `index.html` dikirim dengan gzip bila browser mendukungnya, memakai header `Vary: Accept-Encoding` dan `Cache-Control: public, max-age=60` untuk warm-load singkat. Dashboard menampilkan round-trip status/config API; payload status juga menyertakan waktu build JSON server-side. Angka aktual bergantung pada WiFi, browser, TLS/MQTT load, dan kondisi heap perangkat.
 
 ## MQTT
 
