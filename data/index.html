@@ -1807,6 +1807,8 @@ pre {
       if (num("alarmGpio") < 0) return fail("Local alarm requires an available buzzer GPIO.");
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("alarmTime"))) return fail("Alarm time must be HH:MM.");
       if (![0, 1].includes(num("alarmType"))) return fail("Select a supported buzzer type.");
+      if (num("alarmPattern") === 3 && num("alarmType") !== 1) return fail("Retro 8-bit melody requires a passive buzzer.");
+      if (![0, 1, 2, 3].includes(num("alarmPattern"))) return fail("Select a supported alarm pattern.");
       if (!Number.isInteger(num("alarmDuration")) || num("alarmDuration") < 1 || num("alarmDuration") > 300) return fail("Alarm duration must be 1–300 seconds.");
       if (!Number.isInteger(num("alarmTone")) || num("alarmTone") < 200 || num("alarmTone") > 5000) return fail("Buzzer tone must be 200–5000 Hz.");
       if (![0, 1, 2, 3, 4, 5, 6].some((day) => ck("alarmDay" + day))) return fail("Select at least one alarm day.");
