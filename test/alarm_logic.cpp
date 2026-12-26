@@ -19,6 +19,12 @@ int main() {
   if (AlarmLogic::phaseDurationMs(2, true) != 1000) return 14;
   if (AlarmLogic::phaseDurationMs(2, false) != 500) return 15;
   if (AlarmLogic::shouldTriggerToday(0, 2026359)) return 16;
+  if (AlarmLogic::RETRO_MELODY_COUNT != 16) return 17;
+  if (AlarmLogic::retroMelodyNote(0).frequencyHz != 784) return 18;
+  if (AlarmLogic::retroMelodyNote(3).frequencyHz != 1568) return 19;
+  if (AlarmLogic::retroMelodyNote(15).durationMs != 360) return 20;
+  if (AlarmLogic::retroMelodyNote(16).frequencyHz !=
+      AlarmLogic::retroMelodyNote(0).frequencyHz) return 21;
   std::cout << "Local alarm schedule tests passed\n";
   return 0;
 }
