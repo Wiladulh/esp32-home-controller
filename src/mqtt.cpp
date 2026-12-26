@@ -81,17 +81,19 @@ void trackSubscription(int messageId, const String& subscribedTopic) {
 }
 
 void logSubscriptionAck(esp_mqtt_event_handle_t event) {
-  const char* subscribedTopic = "(unmatched)";
+  char subscribedTopic[128] = "(unmatched)";
+  bool matched = false;
   for (auto& pending : pendingSubscriptions) {
     if (pending.messageId == event->msg_id) {
-      subscribedTopic = pending.topic;
+      strlcpy(subscribedTopic, pending.topic, sizeof(subscribedTopic));
       pending.messageId = -1;
       pending.topic[0] = '\0';
+      matched = true;
       break;
     }
   }
 
-  bool accepted = event->data != nullptr && event->data_len > 0;
+  bool accepted = matched && event->data != nullptr && event->data_len > 0;
   for (int i = 0; accepted && i < event->data_len; ++i) {
     const uint8_t grant = static_cast<uint8_t>(event->data[i]);
     if (grant > 2U) accepted = false;
@@ -114,7 +116,6 @@ void logSubscriptionAck(esp_mqtt_event_handle_t event) {
   }
   Serial.println();
 }
-
 
 String topic(const char* suffix) {
   String base = prefix;
