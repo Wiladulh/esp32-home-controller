@@ -40,6 +40,7 @@ assert "ledDashGradientSpeed" in html and "ledGradientSpeed" in html
 assert "cycleDurationMs" in gradient_logic
 assert 'd["statusBuildUs"]' in web and "micros() - statusStartedAtUs" in web
 assert 'performance.now()' in html and 'id="webUiPerf"' in html
+assert 'getEntriesByType("navigation")' in html and "nav.transferSize" in html
 assert 'Cache-Control", "public, max-age=60"' in web and 'Content-Encoding", "gzip"' in web
 cutoff = relay.split("const bool clearAtDailyCutoff", 1)[1].split("if (restoreCallback)", 1)[0]
 assert "stateWritePending = true;" in cutoff
