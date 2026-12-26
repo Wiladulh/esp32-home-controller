@@ -29,6 +29,7 @@ uint8_t appliedBrightness = 0;
 uint8_t runtimeMode = 0;
 uint32_t runtimeColor = 0xFFFFFF;
 uint8_t runtimeBrightness = 50;
+uint8_t runtimeGradientSpeed = 5;
 bool thermalCutoffLatched = false;
 uint32_t thermalCoolSinceMs = 0;
 portMUX_TYPE thermalMux = portMUX_INITIALIZER_UNLOCKED;
@@ -146,6 +147,15 @@ uint32_t currentColor() {
     const uint32_t intervalSec = activeCfg.autoColorIntervalSec > 0 ? activeCfg.autoColorIntervalSec : 1U;
     const uint32_t interval = intervalSec * 1000UL;
     return palette[(millis() / interval) % (sizeof(palette) / sizeof(palette[0]))];
+  }
+  if (mode == LedColorMode::SmoothGradient) {
+    uint8_t speed;
+    portENTER_CRITICAL(&controlMux);
+    speed = runtimeGradientSpeed;
+    portEXIT_CRITICAL(&controlMux);
+    const uint32_t cycleMs = 120000UL / (speed < 1 ? 1U : (speed > 10 ? 10U : speed));
+    const uint16_t hue = static_cast<uint16_t>((static_cast<uint64_t>(millis() % cycleMs) * 65535ULL) / cycleMs);
+    return pixels ? pixels->ColorHSV(hue, 255, 255) : manual;
   }
   return manual;
 }
@@ -291,6 +301,7 @@ bool begin(const LedClockCfg& cfg) {
   activeCfg = cfg;
   runtimeMode = static_cast<uint8_t>(cfg.colorMode);
   runtimeColor = cfg.manualColor;
+  runtimeGradientSpeed = cfg.smoothGradientSpeed < 1 ? 1 : (cfg.smoothGradientSpeed > 10 ? 10 : cfg.smoothGradientSpeed);
   runtimeBrightness = cfg.brightness < MIN_BRIGHTNESS_PERCENT ? MIN_BRIGHTNESS_PERCENT :
                       (cfg.brightness > MAX_BRIGHTNESS_PERCENT ? MAX_BRIGHTNESS_PERCENT : cfg.brightness);
   setThermalCutoffLatched(false);
@@ -341,9 +352,13 @@ void tick() {
   const time_t now = time(nullptr);
   tm local{};
   const int second = now >= 1700000000 && localtime_r(&now, &local) ? local.tm_sec : -1;
+  const uint8_t mode = colorMode();
   const uint32_t color = currentColor();
   const uint8_t brightnessValue = effectiveBrightness();
-  const bool colorChanged = color != appliedColor;
+  // Smooth mode updates at 25 fps; other modes retain event-driven rendering.
+  const bool colorChanged = mode == static_cast<uint8_t>(LedColorMode::SmoothGradient)
+      ? (nowMs - lastFrameMs >= 40U)
+      : (color != appliedColor);
   const bool brightnessChanged = brightnessValue != appliedBrightness;
   const bool pageChanged = lastPage != 0;
   if (pageChanged || second != lastSecond || colorChanged || brightnessChanged ||
@@ -380,11 +395,12 @@ uint8_t brightness() {
   return value;
 }
 
-void dashboardControls(int& mode, uint32_t& color, uint8_t& brightnessValue) {
+void dashboardControls(int& mode, uint32_t& color, uint8_t& brightnessValue, uint8_t& gradientSpeed) {
   portENTER_CRITICAL(&controlMux);
   mode = runtimeMode;
   color = runtimeColor;
   brightnessValue = runtimeBrightness;
+  gradientSpeed = runtimeGradientSpeed;
   portEXIT_CRITICAL(&controlMux);
 }
 
@@ -403,17 +419,22 @@ float thermalTemperature() { return Sensor::ledThermalTemperature(); }
 
 bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
                           bool hasMode, bool hasColor, bool hasBrightness,
+                          bool hasGradientSpeed, int gradientSpeed,
                           String& error) {
   if (!ready) {
     error = "LED Clock is disabled";
     return false;
   }
-  if (hasMode && (mode < 0 || mode > 1)) {
-    error = "color mode must be 0 or 1";
+  if (hasMode && (mode < 0 || mode > 2)) {
+    error = "color mode must be 0, 1, or 2";
     return false;
   }
   if (hasColor && color > 0xFFFFFFUL) {
     error = "color must be a 24-bit RGB value";
+    return false;
+  }
+  if (hasGradientSpeed && (gradientSpeed < 1 || gradientSpeed > 10)) {
+    error = "gradient speed must be 1 to 10";
     return false;
   }
   if (hasBrightness && (brightnessValue < MIN_BRIGHTNESS_PERCENT || brightnessValue > MAX_BRIGHTNESS_PERCENT)) {
@@ -424,6 +445,7 @@ bool setDashboardControls(int mode, uint32_t color, int brightnessValue,
   if (hasMode) runtimeMode = static_cast<uint8_t>(mode);
   if (hasColor) runtimeColor = color;
   if (hasBrightness) runtimeBrightness = static_cast<uint8_t>(brightnessValue);
+  if (hasGradientSpeed) runtimeGradientSpeed = static_cast<uint8_t>(gradientSpeed);
   portEXIT_CRITICAL(&controlMux);
   return true;
 }
