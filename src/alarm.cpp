@@ -27,6 +27,8 @@ uint16_t durationSec = 30;
 uint8_t pattern = 0;
 uint32_t startedAtMs = 0;
 uint32_t phaseAtMs = 0;
+uint32_t melodyNoteAtMs = 0;
+uint8_t melodyNoteIndex = 0;
 uint32_t lastTriggeredDay = 0;
 uint32_t lastAttemptDay = 0;
 
@@ -78,6 +80,12 @@ void drive(bool on) {
   }
 }
 
+void driveTone(uint16_t frequencyHz) {
+  if (ready.load(std::memory_order_acquire) && buzzerType == BuzzerType::Passive) {
+    ledcWriteTone(gpio, frequencyHz);
+  }
+}
+
 void stopAlarmNow() {
   if (ready.load(std::memory_order_acquire)) drive(false);
   sounding.store(false, std::memory_order_release);
@@ -89,7 +97,14 @@ void startAlarm(uint32_t nowMs) {
   phaseOn = true;
   startedAtMs = nowMs;
   phaseAtMs = nowMs;
-  drive(true);
+  melodyNoteAtMs = nowMs;
+  melodyNoteIndex = 0;
+  if (pattern == static_cast<uint8_t>(AlarmPattern::Retro8Bit) &&
+      buzzerType == BuzzerType::Passive) {
+    driveTone(AlarmLogic::retroMelodyNote(melodyNoteIndex).frequencyHz);
+  } else {
+    drive(true);
+  }
   Serial.println("[alarm] local alarm started");
 }
 }  // namespace
@@ -147,7 +162,16 @@ void tick() {
       Serial.println("[alarm] duration complete");
       return;
     }
-    if (nowMs - phaseAtMs >= AlarmLogic::phaseDurationMs(pattern, phaseOn)) {
+    if (pattern == static_cast<uint8_t>(AlarmPattern::Retro8Bit) &&
+        buzzerType == BuzzerType::Passive) {
+      const AlarmLogic::MelodyNote& note = AlarmLogic::retroMelodyNote(melodyNoteIndex);
+      if (nowMs - melodyNoteAtMs >= note.durationMs) {
+        melodyNoteAtMs = nowMs;
+        melodyNoteIndex = static_cast<uint8_t>((melodyNoteIndex + 1) %
+                                               AlarmLogic::RETRO_MELODY_COUNT);
+        driveTone(AlarmLogic::retroMelodyNote(melodyNoteIndex).frequencyHz);
+      }
+    } else if (nowMs - phaseAtMs >= AlarmLogic::phaseDurationMs(pattern, phaseOn)) {
       phaseAtMs = nowMs;
       phaseOn = !phaseOn;
       drive(phaseOn);
