@@ -20,6 +20,7 @@
 #include "itag.h"
 #include "mqtt.h"
 #include "led_clock.h"
+#include "ota.h"
 
 namespace {
 AsyncWebServer server(80);
@@ -457,6 +458,38 @@ bool configJson(size_t& length) {
   if (written < 0 || (size_t)written >= remaining) return false;
   length += (size_t)written;
   return true;
+}
+
+static uint8_t otaRejectedTag;
+static uint8_t otaAcceptedTag;
+static uint8_t otaFinishedTag;
+
+void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
+                    uint8_t* data, size_t len, bool final) {
+  if (index == 0) {
+    if (!sessionValid(req)) {
+      req->_tempObject = &otaRejectedTag;
+      return;
+    }
+    String contentType = req->header("Content-Type");
+    if (!contentType.startsWith("multipart/form-data") || !filename.endsWith(".bin") ||
+        !Ota::beginUpload()) {
+      req->_tempObject = &otaRejectedTag;
+      return;
+    }
+    req->_tempObject = &otaAcceptedTag;
+    req->onDisconnect([]() { Ota::abortUpload(); });
+  }
+
+  if (req->_tempObject != &otaAcceptedTag) return;
+  if (!Ota::writeChunk(data, len)) {
+    Ota::abortUpload();
+    req->_tempObject = &otaRejectedTag;
+    return;
+  }
+  if (final) {
+    req->_tempObject = Ota::finishUpload() ? &otaFinishedTag : &otaRejectedTag;
+  }
 }
 
 void registerRoutes(bool filesystemReady) {
