@@ -49,6 +49,28 @@ bool otaVerificationPending = false;
 bool otaBootHealthy = false;
 uint32_t otaVerificationAtMs = 0;
 
+struct TickMetric {
+  const char* name;
+  uint32_t maxUs = 0;
+  uint64_t totalUs = 0;
+  uint32_t samples = 0;
+};
+
+TickMetric tickMetrics[] = {
+    {"factory_reset"}, {"network"}, {"mqtt"}, {"relay"}, {"fan"},
+    {"sensor"}, {"itag"}, {"temperature_fan"}, {"presence"},
+    {"schedule"}, {"web"}, {"oled"}, {"led"}};
+
+template <typename Fn>
+void measureTick(TickMetric& metric, Fn&& fn) {
+  const uint32_t started = micros();
+  fn();
+  const uint32_t elapsed = micros() - started;
+  if (elapsed > metric.maxUs) metric.maxUs = elapsed;
+  metric.totalUs += elapsed;
+  ++metric.samples;
+}
+
 
 void logChipInfo() {
   esp_chip_info_t info;
@@ -350,27 +372,38 @@ static void logDiagnostics() {
                 rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                 Mqtt::connected() ? 1 : 0);
-  Serial.printf("[diag] stack_free loop=%u async_tcp=%u\n", (unsigned)loopStackFree, (unsigned)asyncStackFree);
+  Serial.printf("[diag] stack_free loop=%u async_tcp=%u loop_core=%d\\n",
+                (unsigned)loopStackFree, (unsigned)asyncStackFree, xPortGetCoreID());
+  for (auto& metric : tickMetrics) {
+    if (metric.samples) {
+      Serial.printf("[diag] tick=%s avg_us=%u max_us=%u samples=%u\\n",
+                    metric.name, (unsigned)(metric.totalUs / metric.samples),
+                    (unsigned)metric.maxUs, (unsigned)metric.samples);
+    }
+    metric.maxUs = 0;
+    metric.totalUs = 0;
+    metric.samples = 0;
+  }
 }
 
 void loop() {
-  checkFactoryReset();
-  tickNetwork();
+  measureTick(tickMetrics[0], [] { checkFactoryReset(); });
+  measureTick(tickMetrics[1], [] { tickNetwork(); });
   logDiagnostics();
-  Mqtt::tick();
+  measureTick(tickMetrics[2], [] { Mqtt::tick(); });
 
   if (!safeMode) {
-    Relay::tick();
-    Fan::tick();
-    Sensor::tick();
-    ITag::tick();
-    TemperatureFan::tick();
-    Presence::tick();
-    Schedule::tick();
+    measureTick(tickMetrics[3], [] { Relay::tick(); });
+    measureTick(tickMetrics[4], [] { Fan::tick(); });
+    measureTick(tickMetrics[5], [] { Sensor::tick(); });
+    measureTick(tickMetrics[6], [] { ITag::tick(); });
+    measureTick(tickMetrics[7], [] { TemperatureFan::tick(); });
+    measureTick(tickMetrics[8], [] { Presence::tick(); });
+    measureTick(tickMetrics[9], [] { Schedule::tick(); });
   }
-  Web::tick();
-  OledClock::tick();
-  LedClock::tick();
+  measureTick(tickMetrics[10], [] { Web::tick(); });
+  measureTick(tickMetrics[11], [] { OledClock::tick(); });
+  measureTick(tickMetrics[12], [] { LedClock::tick(); });
 
   if (otaVerificationPending &&
       static_cast<int32_t>(millis() - otaVerificationAtMs) >= 0) {
