@@ -109,7 +109,7 @@ struct LedClockCfg {
   int8_t gpio = -1;
   uint8_t columns = 8;
   uint8_t rows = 24;
-  LedOrientation orientation = LedOrientation::Portrait;
+  LedOrientation orientation = LedOrientation::Landscape;
   LedStartCorner startCorner = LedStartCorner::TopLeft;
   bool reverseOrder = false;
   LedScheduleMode scheduleMode = LedScheduleMode::AlwaysOn;
