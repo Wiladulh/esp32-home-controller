@@ -27,6 +27,7 @@
 #include "led_clock.h"
 #include "ota.h"
 #include <freertos/task.h>
+#include <freertos/queue.h>
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -49,6 +50,13 @@ bool otaVerificationPending = false;
 bool otaBootHealthy = false;
 uint32_t otaVerificationAtMs = 0;
 
+struct SensorTelemetry {
+  float temperature = 0.0f;
+  float humidity = 0.0f;
+  bool hasHumidity = false;
+};
+QueueHandle_t sensorTelemetryQueue = nullptr;
+
 struct TickMetric {
   const char* name;
   uint32_t maxUs = 0;
@@ -59,7 +67,7 @@ struct TickMetric {
 TickMetric tickMetrics[] = {
     {"factory_reset"}, {"network"}, {"mqtt"}, {"relay"}, {"fan"},
     {"sensor"}, {"itag"}, {"temperature_fan"}, {"presence"},
-    {"schedule"}, {"web"}, {"oled"}, {"led"}};
+    {"schedule"}, {"web"}, {"oled"}, {"led"}, {"sensor_mqtt"}};
 
 template <typename Fn>
 void measureTick(TickMetric& metric, Fn&& fn) {
@@ -156,7 +164,20 @@ void onFanChange(uint8_t) {
 }
 
 void onSensor(float t, float h, bool hasH) {
-  Mqtt::publishSensor(t, h, hasH);
+  if (!sensorTelemetryQueue) {
+    Mqtt::publishSensor(t, h, hasH);
+    return;
+  }
+  SensorTelemetry latest{t, h, hasH};
+  xQueueOverwrite(sensorTelemetryQueue, &latest);
+}
+
+void flushSensorTelemetry() {
+  if (!sensorTelemetryQueue) return;
+  SensorTelemetry latest;
+  if (xQueueReceive(sensorTelemetryQueue, &latest, 0) == pdTRUE) {
+    Mqtt::publishSensor(latest.temperature, latest.humidity, latest.hasHumidity);
+  }
 }
 
 void onClicks(uint8_t clicks) {
@@ -249,6 +270,11 @@ void setup() {
   pinMode(FACTORY_RESET_PIN, INPUT_PULLUP);
 
   Config::begin();
+
+  sensorTelemetryQueue = xQueueCreate(1, sizeof(SensorTelemetry));
+  if (!sensorTelemetryQueue) {
+    Serial.println("[sensor] telemetry mailbox allocation failed; using same-task MQTT callback");
+  }
 
   // Safety: validate the GPIO map before touching any pin.
   // Setup-only snapshots live on the heap and are freed when setup() returns.
@@ -404,6 +430,7 @@ void loop() {
   measureTick(tickMetrics[10], [] { Web::tick(); });
   measureTick(tickMetrics[11], [] { OledClock::tick(); });
   measureTick(tickMetrics[12], [] { LedClock::tick(); });
+  measureTick(tickMetrics[13], [] { flushSensorTelemetry(); });
 
   if (otaVerificationPending &&
       static_cast<int32_t>(millis() - otaVerificationAtMs) >= 0) {
