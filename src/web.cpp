@@ -21,6 +21,7 @@
 #include "mqtt.h"
 #include "led_clock.h"
 #include "ota.h"
+#include "alarm.h"
 
 namespace {
 AsyncWebServer server(80);
@@ -383,6 +384,10 @@ String statusJson() {
   led["color"] = dashboardColor;
   led["brightness"] = dashboardBrightness;
   led["gradientSpeed"] = dashboardGradientSpeed;
+  JsonObject alarm = d["alarm"].to<JsonObject>();
+  alarm["enabled"] = cfg.alarm.enabled && Alarm::enabled();
+  alarm["active"] = Alarm::active();
+  alarm["time"] = cfg.alarm.time;
   led["color"] = LedClock::manualColor();
   led["brightness"] = LedClock::brightness();
   led["effectiveBrightness"] = LedClock::effectiveBrightness();
@@ -570,6 +575,11 @@ void registerRoutes(bool filesystemReady) {
     if (!Relay::set(idx - 1, in["on"].as<bool>())) return sendError(req, 409, "relay not enabled");
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
+
+  server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {
+    Alarm::stop();
+    sendJson(req, 200, "{\\"ok\\":true}");
+  });
 
   server.on("/api/fan", HTTP_POST, [](AsyncWebServerRequest* req) {
     RequestBodyGuard bodyGuard(takeRequestBody(req));
