@@ -953,8 +953,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
     const uint8_t savedColorMode = led["colorMode"] | (uint8_t)out.ledClock.colorMode;
-    out.ledClock.colorMode = static_cast<LedColorMode>(
-        savedColorMode > 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
+    const bool hasSmoothGradientSetting = !led["smoothGradientSpeed"].isNull();
+    const uint8_t normalizedColorMode =
+        savedColorMode == 2 && !hasSmoothGradientSetting
+            ? static_cast<uint8_t>(LedColorMode::Manual)
+            : (savedColorMode > 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
+    out.ledClock.colorMode = static_cast<LedColorMode>(normalizedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
     if (brightnessPercent < 5) brightnessPercent = 5;
