@@ -18,6 +18,10 @@ namespace Mqtt {
 bool begin();                // true when initialized/started or intentionally disabled; false when startup must be retried
 void stop();
 bool connected();
+bool subscriptionsReady();
+uint16_t subscriptionsExpected();
+uint16_t subscriptionsAcknowledged();
+uint16_t subscriptionFailureCount();
 void tick();  // retries pending state publications when the MQTT outbox has room
 void publishRelay(uint8_t index, bool on);
 void publishFan(uint8_t speed);
