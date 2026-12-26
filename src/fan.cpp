@@ -1,11 +1,17 @@
 #include "fan.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/queue.h>
 #include <driver/gpio.h>
 #include "config.h"
 
 namespace {
 constexpr uint32_t TRANSITION_MS = 500;  // dead time between relays
+constexpr UBaseType_t FAN_COMMAND_QUEUE_LENGTH = 8;
+constexpr uint8_t MAX_FAN_COMMANDS_PER_TICK = 4;
+
+enum class FanCommandType : uint8_t { SetSpeed, SetSpeedIfCurrent, ResumeAuto };
+struct FanCommand { FanCommandType type; uint8_t first; uint8_t second; };
 
 bool enabled = false;
 uint8_t speed = 0;
@@ -28,6 +34,7 @@ uint32_t pendingAtMs = 0;
 
 Fan::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
+QueueHandle_t commandQueue = nullptr;
 
 void writeRelay(uint8_t s, bool on) {  // s = 1..maxSpd
   int8_t p = pins[s - 1];
@@ -60,6 +67,8 @@ namespace Fan {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
+  commandQueue = xQueueCreate(FAN_COMMAND_QUEUE_LENGTH, sizeof(FanCommand));
+  if (!commandQueue) Serial.println("[fan] command queue unavailable; async fan commands will be rejected");
   xSemaphoreTake(stateMutex, portMAX_DELAY);
   const AppConfig& cfg = Config::ref();
   const FanCfg& f = cfg.fan;
@@ -86,6 +95,18 @@ void begin() {
 
 void tick() {
   if (!stateMutex) return;
+  // WebUI/MQTT callbacks enqueue requests; only this loop-owned path touches fan GPIO.
+  if (commandQueue) {
+    FanCommand command{};
+    for (uint8_t count = 0; count < MAX_FAN_COMMANDS_PER_TICK &&
+         xQueueReceive(commandQueue, &command, 0) == pdTRUE; ++count) {
+      switch (command.type) {
+        case FanCommandType::SetSpeed: setSpeed(command.first); break;
+        case FanCommandType::SetSpeedIfCurrent: setSpeedIfCurrent(command.first, command.second); break;
+        case FanCommandType::ResumeAuto: resumeAuto(); break;
+      }
+    }
+  }
   ChangeCb cb;
   uint8_t completedSpeed = 0;
   bool changed = false;
@@ -103,6 +124,24 @@ void tick() {
   }
   xSemaphoreGive(stateMutex);
   if (changed && cb) cb(completedSpeed);
+}
+
+bool requestSpeed(uint8_t target) {
+  if (!commandQueue || !isEnabled() || target > maxSpeed()) return false;
+  const FanCommand command{FanCommandType::SetSpeed, target, 0};
+  return xQueueSend(commandQueue, &command, 0) == pdTRUE;
+}
+
+bool requestSpeedIfCurrent(uint8_t expectedSpeed, uint8_t targetSpeed) {
+  if (!commandQueue || !isEnabled() || targetSpeed > maxSpeed()) return false;
+  const FanCommand command{FanCommandType::SetSpeedIfCurrent, expectedSpeed, targetSpeed};
+  return xQueueSend(commandQueue, &command, 0) == pdTRUE;
+}
+
+bool requestResumeAuto() {
+  if (!commandQueue || !isEnabled()) return false;
+  const FanCommand command{FanCommandType::ResumeAuto, 0, 0};
+  return xQueueSend(commandQueue, &command, 0) == pdTRUE;
 }
 
 bool setSpeed(uint8_t target) {
