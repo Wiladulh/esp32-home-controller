@@ -51,7 +51,7 @@ struct FanCfg {
 struct SensorCfg {
   SensorType type = SensorType::None;
   int8_t gpio = -1;
-  uint16_t intervalSec = 30;
+  uint16_t intervalSec = 5;
   uint32_t ntcNominalOhms = 100000;
   uint32_t ntcSeriesOhms = 100000;
   float ntcBeta = 3950.0f;
