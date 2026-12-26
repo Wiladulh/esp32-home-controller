@@ -326,6 +326,7 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   alarm["enabled"] = cfg.alarm.enabled;
   alarm["gpio"] = cfg.alarm.gpio;
   alarm["buzzerType"] = (uint8_t)cfg.alarm.buzzerType;
+  alarm["pattern"] = (uint8_t)cfg.alarm.pattern;
   alarm["activeHigh"] = cfg.alarm.activeHigh;
   alarm["time"] = cfg.alarm.time;
   alarm["daysMask"] = cfg.alarm.daysMask;
@@ -477,6 +478,7 @@ bool needsRestart(const AppConfig& before, const AppConfig& after) {
   if (before.alarm.enabled != after.alarm.enabled ||
       before.alarm.gpio != after.alarm.gpio ||
       before.alarm.buzzerType != after.alarm.buzzerType ||
+      before.alarm.pattern != after.alarm.pattern ||
       before.alarm.activeHigh != after.alarm.activeHigh ||
       strcmp(before.alarm.time, after.alarm.time) != 0 ||
       before.alarm.daysMask != after.alarm.daysMask ||
@@ -640,6 +642,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["alarm"]["enabled"], "alarm.enabled", err) ||
       !checkInt(doc["alarm"]["gpio"], -1, 39, "alarm.gpio", err) ||
       !checkInt(doc["alarm"]["buzzerType"], 0, 1, "alarm.buzzerType", err) ||
+      !checkInt(doc["alarm"]["pattern"], 0, 2, "alarm.pattern", err) ||
       !checkBool(doc["alarm"]["activeHigh"], "alarm.activeHigh", err) ||
       !checkString(doc["alarm"]["time"], 6, "alarm.time", err) ||
       !checkInt(doc["alarm"]["daysMask"], 0, 127, "alarm.daysMask", err) ||
@@ -978,6 +981,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.alarm.enabled = alarm["enabled"] | out.alarm.enabled;
     out.alarm.gpio = alarm["gpio"] | out.alarm.gpio;
     out.alarm.buzzerType = static_cast<BuzzerType>(alarm["buzzerType"] | static_cast<uint8_t>(out.alarm.buzzerType));
+    out.alarm.pattern = static_cast<AlarmPattern>(alarm["pattern"] | static_cast<uint8_t>(out.alarm.pattern));
     out.alarm.activeHigh = alarm["activeHigh"] | out.alarm.activeHigh;
     if (alarm["time"].is<const char*>()) copyStr(out.alarm.time, sizeof(out.alarm.time), alarm["time"]);
     out.alarm.daysMask = alarm["daysMask"] | out.alarm.daysMask;
