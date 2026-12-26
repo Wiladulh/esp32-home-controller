@@ -260,6 +260,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   if (isFanCommand(rest, speed)) {
     if (!Fan::isEnabled() || speed > Fan::maxSpeed()) return;
     const int value = parseOnOff(d, dlen);
+    if (value < 0) return;
     if (!commandAllowed(MAX_RELAYS + speed - 1)) {
       Serial.printf("[mqtt] command fan %u ignored: faster than %u ms\n", speed, COMMAND_MIN_INTERVAL_MS);
       return;
