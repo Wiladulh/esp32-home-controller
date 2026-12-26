@@ -25,6 +25,7 @@
 #include "web.h"
 #include "oled_clock.h"
 #include "led_clock.h"
+#include "ota.h"
 #include <freertos/task.h>
 
 namespace {
@@ -44,6 +45,9 @@ uint32_t mqttRetryAtMs = 0;
 constexpr uint32_t MQTT_RETRY_MS = 5000;
 bool safeMode = false;
 uint32_t resetHoldStart = 0;
+bool otaVerificationPending = false;
+bool otaBootHealthy = false;
+uint32_t otaVerificationAtMs = 0;
 
 
 void logChipInfo() {
@@ -313,10 +317,19 @@ void setup() {
   }
 
   startWifi();
-  if (!Web::begin(filesystemReady)) {
+  const bool webStarted = Web::begin(filesystemReady);
+  if (!webStarted) {
     Serial.println("WebUI unavailable: startup synchronization failed.");
   } else {
     Serial.println("WebUI ready.");
+  }
+
+  otaVerificationPending = Ota::isPendingVerification();
+  otaBootHealthy = filesystemReady && webStarted && !Config::loadFailed();
+  otaVerificationAtMs = millis() + 15000;
+  if (otaVerificationPending) {
+    Serial.printf("[ota] pending image verification; startup check in 15 seconds (healthy=%d)\\n",
+                  otaBootHealthy ? 1 : 0);
   }
 }
 
@@ -358,5 +371,16 @@ void loop() {
   Web::tick();
   OledClock::tick();
   LedClock::tick();
+
+  if (otaVerificationPending &&
+      static_cast<int32_t>(millis() - otaVerificationAtMs) >= 0) {
+    otaVerificationPending = false;
+    if (otaBootHealthy && Ota::confirmRunningImage()) {
+      Serial.println("[ota] new firmware confirmed; rollback protection cleared.");
+    } else {
+      Serial.println("[ota] startup validation failed; rolling back to previous firmware.");
+      Ota::rollbackRunningImage();
+    }
+  }
   delay(5);
 }
