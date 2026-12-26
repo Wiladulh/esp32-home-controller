@@ -20,6 +20,7 @@ bool phaseOn = false;
 uint8_t gpio = 0;
 BuzzerType buzzerType = BuzzerType::Active;
 uint16_t toneHz = 2000;
+bool activeHigh = true;
 uint16_t durationSec = 30;
 uint32_t startedAtMs = 0;
 uint32_t phaseAtMs = 0;
@@ -60,7 +61,7 @@ void drive(bool on) {
   if (buzzerType == BuzzerType::Passive) {
     ledcWriteTone(gpio, on ? toneHz : 0);
   } else {
-    digitalWrite(gpio, on ? HIGH : LOW);
+    digitalWrite(gpio, (on == activeHigh) ? HIGH : LOW);
   }
 }
 
@@ -93,10 +94,11 @@ bool begin() {
   gpio = static_cast<uint8_t>(cfg.gpio);
   buzzerType = cfg.buzzerType;
   toneHz = cfg.toneHz;
+  activeHigh = cfg.activeHigh;
   durationSec = cfg.durationSec;
 
   pinMode(gpio, OUTPUT);
-  digitalWrite(gpio, LOW);
+  digitalWrite(gpio, activeHigh ? LOW : HIGH);
   if (buzzerType == BuzzerType::Passive && !ledcAttach(gpio, toneHz, 10)) {
     Serial.printf("[alarm] LEDC attach failed on GPIO %u; alarm remains disabled\n", gpio);
     pinMode(gpio, INPUT);
