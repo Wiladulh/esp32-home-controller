@@ -20,6 +20,8 @@
 #include "itag.h"
 #include "mqtt.h"
 #include "led_clock.h"
+#include "ota.h"
+#include "alarm.h"
 
 namespace {
 AsyncWebServer server(80);
@@ -175,6 +177,7 @@ struct ConfigJob {
   ConfigJobType type = ConfigJobType::Save;
   ConfigJobState state = ConfigJobState::Idle;
   bool verified = false;
+  bool restartNeeded = false;
 };
 
 ConfigJob configJob;
@@ -184,6 +187,7 @@ struct LedControlSave {
   int mode = 0;
   uint32_t color = 0xFFFFFF;
   uint8_t brightness = 50;
+  uint8_t gradientSpeed = 5;
   uint32_t changedAtMs = 0;
   bool pending = false;
 };
@@ -196,7 +200,7 @@ void queueLedControlSave() {
   if (!ledControlSaveMutex) return;
   xSemaphoreTake(ledControlSaveMutex, portMAX_DELAY);
   LedControlSave next;
-  LedClock::dashboardControls(next.mode, next.color, next.brightness);
+  LedClock::dashboardControls(next.mode, next.color, next.brightness, next.gradientSpeed);
   next.changedAtMs = millis();
   next.pending = true;
   ledControlSave = next;
@@ -225,6 +229,7 @@ void processLedControlSave() {
   nextConfig.ledClock.colorMode = static_cast<LedColorMode>(snapshot.mode);
   nextConfig.ledClock.manualColor = snapshot.color;
   nextConfig.ledClock.brightness = snapshot.brightness;
+  nextConfig.ledClock.smoothGradientSpeed = snapshot.gradientSpeed;
 
   if (Config::save(nextConfig)) {
     Serial.printf("[led-clock] dashboard controls saved to NVS: mode=%d color=#%06lX brightness=%u%%\n",
@@ -262,7 +267,7 @@ bool queueConfigSave(const RequestBody* body) {
   if (!configJobMutex || !body) return false;
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
   if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing ||
-      configJob.state == ConfigJobState::Succeeded) {
+      (configJob.state == ConfigJobState::Succeeded && configJob.restartNeeded)) {
     xSemaphoreGive(configJobMutex);
     return false;
   }
@@ -270,6 +275,7 @@ bool queueConfigSave(const RequestBody* body) {
   configJob.type = ConfigJobType::Save;
   configJob.error[0] = '\0';
   configJob.verified = false;
+  configJob.restartNeeded = false;
   configJob.state = ConfigJobState::Queued;
   xSemaphoreGive(configJobMutex);
   return true;
@@ -279,7 +285,7 @@ bool queueFactoryReset() {
   if (!configJobMutex) return false;
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
   if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing ||
-      configJob.state == ConfigJobState::Succeeded) {
+      (configJob.state == ConfigJobState::Succeeded && configJob.restartNeeded)) {
     xSemaphoreGive(configJobMutex);
     return false;
   }
@@ -287,6 +293,7 @@ bool queueFactoryReset() {
   configJob.body[0] = '\0';
   configJob.error[0] = '\0';
   configJob.verified = false;
+  configJob.restartNeeded = false;
   configJob.state = ConfigJobState::Queued;
   xSemaphoreGive(configJobMutex);
   return true;
@@ -361,18 +368,34 @@ bool bodyUsable(AsyncWebServerRequest* req, const RequestBody* body) {
 constexpr size_t STATUS_JSON_CAPACITY = 2048;
 
 String statusJson() {
+  const uint32_t statusStartedAtUs = micros();
   const AppConfig& cfg = Config::get();
   JsonDocument d;
   d["heapInternal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   d["heapLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   d["mqtt"] = Mqtt::connected();
+  d["mqttSubscriptionsReady"] = Mqtt::subscriptionsReady();
+  d["mqttSubscriptionsExpected"] = Mqtt::subscriptionsExpected();
+  d["mqttSubscriptionsAcked"] = Mqtt::subscriptionsAcknowledged();
+  d["mqttSubscriptionFailures"] = Mqtt::subscriptionFailureCount();
   d["itag"] = ITag::connected();
   d["itagEnabled"] = cfg.itagEnabled;
   JsonObject led = d["ledClock"].to<JsonObject>();
   led["enabled"] = LedClock::enabled();
-  led["mode"] = LedClock::colorMode();
-  led["color"] = LedClock::manualColor();
-  led["brightness"] = LedClock::brightness();
+  int dashboardMode = 0;
+  uint32_t dashboardColor = 0;
+  uint8_t dashboardBrightness = 0;
+  uint8_t dashboardGradientSpeed = 5;
+  LedClock::dashboardControls(dashboardMode, dashboardColor, dashboardBrightness, dashboardGradientSpeed);
+  led["mode"] = dashboardMode;
+  led["color"] = dashboardColor;
+  led["brightness"] = dashboardBrightness;
+  led["gradientSpeed"] = dashboardGradientSpeed;
+  JsonObject alarm = d["alarm"].to<JsonObject>();
+  alarm["enabled"] = cfg.alarm.enabled;
+  alarm["ready"] = Alarm::enabled();
+  alarm["active"] = Alarm::active();
+  alarm["time"] = cfg.alarm.time;
   led["effectiveBrightness"] = LedClock::effectiveBrightness();
   led["thermalEnabled"] = LedClock::thermalProtectionEnabled();
   led["thermalSensorReady"] = LedClock::thermalSensorReady();
@@ -425,6 +448,7 @@ String statusJson() {
 
   // Serialize into a fixed buffer. serializeJson(String) grows its string in steps, and each
   // step needs a larger contiguous block, which a fragmented heap cannot provide.
+  d["statusBuildUs"] = micros() - statusStartedAtUs;
   static char out[STATUS_JSON_CAPACITY];
   if (d.overflowed()) return String("{\"error\":\"status too large\"}");
   const size_t written = serializeJson(d, out, sizeof(out));
@@ -457,6 +481,38 @@ bool configJson(size_t& length) {
   if (written < 0 || (size_t)written >= remaining) return false;
   length += (size_t)written;
   return true;
+}
+
+static uint8_t otaRejectedTag;
+static uint8_t otaAcceptedTag;
+static uint8_t otaFinishedTag;
+
+void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
+                    uint8_t* data, size_t len, bool final) {
+  if (index == 0) {
+    if (!sessionValid(req)) {
+      req->_tempObject = &otaRejectedTag;
+      return;
+    }
+    String contentType = req->header("Content-Type");
+    if (!contentType.startsWith("multipart/form-data") || !filename.endsWith(".bin") ||
+        !Ota::beginUpload()) {
+      req->_tempObject = &otaRejectedTag;
+      return;
+    }
+    req->_tempObject = &otaAcceptedTag;
+    req->onDisconnect([]() { Ota::abortUpload(); });
+  }
+
+  if (req->_tempObject != &otaAcceptedTag) return;
+  if (!Ota::writeChunk(data, len)) {
+    Ota::abortUpload();
+    req->_tempObject = &otaRejectedTag;
+    return;
+  }
+  if (final) {
+    req->_tempObject = Ota::finishUpload() ? &otaFinishedTag : &otaRejectedTag;
+  }
 }
 
 void registerRoutes(bool filesystemReady) {
@@ -523,9 +579,14 @@ void registerRoutes(bool filesystemReady) {
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
     int idx = in["index"] | 0;
     if (idx < 1 || idx > MAX_RELAYS || !in["on"].is<bool>()) return sendError(req, 400, "bad relay");
-    if (!Relay::set(idx - 1, in["on"].as<bool>())) return sendError(req, 409, "relay not enabled");
+    if (!Relay::requestSet(idx - 1, in["on"].as<bool>())) return sendError(req, 409, "relay disabled or command queue full");
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
+
+  server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {
+    Alarm::stop();
+    sendJson(req, 200, "{\"ok\":true}");
+  });
 
   server.on("/api/fan", HTTP_POST, [](AsyncWebServerRequest* req) {
     RequestBodyGuard bodyGuard(takeRequestBody(req));
@@ -534,7 +595,7 @@ void registerRoutes(bool filesystemReady) {
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
     int sp = in["speed"] | -1;
     if (sp < 0 || sp > 3) return sendError(req, 400, "speed must be 0..3");
-    if (!Fan::setSpeed(sp)) return sendError(req, 409, "fan not enabled or speed above max");
+    if (!Fan::requestSpeed(sp)) return sendError(req, 409, "fan disabled, invalid speed, or command queue full");
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
@@ -542,7 +603,7 @@ void registerRoutes(bool filesystemReady) {
     RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
     const AppConfig cfg = Config::get();
-    if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::resumeAuto()) {
+    if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::requestResumeAuto()) {
       return sendError(req, 409, "temperature-based fan automation is not enabled");
     }
     sendJson(req, 200, "{\"ok\":true}");
@@ -557,16 +618,19 @@ void registerRoutes(bool filesystemReady) {
     const bool hasMode = !in["mode"].isNull();
     const bool hasColor = !in["color"].isNull();
     const bool hasBrightness = !in["brightness"].isNull();
-    if ((!hasMode && !hasColor && !hasBrightness) ||
+    const bool hasGradientSpeed = !in["gradientSpeed"].isNull();
+    if ((!hasMode && !hasColor && !hasBrightness && !hasGradientSpeed) ||
         (hasMode && !in["mode"].is<int>()) ||
         (hasColor && !in["color"].is<uint32_t>()) ||
-        (hasBrightness && !in["brightness"].is<int>())) {
+        (hasBrightness && !in["brightness"].is<int>()) ||
+        (hasGradientSpeed && !in["gradientSpeed"].is<int>())) {
       return sendError(req, 400, "invalid LED control fields");
     }
     String error;
     if (!LedClock::setDashboardControls(
           in["mode"] | 0, in["color"] | 0U, in["brightness"] | 0,
-          hasMode, hasColor, hasBrightness, error)) {
+          hasMode, hasColor, hasBrightness, hasGradientSpeed,
+          in["gradientSpeed"] | 5, error)) {
       return sendError(req, 409, error.c_str());
     }
     queueLedControlSave();
@@ -574,6 +638,18 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   // ---- PIN protected: config, factory reset, iTag tools
+  // Firmware upload is PIN/session protected and writes only the inactive OTA slot.
+  server.on("/api/update", HTTP_POST, [](AsyncWebServerRequest* req) {
+    REQUIRE_AUTH(req);
+    if (req->_tempObject != &otaFinishedTag) {
+      if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
+      sendError(req, 400, "firmware upload failed or image was invalid");
+      return;
+    }
+    sendJson(req, 200, "{\"ok\":true,\"restarting\":true}");
+    Web::requestRestart(2500);
+  }, otaUploadChunk);
+
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {
     REQUIRE_AUTH(req);
     // A newer request supersedes a stalled stream after the timeout. The older stream
@@ -645,6 +721,7 @@ void registerRoutes(bool filesystemReady) {
     JsonDocument out;
     out["state"] = state;
     out["verified"] = configJob.verified;
+    out["restartRequired"] = configJob.restartNeeded;
     if (configJob.state == ConfigJobState::Failed) out["error"] = configJob.error;
     String response;
     serializeJson(out, response);
@@ -715,6 +792,8 @@ void registerRoutes(bool filesystemReady) {
         return;
       }
       response->addHeader("Vary", "Accept-Encoding");
+      response->addHeader("Cache-Control", "public, max-age=60");
+      response->addHeader("X-Content-Type-Options", "nosniff");
       if (gzipResponse) response->addHeader("Content-Encoding", "gzip");
       req->send(response);
     });
@@ -753,6 +832,7 @@ void processConfigJob() {
   bool restartNeeded = false;
   if (type == ConfigJobType::FactoryReset) {
     saved = Config::resetToDefaults();
+    if (saved) Alarm::resetHistory();
     restartNeeded = saved;  // a reset returns every setting to its boot-time value
     if (!saved) err = "factory reset failed";
   } else if (Config::loadFailed()) {
@@ -780,6 +860,7 @@ void processConfigJob() {
 
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
   configJob.verified = saved;
+  configJob.restartNeeded = saved && restartNeeded;
   if (saved) {
     configJob.state = ConfigJobState::Succeeded;
     configJob.error[0] = '\0';

@@ -25,7 +25,10 @@
 #include "web.h"
 #include "oled_clock.h"
 #include "led_clock.h"
+#include "ota.h"
+#include "alarm.h"
 #include <freertos/task.h>
+#include <freertos/queue.h>
 
 namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
@@ -44,6 +47,49 @@ uint32_t mqttRetryAtMs = 0;
 constexpr uint32_t MQTT_RETRY_MS = 5000;
 bool safeMode = false;
 uint32_t resetHoldStart = 0;
+bool otaVerificationPending = false;
+bool otaBootHealthy = false;
+uint32_t otaVerificationAtMs = 0;
+
+struct SensorTelemetry {
+  float temperature = 0.0f;
+  float humidity = 0.0f;
+  bool hasHumidity = false;
+};
+QueueHandle_t sensorTelemetryQueue = nullptr;
+TaskHandle_t sensorTaskHandle = nullptr;
+bool sensorTaskRunning = false;
+constexpr uint32_t SENSOR_TASK_STACK_BYTES = 6144;
+constexpr UBaseType_t SENSOR_TASK_PRIORITY = 1;
+constexpr BaseType_t SENSOR_TASK_CORE = 0;
+constexpr uint32_t SENSOR_TASK_PERIOD_MS = 10;
+portMUX_TYPE sensorTaskMetricMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t sensorTaskMaxUs = 0;
+uint64_t sensorTaskTotalUs = 0;
+uint32_t sensorTaskSamples = 0;
+volatile int8_t sensorTaskCore = -1;
+
+struct TickMetric {
+  const char* name;
+  uint32_t maxUs = 0;
+  uint64_t totalUs = 0;
+  uint32_t samples = 0;
+};
+
+TickMetric tickMetrics[] = {
+    {"factory_reset"}, {"network"}, {"mqtt"}, {"relay"}, {"fan"},
+    {"sensor"}, {"itag"}, {"temperature_fan"}, {"presence"},
+    {"schedule"}, {"alarm"}, {"web"}, {"oled"}, {"led"}, {"sensor_mqtt"}};
+
+template <typename Fn>
+void measureTick(TickMetric& metric, Fn&& fn) {
+  const uint32_t started = micros();
+  fn();
+  const uint32_t elapsed = micros() - started;
+  if (elapsed > metric.maxUs) metric.maxUs = elapsed;
+  metric.totalUs += elapsed;
+  ++metric.samples;
+}
 
 
 void logChipInfo() {
@@ -130,7 +176,58 @@ void onFanChange(uint8_t) {
 }
 
 void onSensor(float t, float h, bool hasH) {
-  Mqtt::publishSensor(t, h, hasH);
+  if (!sensorTelemetryQueue) {
+    Mqtt::publishSensor(t, h, hasH);
+    return;
+  }
+  SensorTelemetry latest;
+  latest.temperature = t;
+  latest.humidity = h;
+  latest.hasHumidity = hasH;
+  xQueueOverwrite(sensorTelemetryQueue, &latest);
+}
+
+void sensorAcquisitionTask(void*) {
+  sensorTaskCore = static_cast<int8_t>(xPortGetCoreID());
+  for (;;) {
+    const uint32_t started = micros();
+    Sensor::tick();
+    const uint32_t elapsed = micros() - started;
+    portENTER_CRITICAL(&sensorTaskMetricMux);
+    if (elapsed > sensorTaskMaxUs) sensorTaskMaxUs = elapsed;
+    sensorTaskTotalUs += elapsed;
+    ++sensorTaskSamples;
+    portEXIT_CRITICAL(&sensorTaskMetricMux);
+    vTaskDelay(pdMS_TO_TICKS(SENSOR_TASK_PERIOD_MS));
+  }
+}
+
+bool startSensorTask() {
+  if (safeMode || !sensorTelemetryQueue) {
+    Serial.println("[sensor-task] not started; safe mode or telemetry mailbox unavailable");
+    return false;
+  }
+  const BaseType_t created = xTaskCreatePinnedToCore(
+      sensorAcquisitionTask, "sensor_acq", SENSOR_TASK_STACK_BYTES, nullptr,
+      SENSOR_TASK_PRIORITY, &sensorTaskHandle, SENSOR_TASK_CORE);
+  if (created != pdPASS || !sensorTaskHandle) {
+    sensorTaskHandle = nullptr;
+    Serial.println("[sensor-task] creation failed; Sensor::tick() remains on loop task");
+    return false;
+  }
+  Serial.printf("[sensor-task] started core=%d priority=%u stack=%u bytes period=%u ms\n",
+                SENSOR_TASK_CORE, static_cast<unsigned>(SENSOR_TASK_PRIORITY),
+                static_cast<unsigned>(SENSOR_TASK_STACK_BYTES),
+                static_cast<unsigned>(SENSOR_TASK_PERIOD_MS));
+  return true;
+}
+
+void flushSensorTelemetry() {
+  if (!sensorTelemetryQueue) return;
+  SensorTelemetry latest;
+  if (xQueueReceive(sensorTelemetryQueue, &latest, 0) == pdTRUE) {
+    Mqtt::publishSensor(latest.temperature, latest.humidity, latest.hasHumidity);
+  }
 }
 
 void onClicks(uint8_t clicks) {
@@ -224,6 +321,11 @@ void setup() {
 
   Config::begin();
 
+  sensorTelemetryQueue = xQueueCreate(1, sizeof(SensorTelemetry));
+  if (!sensorTelemetryQueue) {
+    Serial.println("[sensor] telemetry mailbox allocation failed; using same-task MQTT callback");
+  }
+
   // Safety: validate the GPIO map before touching any pin.
   // Setup-only snapshots live on the heap and are freed when setup() returns.
   std::unique_ptr<AppConfig> bootHolder(new (std::nothrow) AppConfig());
@@ -287,6 +389,7 @@ void setup() {
     TemperatureFan::begin();
     Presence::begin();
     Schedule::begin();
+    Alarm::begin();
     ITag::begin(onClicks);
   }
 
@@ -307,16 +410,27 @@ void setup() {
   Relay::onChange(onRelayChange);
   Fan::onChange(onFanChange);
   Sensor::onReading(onSensor);
+  sensorTaskRunning = startSensorTask();
 
   if (Config::get().pin[0] && strcmp(Config::get().pin, "123456") == 0) {
     Serial.println("WARNING: default WebUI PIN 123456 is still in use. Change it in Settings.");
   }
 
   startWifi();
-  if (!Web::begin(filesystemReady)) {
+  const bool webStarted = Web::begin(filesystemReady);
+  if (!webStarted) {
     Serial.println("WebUI unavailable: startup synchronization failed.");
   } else {
     Serial.println("WebUI ready.");
+  }
+
+  otaVerificationPending = Ota::isPendingVerification();
+  otaBootHealthy = filesystemReady && LittleFS.exists("/index.html") && webStarted &&
+                   !Config::loadFailed() && !safeMode;
+  otaVerificationAtMs = millis() + 15000;
+  if (otaVerificationPending) {
+    Serial.printf("[ota] pending image verification; startup check in 15 seconds (healthy=%d)\n",
+                  otaBootHealthy ? 1 : 0);
   }
 }
 
@@ -337,26 +451,68 @@ static void logDiagnostics() {
                 rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                 Mqtt::connected() ? 1 : 0);
-  Serial.printf("[diag] stack_free loop=%u async_tcp=%u\n", (unsigned)loopStackFree, (unsigned)asyncStackFree);
+  const uint32_t sensorStackFree = sensorTaskHandle
+      ? uxTaskGetStackHighWaterMark(sensorTaskHandle) * sizeof(StackType_t) : 0;
+  Serial.printf("[diag] stack_free loop=%u async_tcp=%u sensor_task=%u loop_core=%d sensor_core=%d\n",
+                (unsigned)loopStackFree, (unsigned)asyncStackFree,
+                (unsigned)sensorStackFree, xPortGetCoreID(), (int)sensorTaskCore);
+  uint32_t sensorMaxUs = 0, sensorSamples = 0;
+  uint64_t sensorTotalUs = 0;
+  portENTER_CRITICAL(&sensorTaskMetricMux);
+  sensorMaxUs = sensorTaskMaxUs;
+  sensorTotalUs = sensorTaskTotalUs;
+  sensorSamples = sensorTaskSamples;
+  sensorTaskMaxUs = 0;
+  sensorTaskTotalUs = 0;
+  sensorTaskSamples = 0;
+  portEXIT_CRITICAL(&sensorTaskMetricMux);
+  if (sensorSamples) {
+    Serial.printf("[diag] sensor_task_tick avg_us=%u max_us=%u samples=%u\n",
+                  (unsigned)(sensorTotalUs / sensorSamples),
+                  (unsigned)sensorMaxUs, (unsigned)sensorSamples);
+  }
+  for (auto& metric : tickMetrics) {
+    if (metric.samples) {
+      Serial.printf("[diag] tick=%s avg_us=%u max_us=%u samples=%u\n",
+                    metric.name, (unsigned)(metric.totalUs / metric.samples),
+                    (unsigned)metric.maxUs, (unsigned)metric.samples);
+    }
+    metric.maxUs = 0;
+    metric.totalUs = 0;
+    metric.samples = 0;
+  }
 }
 
 void loop() {
-  checkFactoryReset();
-  tickNetwork();
+  measureTick(tickMetrics[0], [] { checkFactoryReset(); });
+  measureTick(tickMetrics[1], [] { tickNetwork(); });
   logDiagnostics();
-  Mqtt::tick();
+  measureTick(tickMetrics[2], [] { Mqtt::tick(); });
 
   if (!safeMode) {
-    Relay::tick();
-    Fan::tick();
-    Sensor::tick();
-    ITag::tick();
-    TemperatureFan::tick();
-    Presence::tick();
-    Schedule::tick();
+    measureTick(tickMetrics[3], [] { Relay::tick(); });
+    measureTick(tickMetrics[4], [] { Fan::tick(); });
+    if (!sensorTaskRunning) measureTick(tickMetrics[5], [] { Sensor::tick(); });
+    measureTick(tickMetrics[6], [] { ITag::tick(); });
+    measureTick(tickMetrics[7], [] { TemperatureFan::tick(); });
+    measureTick(tickMetrics[8], [] { Presence::tick(); });
+    measureTick(tickMetrics[9], [] { Schedule::tick(); });
+    measureTick(tickMetrics[10], [] { Alarm::tick(); });
   }
-  Web::tick();
-  OledClock::tick();
-  LedClock::tick();
+  measureTick(tickMetrics[11], [] { Web::tick(); });
+  measureTick(tickMetrics[12], [] { OledClock::tick(); });
+  measureTick(tickMetrics[13], [] { LedClock::tick(); });
+  measureTick(tickMetrics[14], [] { flushSensorTelemetry(); });
+
+  if (otaVerificationPending &&
+      static_cast<int32_t>(millis() - otaVerificationAtMs) >= 0) {
+    otaVerificationPending = false;
+    if (otaBootHealthy && Ota::confirmRunningImage()) {
+      Serial.println("[ota] new firmware confirmed; rollback protection cleared.");
+    } else {
+      Serial.println("[ota] startup validation failed; rolling back to previous firmware.");
+      Ota::rollbackRunningImage();
+    }
+  }
   delay(5);
 }

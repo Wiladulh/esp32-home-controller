@@ -19,6 +19,10 @@ assert "char suffix[16] = {};" in state_header, "state queue suffix must fit rN/
 assert "constexpr uint32_t COMMAND_MIN_INTERVAL_MS = 500;" in src, "command debounce interval missing"
 assert "bool commandAllowed(size_t slot)" in src, "command debounce helper missing"
 assert "if (!commandAllowed(index)) {" in src, "relay commands must pass the debounce"
+assert "isRecentSelfEcho(index, requestedState)" in src, "recent self-published state echoes must be ignored"
+assert "MQTT_SELF_ECHO_WINDOW_MS = 500" in src, "self-echo suppression window must remain bounded"
+assert "Relay::requestSet(index, requestedState)" in src, "same-state MQTT commands must enter the loop-owned relay queue"
+assert "if (value < 0) return;" in src, "invalid relay payloads must be rejected before state handling"
 assert "if (!commandAllowed(MAX_RELAYS + speed - 1)) {" in src, "fan commands must pass the debounce"
 
-print("PASS MQTT status and commands share rN/set, retained commands are ignored, commands are rate-limited")
+print("PASS MQTT retained/self echoes are ignored; same-state manual commands persist; commands are rate-limited")

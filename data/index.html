@@ -6,8 +6,6 @@
 <meta name="theme-color" content="#03070f">
 <meta name="color-scheme" content="dark">
 <title>Home Controller</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap">
 <style>
 :root {
   --bg: #03070f;
@@ -90,7 +88,7 @@ header {
   box-shadow: var(--glow-green);
 }
 .brand h1 {
-  margin: 0; font: 800 13px/1.1 Orbitron, system-ui, sans-serif;
+  margin: 0; font: 800 13px/1.1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   letter-spacing: 0.14em; text-transform: uppercase;
   background: linear-gradient(90deg, var(--blue), var(--green));
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -506,6 +504,7 @@ pre {
           <span class="stat-val" id="stHum">-</span>
         </div>
       </div>
+      <p class="field-note" id="webUiPerf">WebUI timing: waiting for first status response.</p>
     </div>
 
     <div class="card">
@@ -515,6 +514,17 @@ pre {
       </div>
       <div class="relay-grid" id="relays"></div>
       <p class="muted hidden" id="noRelays">No relays enabled. Set them up in the Config tab.</p>
+    </div>
+
+    <div class="card hidden" id="alarmDashboardCard">
+      <div class="card-header">
+        <div class="card-title"><span class="badge">ALM</span><h2>Local alarm</h2></div>
+        <span class="pill" id="alarmState">Ready</span>
+      </div>
+      <p class="card-sub" id="alarmScheduleText">Scheduled alarm</p>
+      <div class="actions">
+        <button type="button" class="btn danger small" id="alarmStopBtn">Stop alarm</button>
+      </div>
     </div>
 
     <div class="card hidden" id="ledDashboardCard">
@@ -532,8 +542,13 @@ pre {
           <select id="ledDashMode">
             <option value="0">Manual</option>
             <option value="1">Automatic</option>
+            <option value="2">Smooth Gradient</option>
           </select>
         </div>
+      </div>
+      <div class="led-bright hidden" id="ledGradientControl">
+        <label for="ledDashGradientSpeed">Gradient speed: <span id="ledDashGradientSpeedValue">5</span>/10</label>
+        <input id="ledDashGradientSpeed" type="range" min="1" max="10" step="1" value="5">
       </div>
       <div class="led-bright">
         <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">50</span>%</label>
@@ -821,7 +836,7 @@ pre {
                 <select id="sensGpio" data-pin data-owner="sensor"></select>
               </div>
               <div>
-                <label for="sensInt">Read every (seconds)</label>
+                <label for="sensInt">Read interval (fixed at 5 seconds)</label>
                 <input id="sensInt" type="number" min="5" max="3600">
               </div>
             </div>
@@ -890,7 +905,7 @@ pre {
 
               <details class="module" open>
                 <summary>
-                  <div class="module-head-text">Matrix &amp; layout<small>Size, orientation, wiring and page timing</small></div>
+                  <div class="module-head-text">Matrix &amp; layout<small>Landscape, panel start and page timing</small></div>
                   <span class="pill info">GRID</span>
                 </summary>
                 <div class="module-body">
@@ -901,33 +916,22 @@ pre {
                     </div>
                     <div>
                       <label for="ledColumns">Columns</label>
-                      <input id="ledColumns" type="number" min="3" max="32" value="8">
+                      <input id="ledColumns" type="number" min="8" max="32" value="8">
                     </div>
                     <div>
                       <label for="ledRows">Rows</label>
-                      <input id="ledRows" type="number" min="3" max="32" value="24">
+                      <input id="ledRows" type="number" min="22" max="32" value="24">
                     </div>
                   </div>
                   <p class="field-note">Total LEDs: <strong id="ledCount">192</strong> (max 256 without PSRAM).</p>
-                  <div class="row3">
-                    <div>
-                      <label for="ledOrientation">Orientation</label>
-                      <select id="ledOrientation">
-                        <option value="0">Portrait</option>
-                        <option value="1">Landscape</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="ledStartCorner">First LED corner</label>
-                      <select id="ledStartCorner">
-                        <option value="0">Top left</option>
-                        <option value="1">Top right</option>
-                        <option value="2">Bottom left</option>
-                        <option value="3">Bottom right</option>
-                      </select>
-                    </div>
+                  <div>
+                    <label for="ledStartCorner">LED 0 start panel</label>
+                    <select id="ledStartCorner">
+                      <option value="0">First panel (panel 1)</option>
+                      <option value="2">Third panel (panel 3)</option>
+                    </select>
                   </div>
-                  <label class="check"><input type="checkbox" id="ledReverseOrder"> Reverse LED order (strip runs the other way)</label>
+                  <p class="field-note">Clock layout is fixed to landscape. Select only which end panel contains LED 0; additional mirroring and reverse-order controls are intentionally unavailable.</p>
                 </div>
               </details>
 
@@ -986,7 +990,12 @@ pre {
                       <select id="ledColorMode">
                         <option value="0">Manual</option>
                         <option value="1">Automatic</option>
+                        <option value="2">Smooth Gradient</option>
                       </select>
+                    </div>
+                    <div>
+                      <label for="ledGradientSpeed">Gradient speed (1 slow – 10 fast)</label>
+                      <input id="ledGradientSpeed" type="number" min="1" max="10" step="1" value="5">
                     </div>
                     <div>
                       <label for="ledAutoInterval">Automatic interval (seconds)</label>
@@ -1056,6 +1065,64 @@ pre {
             <p class="field-note">Board: <strong id="boardName">-</strong>. Dropdowns list only the GPIOs that are safe to use on this board.</p>
           </div>
 
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="badge">ALM</span><h2>Local buzzer alarm</h2></div></div>
+            <label class="check"><input type="checkbox" id="alarmEn"> Enable local alarm</label>
+            <div class="row3">
+              <div>
+                <label for="alarmGpio">Buzzer GPIO (select an unused pin)</label>
+                <select id="alarmGpio" data-pin data-owner="alarmEn"></select>
+              </div>
+              <div>
+                <label for="alarmType">Buzzer type</label>
+                <select id="alarmType">
+                  <option value="0">Active buzzer</option>
+                  <option value="1">Passive buzzer</option>
+                </select>
+              </div>
+              <div>
+                <label for="alarmPattern">Beep pattern</label>
+                <select id="alarmPattern"><option value="0">Normal (500/500 ms)</option><option value="1">Rapid (150/150 ms)</option><option value="2">Long (1000/500 ms)</option><option value="3">Retro 8-bit game melody (passive buzzer)</option></select>
+              </div>
+              <div>
+                <label for="alarmActiveHigh">Active buzzer level</label>
+                <select id="alarmActiveHigh"><option value="1">Active HIGH</option><option value="0">Active LOW</option></select>
+              </div>
+              <div>
+                <label for="alarmTime">Alarm time (WIB)</label>
+                <input id="alarmTime" type="time" value="07:00">
+              </div>
+            </div>
+            <div class="row3">
+              <div><label for="alarmDuration">Duration (seconds)</label><input id="alarmDuration" type="number" min="1" max="300" value="30"></div>
+              <div><label for="alarmTone">Passive buzzer tone (Hz)</label><input id="alarmTone" type="number" min="200" max="5000" value="2000"></div>
+            </div>
+            <label>Days</label>
+            <div class="row3">
+              <label class="check"><input type="checkbox" id="alarmDay0" checked> Sunday</label>
+              <label class="check"><input type="checkbox" id="alarmDay1" checked> Monday</label>
+              <label class="check"><input type="checkbox" id="alarmDay2" checked> Tuesday</label>
+              <label class="check"><input type="checkbox" id="alarmDay3" checked> Wednesday</label>
+              <label class="check"><input type="checkbox" id="alarmDay4" checked> Thursday</label>
+              <label class="check"><input type="checkbox" id="alarmDay5" checked> Friday</label>
+              <label class="check"><input type="checkbox" id="alarmDay6" checked> Saturday</label>
+            </div>
+            <p class="field-note">The buzzer GPIO uses the same available-pin list as relays, sensors, OLED and WS2812B. Pins already assigned to another enabled function are disabled; the firmware also rejects conflicts when saving. Retro 8-bit melody is an original game-style tune and requires a passive buzzer. Active buzzer supports the three beep patterns only. The alarm is local and requires valid network time; if NTP is unavailable at the scheduled minute, that day's alarm is skipped. Use a transistor/driver if buzzer current exceeds the GPIO rating.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="badge">OTA</span><h2>Firmware update</h2></div></div>
+            <p class="card-sub">Upload the <code>firmware-app-only.bin</code> artifact from GitHub Actions. Keep the device powered and connected to WiFi until it restarts.</p>
+            <label for="otaFile">Firmware image (.bin)</label>
+            <input id="otaFile" type="file" accept=".bin,application/octet-stream">
+            <div class="actions">
+              <button type="button" class="btn" id="otaUploadBtn">Upload firmware</button>
+            </div>
+            <progress id="otaProgress" max="100" value="0" style="width:100%;height:10px"></progress>
+            <div class="msg" id="otaMsg" role="status"></div>
+            <p class="field-note">The update is validated before reboot. If the new firmware cannot complete its startup checks, the ESP32 rolls back to the previous application.</p>
+          </div>
+
           <div class="card" style="border-color: rgba(255, 93, 122, 0.4)">
             <div class="card-header"><div class="card-title"><span class="badge" style="background:var(--danger)">!!</span><h2 class="danger">Factory reset</h2></div></div>
             <p class="card-sub" style="margin-top:0">Erases all settings and returns to PIN 123456. Hold GPIO0 to GND for 5 seconds on the board to do the same without the WebUI.</p>
@@ -1068,8 +1135,8 @@ pre {
 
         <div class="save-bar">
           <div class="save-bar-inner">
-            <span class="muted">Changes apply after reboot</span>
-            <button type="submit" class="btn" id="saveBtn">Save &amp; reboot</button>
+            <span class="muted">Some settings require a restart</span>
+            <button type="submit" class="btn" id="saveBtn">Save configuration</button>
           </div>
         </div>
       </form>
@@ -1093,6 +1160,7 @@ pre {
   let fanSig = "";
   let statusRefreshing = false;
   let ledBrightnessTimer = null;
+  let ledGradientTimer = null;
 
   const root = document.documentElement;
   $("#themeBtn").addEventListener("click", () => {
@@ -1268,8 +1336,11 @@ pre {
   function setText(id, text) { $("#" + id).textContent = text; }
 
   function renderStatus(s) {
-    setText("stMqtt", s.mqtt ? "Online" : "Offline");
-    $("#dotMqtt").classList.toggle("ok", !!s.mqtt);
+    const mqttReady = s.mqttSubscriptionsReady === true;
+    const mqttFailures = Number(s.mqttSubscriptionFailures || 0);
+    setText("stMqtt", !s.mqtt ? "Offline" : mqttReady ? "Online" :
+      mqttFailures ? "Online (subscribe failed)" : "Online (subscribing)");
+    $("#dotMqtt").classList.toggle("ok", !!s.mqtt && mqttReady);
     if (!s.itagEnabled) {
       setText("stItag", "Off");
       $("#dotItag").classList.remove("ok");
@@ -1287,10 +1358,21 @@ pre {
     }
     renderRelays(s.relays || []);
     renderFan(s.fan || null);
+    const alarm = s.alarm || {};
+    $("#alarmDashboardCard").classList.toggle("hidden", !alarm.enabled);
+    $("#alarmState").textContent = !alarm.ready ? "NOT READY" : (alarm.active ? "SOUNDING" : "READY");
+    $("#alarmState").classList.toggle("on", !!alarm.active);
+    $("#alarmStopBtn").disabled = !alarm.active;
+    $("#alarmScheduleText").textContent = "Scheduled " + (alarm.time || "--:--") + " WIB; stop manually or it ends automatically.";
     const led = s.ledClock || {};
     $("#ledDashboardCard").classList.toggle("hidden", !led.enabled);
     if (led.enabled) {
-      if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode === 2 ? 0 : (led.mode ?? 0));
+      if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode ?? 0);
+      $("#ledGradientControl").classList.toggle("hidden", Number(led.mode) !== 2);
+      if (document.activeElement !== $("#ledDashGradientSpeed")) {
+        setVal("ledDashGradientSpeed", led.gradientSpeed ?? 5);
+        setText("ledDashGradientSpeedValue", led.gradientSpeed ?? 5);
+      }
       if (document.activeElement !== $("#ledDashColor")) setVal("ledDashColor", "#" + Number(led.color ?? 0xffffff).toString(16).padStart(6, "0").slice(-6));
       window.syncLedSwatch && window.syncLedSwatch();
       if (document.activeElement !== $("#ledDashBrightness")) {
@@ -1317,7 +1399,10 @@ pre {
     if (document.hidden || statusRefreshing) return;
     statusRefreshing = true;
     try {
+      const requestStarted = performance.now();
       const s = await api("/api/status");
+      const requestMs = performance.now() - requestStarted;
+      setText("webUiPerf", "Status API: " + requestMs.toFixed(1) + " ms round-trip; server build: " + (Number(s.statusBuildUs || 0) / 1000).toFixed(1) + " ms.");
       $("#linkErr").classList.remove("show");
       renderStatus(s);
     } catch (e) {
@@ -1453,6 +1538,13 @@ pre {
     return cb ? cb.checked : true;
   }
 
+  function refreshSensorIntervalControl() {
+    const interval = $("#sensInt");
+    interval.value = "5";
+    interval.disabled = true;
+    interval.title = "All primary sensors are read every 5 seconds.";
+  }
+
   function refreshTemperatureControls() {
     const maxSpeed = Number($("#fanMax").value) || 3;
     for (let speed = 1; speed <= 3; speed++) {
@@ -1471,6 +1563,9 @@ pre {
     const schedule = Number($("#ledScheduleMode").value) === 1;
     $("#ledScheduleStart").disabled = !schedule || !enabled;
     $("#ledScheduleEnd").disabled = !schedule || !enabled;
+    const colorMode = Number($("#ledColorMode").value);
+    $("#ledAutoInterval").disabled = !enabled || colorMode !== 1;
+    $("#ledGradientSpeed").disabled = !enabled || colorMode !== 2;
     const brightnessSchedule = $("#ledBrightnessScheduleEn").checked;
     $("#ledBrightnessScheduleFields").classList.toggle("hidden", !enabled || !brightnessSchedule);
     $("#ledBrightnessScheduleEn").disabled = !enabled;
@@ -1487,6 +1582,7 @@ pre {
   }
 
   function refreshPinOptions() {
+    refreshSensorIntervalControl();
     refreshTemperatureControls();
     refreshLedConfigFields();
     for (let n = 1; n <= 8; n++) {
@@ -1636,9 +1732,7 @@ pre {
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
     setVal("ledRows", led.rows ?? 24);
-    setVal("ledOrientation", led.orientation ?? 0);
-    setVal("ledStartCorner", led.startCorner ?? 0);
-    setChk("ledReverseOrder", led.reverseOrder ?? false);
+    setVal("ledStartCorner", (led.startCorner === 2 || led.startCorner === 3) ? 2 : 0);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
@@ -1647,7 +1741,19 @@ pre {
     setVal("ledBrightnessScheduleEnd", led.brightnessScheduleEnd ?? "06:00");
     setVal("ledScheduledBrightness", led.scheduledBrightnessPercent ?? 50);
     setChk("ledThermalEn", led.thermalProtectionEnabled ?? false);
-    setVal("ledColorMode", Math.min(1, led.colorMode ?? 0));
+    setVal("ledColorMode", Math.min(2, led.colorMode ?? 0));
+    setVal("ledGradientSpeed", led.smoothGradientSpeed ?? 5);
+    const alarm = c.alarm || {};
+    setChk("alarmEn", alarm.enabled ?? false);
+    setSel("alarmGpio", alarm.gpio ?? -1);
+    setVal("alarmType", alarm.buzzerType ?? 0);
+    setVal("alarmPattern", alarm.pattern ?? 0);
+    setVal("alarmActiveHigh", alarm.activeHigh === false ? 0 : 1);
+    setVal("alarmTime", alarm.time ?? "07:00");
+    setVal("alarmDuration", alarm.durationSec ?? 30);
+    setVal("alarmTone", alarm.toneHz ?? 2000);
+    const alarmDays = alarm.daysMask ?? 127;
+    for (let day = 0; day < 7; day++) setChk("alarmDay" + day, (alarmDays & (1 << day)) !== 0);
     setVal("ledAutoInterval", led.autoColorIntervalSec ?? 30);
     refreshLedConfigFields();
 
@@ -1659,7 +1765,10 @@ pre {
   }
 
   async function loadConfig() {
+    const requestStarted = performance.now();
     const c = await api("/api/config");
+    const requestMs = performance.now() - requestStarted;
+    setText("webUiPerf", "Config API: " + requestMs.toFixed(1) + " ms round-trip.");
     fillForm(c);
     $("#defaultPinWarn").classList.toggle("hidden", !c.defaultPin);
     $("#loginCard").classList.add("hidden");
@@ -1684,6 +1793,16 @@ pre {
     const num = (id) => Number($("#" + id).value);
     const raw = (id) => $("#" + id).value;
     if (!v("hostname")) return fail("Hostname is required.");
+    if (ck("alarmEn")) {
+      if (num("alarmGpio") < 0) return fail("Local alarm requires an available buzzer GPIO.");
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("alarmTime"))) return fail("Alarm time must be HH:MM.");
+      if (![0, 1].includes(num("alarmType"))) return fail("Select a supported buzzer type.");
+      if (num("alarmPattern") === 3 && num("alarmType") !== 1) return fail("Retro 8-bit melody requires a passive buzzer.");
+      if (![0, 1, 2, 3].includes(num("alarmPattern"))) return fail("Select a supported alarm pattern.");
+      if (!Number.isInteger(num("alarmDuration")) || num("alarmDuration") < 1 || num("alarmDuration") > 300) return fail("Alarm duration must be 1–300 seconds.");
+      if (!Number.isInteger(num("alarmTone")) || num("alarmTone") < 200 || num("alarmTone") > 5000) return fail("Buzzer tone must be 200–5000 Hz.");
+      if (![0, 1, 2, 3, 4, 5, 6].some((day) => ck("alarmDay" + day))) return fail("Select at least one alarm day.");
+    }
     if (ck("oledEn") && (num("oledSda") < 0 || num("oledScl") < 0 || num("oledSda") === num("oledScl"))) {
       return fail("OLED requires two different, available SDA and SCL GPIO pins.");
     }
@@ -1691,12 +1810,12 @@ pre {
       const ledCount = num("ledColumns") * num("ledRows");
       if (num("ledGpio") < 0) return fail("LED Clock requires an available data GPIO.");
       if (!Number.isInteger(num("ledColumns")) || !Number.isInteger(num("ledRows")) ||
-          num("ledColumns") < 3 || num("ledColumns") > 32 ||
-          num("ledRows") < 3 || num("ledRows") > 32 ||
-          (num("ledColumns") < 5 && num("ledRows") < 5) || ledCount > 256) {
-        return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
+          num("ledColumns") < 8 || num("ledColumns") > 32 ||
+          num("ledRows") < 22 || num("ledRows") > 32 || ledCount > 256) {
+        return fail("Landscape LED clock needs at least 8 columns and 22 rows; maximum 256 LEDs.");
       }
       if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
+      if (!Number.isInteger(num("ledGradientSpeed")) || num("ledGradientSpeed") < 1 || num("ledGradientSpeed") > 10) return fail("Gradient speed must be 1–10.");
       if (ck("ledBrightnessScheduleEn") &&
           (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleStart")) ||
            !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleEnd")) ||
@@ -1829,9 +1948,9 @@ pre {
         gpio: num("ledGpio"),
         columns: num("ledColumns"),
         rows: num("ledRows"),
-        orientation: num("ledOrientation"),
+        orientation: 1,
         startCorner: num("ledStartCorner"),
-        reverseOrder: ck("ledReverseOrder"),
+        reverseOrder: false,
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),
@@ -1841,7 +1960,19 @@ pre {
         scheduledBrightnessPercent: num("ledScheduledBrightness"),
         thermalProtectionEnabled: ck("ledThermalEn"),
         colorMode: num("ledColorMode"),
-        autoColorIntervalSec: num("ledAutoInterval")
+        autoColorIntervalSec: num("ledAutoInterval"),
+        smoothGradientSpeed: num("ledGradientSpeed")
+      },
+      alarm: {
+        enabled: ck("alarmEn"),
+        gpio: num("alarmGpio"),
+        buzzerType: num("alarmType"),
+        pattern: num("alarmPattern"),
+        activeHigh: num("alarmActiveHigh") === 1,
+        time: v("alarmTime"),
+        daysMask: [0, 1, 2, 3, 4, 5, 6].reduce((mask, day) => mask | (ck("alarmDay" + day) ? (1 << day) : 0), 0),
+        durationSec: num("alarmDuration"),
+        toneHz: num("alarmTone")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
@@ -1912,7 +2043,39 @@ pre {
       flash(err.message);
     }
   }
-  $("#ledDashMode").addEventListener("change", () => sendLedControl({ mode: Number($("#ledDashMode").value) }));
+  window.addEventListener("load", () => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const nav = performance.getEntriesByType("navigation")[0];
+      if (!nav) return;
+      const loadMs = nav.loadEventEnd > 0 ? nav.loadEventEnd - nav.startTime : performance.now();
+      const connectMs = Math.max(0, nav.connectEnd - nav.connectStart);
+      setText("webUiPerf", "Page load: " + loadMs.toFixed(1) +
+        " ms; connection setup: " + connectMs.toFixed(1) +
+        " ms; HTML transfer: " + nav.transferSize + " bytes.");
+    }));
+  });
+
+  $("#alarmStopBtn").addEventListener("click", async () => {
+    try {
+      await api("/api/alarm/stop", { method: "POST" });
+      refreshStatus();
+    } catch (err) {
+      flash(err.message);
+    }
+  });
+  $("#ledDashMode").addEventListener("change", () => {
+    const mode = Number($("#ledDashMode").value);
+    $("#ledGradientControl").classList.toggle("hidden", mode !== 2);
+    sendLedControl({ mode });
+  });
+  $("#ledDashGradientSpeed").addEventListener("input", () => {
+    setText("ledDashGradientSpeedValue", $("#ledDashGradientSpeed").value);
+    if (ledGradientTimer) clearTimeout(ledGradientTimer);
+    ledGradientTimer = setTimeout(() => {
+      sendLedControl({ gradientSpeed: Number($("#ledDashGradientSpeed").value) });
+      ledGradientTimer = null;
+    }, 120);
+  });
   function applyManualLedColor(color) {
     $("#ledDashMode").value = "0";
     sendLedControl({ mode: 0, color: parseInt(color.slice(1), 16) });
@@ -1944,6 +2107,7 @@ pre {
     try {
       await api("/api/config", { body: data });
       let state = "queued";
+      let restartRequired = false;
       for (let attempt = 0; attempt < 80; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         const result = await api("/api/config/status");
@@ -1951,14 +2115,20 @@ pre {
         if (state === "failed") throw new Error(result.error || "Configuration save failed.");
         if (state === "succeeded") {
           if (result.verified !== true) throw new Error("Save completed without NVS verification.");
+          restartRequired = result.restartRequired === true;
           break;
         }
       }
       if (state !== "succeeded") throw new Error("Configuration save timed out. Check the device before retrying.");
       saveMsg.className = "msg ok show";
-      saveMsg.textContent = "Saved and verified in NVS. The device is restarting; reconnect in about 10 seconds.";
-      token = null;
-      $("#cfgArea").querySelectorAll("input, select, button").forEach((el) => { el.disabled = true; });
+      if (restartRequired) {
+        saveMsg.textContent = "Saved and verified in NVS. The device is restarting; reconnect in about 10 seconds.";
+        token = null;
+        $("#cfgArea").querySelectorAll("input, select, button").forEach((el) => { el.disabled = true; });
+      } else {
+        saveMsg.textContent = "Saved and verified in NVS. No reboot is required for these changes.";
+        btn.disabled = false;
+      }
     } catch (err) {
       saveMsg.className = "msg err show";
       saveMsg.textContent = err.message;

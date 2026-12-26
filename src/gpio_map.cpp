@@ -135,6 +135,13 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
     }
     if (!claim(used, cfg.ledClock.gpio, "WS2812B data", err)) return false;
   }
+  if (cfg.alarm.enabled) {
+    if (cfg.alarm.gpio < 0) {
+      err = "Local alarm: buzzer GPIO is not set";
+      return false;
+    }
+    if (!claim(used, cfg.alarm.gpio, "Local alarm buzzer", err)) return false;
+  }
   return true;
 }
 

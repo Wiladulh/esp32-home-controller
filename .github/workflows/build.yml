@@ -50,6 +50,27 @@ jobs:
             -o /tmp/led-clock-logic
           /tmp/led-clock-logic
 
+      - name: Test smooth gradient timing (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/led_gradient_logic.cpp \
+            -o /tmp/led-gradient-logic
+          /tmp/led-gradient-logic
+
+      - name: Test local alarm schedule (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/alarm_logic.cpp \
+            -o /tmp/alarm-logic
+          /tmp/alarm-logic
+
+      - name: Test configuration validation boundaries (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/config_validation_logic.cpp \
+            -o /tmp/config-validation-logic
+          /tmp/config-validation-logic
+
       - name: Test NTC thermistor conversion (host)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
@@ -67,6 +88,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Check local alarm and smooth gradient integration
+        run: python test/feature_integration_regression.py
 
       - name: Check inline WebUI JavaScript syntax
         run: |
@@ -110,6 +134,12 @@ jobs:
       - name: Check MQTT command topics and rate limit
         run: python test/mqtt_command_regression.py
 
+      - name: Check OTA partition layout and rollback configuration
+        run: python test/ota_partition_regression.py
+
+      - name: Check dual-core sensor handoff boundary
+        run: python test/dual_core_boundary_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
@@ -124,6 +154,8 @@ jobs:
 
       - name: Cache PlatformIO packages
         uses: Wiladulh/github-actions-library/actions/platformio@v1
+        with:
+          cache-version: ${{ hashFiles('sdkconfig.custom', 'partitions.csv') }}
 
       - name: Install PlatformIO and esptool
         run: |
@@ -159,6 +191,7 @@ jobs:
           grep -qx 'CONFIG_MQTT_TRANSPORT_SSL=y' sdkconfig.esp32dev
           grep -qx 'CONFIG_MQTT_TRANSPORT_WEBSOCKET=y' sdkconfig.esp32dev
           grep -qx 'CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y' sdkconfig.esp32dev
+          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.esp32dev
 
       - name: Build compressed WebUI and LittleFS
         run: |
@@ -169,9 +202,18 @@ jobs:
           source = Path("data/index.html")
           target = Path("data/index.html.gz")
           target.write_bytes(gzip.compress(source.read_bytes(), compresslevel=9, mtime=0))
+          print(f"WebUI source: {source.stat().st_size} bytes; gzip: {target.stat().st_size} bytes")
           PY
           pio run -e esp32dev -t buildfs
           rm data/index.html.gz
+
+      - name: Verify OTA application slot capacity
+        run: |
+          set -eu
+          APP_SIZE="$(stat -c%s .pio/build/esp32dev/firmware.bin)"
+          OTA_SLOT_SIZE=$((0x180000))
+          echo "Firmware image: $APP_SIZE bytes; OTA slot: $OTA_SLOT_SIZE bytes"
+          test "$APP_SIZE" -le "$OTA_SLOT_SIZE"
 
       - name: Merge into one flash image (4 MB)
         run: |
@@ -181,8 +223,28 @@ jobs:
             0x1000  $B/bootloader.bin \
             0x8000  $B/partitions.bin \
             0x40000 $B/firmware.bin \
-            0x300000 $B/littlefs.bin
+            0x340000 $B/littlefs.bin
           cp $B/firmware.bin firmware-app-only.bin
+          cp $B/bootloader.bin ota-bootloader.bin
+          cp $B/partitions.bin ota-partitions.bin
+          cp $B/firmware.bin ota-firmware.bin
+          cp $B/littlefs.bin ota-littlefs.bin
+          cat > ota-migration.txt <<'EOF'
+          One-time migration to OTA partitions (4 MB ESP32)
+          
+          This migration changes the partition table and moves LittleFS from 0x300000 to
+          0x340000. It is required once before WebUI OTA uploads can be used.
+          
+          Connect the ESP32 by USB, enter download mode, extract this artifact, then run
+          the following command from the extracted directory:
+          
+          python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
+          
+          Change the serial port if needed. Do NOT run erase-flash. The command intentionally
+          does not write the NVS region at 0x9000, so saved WiFi/MQTT/configuration data is
+          preserved. After the device boots, future application-only updates can be uploaded
+          from Config > System > Firmware update using firmware-app-only.bin.
+          EOF
 
       - name: Prepare exact-build debug symbols and build manifest
         run: |
@@ -228,6 +290,19 @@ jobs:
           if-no-files-found: error
           retention-days: 90
           path: full-flash-4MB.bin
+
+      - name: Upload one-time OTA migration bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ota-migration-4MB
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            ota-bootloader.bin
+            ota-partitions.bin
+            ota-firmware.bin
+            ota-littlefs.bin
+            ota-migration.txt
 
       - name: Upload debug artifacts (ELF, map, app-only image)
         uses: actions/upload-artifact@v4

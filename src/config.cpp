@@ -1,5 +1,6 @@
 #include "config.h"
 #include "temperature_fan_logic.h"
+#include "config_validation_logic.h"
 #include <ArduinoJson.h>
 #include <math.h>
 #include <Preferences.h>
@@ -320,6 +321,18 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   led["scheduledBrightnessPercent"] = cfg.ledClock.scheduledBrightnessPercent;
   led["thermalProtectionEnabled"] = cfg.ledClock.thermalProtectionEnabled;
   led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
+  led["smoothGradientSpeed"] = cfg.ledClock.smoothGradientSpeed;
+
+  JsonObject alarm = doc["alarm"].to<JsonObject>();
+  alarm["enabled"] = cfg.alarm.enabled;
+  alarm["gpio"] = cfg.alarm.gpio;
+  alarm["buzzerType"] = (uint8_t)cfg.alarm.buzzerType;
+  alarm["pattern"] = (uint8_t)cfg.alarm.pattern;
+  alarm["activeHigh"] = cfg.alarm.activeHigh;
+  alarm["time"] = cfg.alarm.time;
+  alarm["daysMask"] = cfg.alarm.daysMask;
+  alarm["durationSec"] = cfg.alarm.durationSec;
+  alarm["toneHz"] = cfg.alarm.toneHz;
 
   JsonObject it = doc["itag"].to<JsonObject>();
   it["enabled"] = cfg.itagEnabled;
@@ -423,7 +436,8 @@ bool ledEqual(const LedClockCfg& a, const LedClockCfg& b) {
          strcmp(a.brightnessScheduleEnd, b.brightnessScheduleEnd) == 0 &&
          a.scheduledBrightnessPercent == b.scheduledBrightnessPercent &&
          a.thermalProtectionEnabled == b.thermalProtectionEnabled &&
-         a.autoColorIntervalSec == b.autoColorIntervalSec;
+         a.autoColorIntervalSec == b.autoColorIntervalSec &&
+         a.smoothGradientSpeed == b.smoothGradientSpeed;
 }
 bool sensorEqual(const SensorCfg& a, const SensorCfg& b) {
   return a.type == b.type && a.gpio == b.gpio && a.intervalSec == b.intervalSec &&
@@ -462,6 +476,15 @@ bool needsRestart(const AppConfig& before, const AppConfig& after) {
       before.oled.sda != after.oled.sda || before.oled.scl != after.oled.scl ||
       before.oled.width != after.oled.width || before.oled.height != after.oled.height ||
       before.oled.address != after.oled.address) return true;
+  if (before.alarm.enabled != after.alarm.enabled ||
+      before.alarm.gpio != after.alarm.gpio ||
+      before.alarm.buzzerType != after.alarm.buzzerType ||
+      before.alarm.pattern != after.alarm.pattern ||
+      before.alarm.activeHigh != after.alarm.activeHigh ||
+      strcmp(before.alarm.time, after.alarm.time) != 0 ||
+      before.alarm.daysMask != after.alarm.daysMask ||
+      before.alarm.durationSec != after.alarm.durationSec ||
+      before.alarm.toneHz != after.alarm.toneHz) return true;
   return !ledEqual(before.ledClock, after.ledClock);
 }
 
@@ -561,7 +584,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkObject(doc["ledThermalSensor"], "ledThermalSensor", err) ||
       !checkObject(doc["oled"], "oled", err) ||
       !checkObject(doc["ledClock"], "ledClock", err) ||
-      !checkObject(doc["itag"], "itag", err)) return false;
+      !checkObject(doc["itag"], "itag", err) ||
+      !checkObject(doc["alarm"], "alarm", err)) return false;
 
   if (!checkString(doc["wifi"]["ssid"], 33, "wifi.ssid", err) ||
       !checkString(doc["wifi"]["pass"], sizeof(out.wifi.pass), "wifi.pass", err) ||
@@ -582,6 +606,10 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["sensor"]["type"], 0, 4, "sensor.type", err) ||
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
+      !checkInt(doc["sensor"]["ntcNominalOhms"], 1000, 1000000, "sensor.ntcNominalOhms", err) ||
+      !checkInt(doc["sensor"]["ntcSeriesOhms"], 1000, 1000000, "sensor.ntcSeriesOhms", err) ||
+      !checkFloat(doc["sensor"]["ntcBeta"], 1000.0f, 6000.0f, "sensor.ntcBeta", err) ||
+      !checkFloat(doc["sensor"]["ntcReferenceC"], -20.0f, 100.0f, "sensor.ntcReferenceC", err) ||
       !checkInt(doc["ledThermalSensor"]["type"], 0, 4, "ledThermalSensor.type", err) ||
       !checkInt(doc["ledThermalSensor"]["gpio"], -1, 39, "ledThermalSensor.gpio", err) ||
       !checkInt(doc["ledThermalSensor"]["intervalSec"], 5, 65535, "ledThermalSensor.intervalSec", err) ||
@@ -615,6 +643,16 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 5, 100, "ledClock.scheduledBrightnessPercent", err) ||
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
+      !checkInt(doc["ledClock"]["smoothGradientSpeed"], 1, 10, "ledClock.smoothGradientSpeed", err) ||
+      !checkBool(doc["alarm"]["enabled"], "alarm.enabled", err) ||
+      !checkInt(doc["alarm"]["gpio"], -1, 39, "alarm.gpio", err) ||
+      !checkInt(doc["alarm"]["buzzerType"], 0, 1, "alarm.buzzerType", err) ||
+      !checkInt(doc["alarm"]["pattern"], 0, 3, "alarm.pattern", err) ||
+      !checkBool(doc["alarm"]["activeHigh"], "alarm.activeHigh", err) ||
+      !checkString(doc["alarm"]["time"], 6, "alarm.time", err) ||
+      !checkInt(doc["alarm"]["daysMask"], 0, 127, "alarm.daysMask", err) ||
+      !checkInt(doc["alarm"]["durationSec"], 1, 300, "alarm.durationSec", err) ||
+      !checkInt(doc["alarm"]["toneHz"], 200, 5000, "alarm.toneHz", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -916,15 +954,22 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
     out.ledClock.columns = led["columns"] | out.ledClock.columns;
     out.ledClock.rows = led["rows"] | out.ledClock.rows;
-    out.ledClock.orientation = (LedOrientation)(led["orientation"] | (uint8_t)out.ledClock.orientation);
-    out.ledClock.startCorner = (LedStartCorner)(led["startCorner"] | (uint8_t)out.ledClock.startCorner);
-    out.ledClock.reverseOrder = led["reverseOrder"] | out.ledClock.reverseOrder;
+    const uint8_t legacyStartCorner = led["startCorner"] | (uint8_t)out.ledClock.startCorner;
+    out.ledClock.orientation = LedOrientation::Landscape;
+    out.ledClock.startCorner = (legacyStartCorner == 2 || legacyStartCorner == 3)
+                                   ? LedStartCorner::BottomLeft
+                                   : LedStartCorner::TopLeft;
+    out.ledClock.reverseOrder = false;
     out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
     if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
     const uint8_t savedColorMode = led["colorMode"] | (uint8_t)out.ledClock.colorMode;
-    out.ledClock.colorMode = static_cast<LedColorMode>(
-        savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
+    const bool hasSmoothGradientSetting = !led["smoothGradientSpeed"].isNull();
+    const uint8_t normalizedColorMode =
+        savedColorMode == 2 && !hasSmoothGradientSetting
+            ? static_cast<uint8_t>(LedColorMode::Manual)
+            : (savedColorMode > 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
+    out.ledClock.colorMode = static_cast<LedColorMode>(normalizedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
     if (brightnessPercent < 5) brightnessPercent = 5;
@@ -936,6 +981,20 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.scheduledBrightnessPercent = led["scheduledBrightnessPercent"] | out.ledClock.scheduledBrightnessPercent;
     out.ledClock.thermalProtectionEnabled = led["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
     out.ledClock.autoColorIntervalSec = led["autoColorIntervalSec"] | out.ledClock.autoColorIntervalSec;
+    out.ledClock.smoothGradientSpeed = led["smoothGradientSpeed"] | out.ledClock.smoothGradientSpeed;
+  }
+
+  JsonObjectConst alarm = doc["alarm"];
+  if (!alarm.isNull()) {
+    out.alarm.enabled = alarm["enabled"] | out.alarm.enabled;
+    out.alarm.gpio = alarm["gpio"] | out.alarm.gpio;
+    out.alarm.buzzerType = static_cast<BuzzerType>(alarm["buzzerType"] | static_cast<uint8_t>(out.alarm.buzzerType));
+    out.alarm.pattern = static_cast<AlarmPattern>(alarm["pattern"] | static_cast<uint8_t>(out.alarm.pattern));
+    out.alarm.activeHigh = alarm["activeHigh"] | out.alarm.activeHigh;
+    if (alarm["time"].is<const char*>()) copyStr(out.alarm.time, sizeof(out.alarm.time), alarm["time"]);
+    out.alarm.daysMask = alarm["daysMask"] | out.alarm.daysMask;
+    out.alarm.durationSec = alarm["durationSec"] | out.alarm.durationSec;
+    out.alarm.toneHz = alarm["toneHz"] | out.alarm.toneHz;
   }
 
   // Migrate legacy configurations that used the room DS18B20 for LED cutoff.
@@ -957,11 +1016,60 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     return true;
   };
 
+  if (!ConfigValidationLogic::validNtcParameters(out.sensor.ntcNominalOhms,
+                                                  out.sensor.ntcSeriesOhms,
+                                                  out.sensor.ntcBeta,
+                                                  out.sensor.ntcReferenceC)) {
+    err = "sensor NTC parameters are out of range";
+    return false;
+  }
+  if (!ConfigValidationLogic::validNtcParameters(out.ledThermalSensor.ntcNominalOhms,
+                                                  out.ledThermalSensor.ntcSeriesOhms,
+                                                  out.ledThermalSensor.ntcBeta,
+                                                  out.ledThermalSensor.ntcReferenceC)) {
+    err = "LED thermal sensor NTC parameters are out of range";
+    return false;
+  }
+  if (out.ledClock.enabled &&
+      !ConfigValidationLogic::validLandscapeMatrix(out.ledClock.columns, out.ledClock.rows)) {
+    err = "landscape LED matrix requires at least 8 columns, 22 rows and at most 256 LEDs";
+    return false;
+  }
   if (isBlank(out.hostname)) {
     err = "hostname must not be empty";
     return false;
   }
   if (isBlank(out.mqtt.host)) out.mqtt.host[0] = '\0';
+  if (out.alarm.enabled) {
+    auto validAlarmTime = [](const char* value) {
+      if (!value || strlen(value) != 5 || value[2] != ':') return false;
+      if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
+          value[3] < '0' || value[3] > '5' || value[4] < '0' || value[4] > '9') return false;
+      return ((value[0] - '0') * 10 + value[1] - '0') < 24;
+    };
+    const uint8_t alarmPattern = static_cast<uint8_t>(out.alarm.pattern);
+    const uint8_t buzzerType = static_cast<uint8_t>(out.alarm.buzzerType);
+    if (!ConfigValidationLogic::validAlarmPattern(alarmPattern, buzzerType)) {
+      err = "local alarm pattern or buzzer type is unsupported";
+      return false;
+    }
+    if (out.alarm.pattern == AlarmPattern::Retro8Bit &&
+        out.alarm.buzzerType != BuzzerType::Passive) {
+      err = "retro 8-bit melody requires a passive buzzer";
+      return false;
+    }
+    if (!validAlarmTime(out.alarm.time) || out.alarm.daysMask == 0 ||
+        out.alarm.durationSec < 1 || out.alarm.durationSec > 300 ||
+        out.alarm.toneHz < 200 || out.alarm.toneHz > 5000) {
+      err = "local alarm requires valid time, at least one day, duration 1..300 seconds and tone 200..5000 Hz";
+      return false;
+    }
+    if (out.alarm.gpio < 0) {
+      err = "local alarm requires a buzzer GPIO";
+      return false;
+    }
+  }
+
   if (out.itagEnabled && isBlank(out.itagAddr)) {
     err = "itag.addr is required when iTag is enabled";
     return false;

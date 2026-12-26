@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "config_validation_logic.h"
 
 namespace LedClockLogic {
 
@@ -23,9 +24,7 @@ inline bool thermalResetEligible(float temperatureC) {
 }
 
 inline bool validDimensions(uint8_t columns, uint8_t rows) {
-  return columns >= 3 && rows >= 3 && columns <= 32 && rows <= 32 &&
-         (columns >= 5 || rows >= 5) &&
-         static_cast<uint16_t>(columns) * rows <= MAX_LED_COUNT;
+  return ConfigValidationLogic::validLandscapeMatrix(columns, rows);
 }
 
 inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscape,

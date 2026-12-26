@@ -19,6 +19,7 @@ CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=1024
 # DRAM reservation (CONFIG_BTDM_RESERVE_DRAM, about 56 KB). itag.cpp is compiled only when this is enabled.
 # CONFIG_BT_ENABLED is not set
 
-# Use partitions.csv (4 MB, single app with coredump). Without this the platform table was used.
+# Use partitions.csv (4 MB, dual OTA app slots, LittleFS and coredump).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
