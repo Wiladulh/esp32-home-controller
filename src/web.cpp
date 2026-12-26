@@ -379,6 +379,9 @@ String statusJson() {
   uint8_t dashboardBrightness = 0;
   uint8_t dashboardGradientSpeed = 5;
   LedClock::dashboardControls(dashboardMode, dashboardColor, dashboardBrightness, dashboardGradientSpeed);
+  led["mode"] = dashboardMode;
+  led["color"] = dashboardColor;
+  led["brightness"] = dashboardBrightness;
   led["gradientSpeed"] = dashboardGradientSpeed;
   led["color"] = LedClock::manualColor();
   led["brightness"] = LedClock::brightness();
@@ -599,7 +602,7 @@ void registerRoutes(bool filesystemReady) {
     const bool hasColor = !in["color"].isNull();
     const bool hasBrightness = !in["brightness"].isNull();
     const bool hasGradientSpeed = !in["gradientSpeed"].isNull();
-    if ((!hasMode && !hasColor && !hasBrightness) ||
+    if ((!hasMode && !hasColor && !hasBrightness && !hasGradientSpeed) ||
         (hasMode && !in["mode"].is<int>()) ||
         (hasColor && !in["color"].is<uint32_t>()) ||
         (hasBrightness && !in["brightness"].is<int>()) ||
