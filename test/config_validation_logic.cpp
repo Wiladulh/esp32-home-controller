@@ -19,10 +19,10 @@ int main() {
   if (validNtcParameters(100000, 100000, std::numeric_limits<float>::infinity(), 25.0f)) return 10;
 
   if (!validLandscapeMatrix(8, 24)) return 11;
-  if (!validLandscapeMatrix(32, 8)) return 12;
+  if (!validLandscapeMatrix(8, 32)) return 12;
   if (validLandscapeMatrix(7, 24)) return 13;
   if (validLandscapeMatrix(8, 21)) return 14;
-  if (validLandscapeMatrix(32, 32)) return 15;
+  if (validLandscapeMatrix(16, 16)) return 15;
   if (validLandscapeMatrix(8, 0)) return 16;
 
   std::cout << "Configuration validation boundary tests passed\n";
