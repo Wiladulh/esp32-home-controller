@@ -249,7 +249,7 @@ void tick() {
     for (uint8_t count = 0; count < MAX_RELAY_COMMANDS_PER_TICK &&
          xQueueReceive(commandQueue, &command, 0) == pdTRUE; ++count) {
       if (!set(command.index, command.on)) {
-        Serial.printf("[relay] queued command rejected for relay %u\\n", command.index + 1);
+        Serial.printf("[relay] queued command rejected for relay %u\n", command.index + 1);
       }
     }
   }
