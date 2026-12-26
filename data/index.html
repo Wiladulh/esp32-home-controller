@@ -515,6 +515,17 @@ pre {
       <p class="muted hidden" id="noRelays">No relays enabled. Set them up in the Config tab.</p>
     </div>
 
+    <div class="card hidden" id="alarmDashboardCard">
+      <div class="card-header">
+        <div class="card-title"><span class="badge">ALM</span><h2>Local alarm</h2></div>
+        <span class="pill" id="alarmState">Ready</span>
+      </div>
+      <p class="card-sub" id="alarmScheduleText">Scheduled alarm</p>
+      <div class="actions">
+        <button type="button" class="btn danger small" id="alarmStopBtn">Stop alarm</button>
+      </div>
+    </div>
+
     <div class="card hidden" id="ledDashboardCard">
       <div class="card-header">
         <div class="card-title"><span class="badge">LED</span><h2>LED clock</h2></div>
@@ -1065,6 +1076,43 @@ pre {
           </div>
 
           <div class="card">
+            <div class="card-header"><div class="card-title"><span class="badge">ALM</span><h2>Local buzzer alarm</h2></div></div>
+            <label class="check"><input type="checkbox" id="alarmEn"> Enable local alarm</label>
+            <div class="row3">
+              <div>
+                <label for="alarmGpio">Buzzer GPIO</label>
+                <select id="alarmGpio" data-pin data-owner="alarmEn"></select>
+              </div>
+              <div>
+                <label for="alarmType">Buzzer type</label>
+                <select id="alarmType">
+                  <option value="0">Active buzzer</option>
+                  <option value="1">Passive buzzer</option>
+                </select>
+              </div>
+              <div>
+                <label for="alarmTime">Alarm time (WIB)</label>
+                <input id="alarmTime" type="time" value="07:00">
+              </div>
+            </div>
+            <div class="row3">
+              <div><label for="alarmDuration">Duration (seconds)</label><input id="alarmDuration" type="number" min="1" max="300" value="30"></div>
+              <div><label for="alarmTone">Passive buzzer tone (Hz)</label><input id="alarmTone" type="number" min="200" max="5000" value="2000"></div>
+            </div>
+            <label>Days</label>
+            <div class="row3">
+              <label class="check"><input type="checkbox" id="alarmDay0" checked> Sunday</label>
+              <label class="check"><input type="checkbox" id="alarmDay1" checked> Monday</label>
+              <label class="check"><input type="checkbox" id="alarmDay2" checked> Tuesday</label>
+              <label class="check"><input type="checkbox" id="alarmDay3" checked> Wednesday</label>
+              <label class="check"><input type="checkbox" id="alarmDay4" checked> Thursday</label>
+              <label class="check"><input type="checkbox" id="alarmDay5" checked> Friday</label>
+              <label class="check"><input type="checkbox" id="alarmDay6" checked> Saturday</label>
+            </div>
+            <p class="field-note">The alarm is local and does not use a phone. It only triggers when the ESP32 has valid network time; if NTP is unavailable at the scheduled minute, that day's alarm is skipped. Active buzzer: digital pulsing. Passive buzzer: PWM tone. Use a transistor/driver if the buzzer current exceeds the GPIO rating. Leave disabled until the buzzer is wired and its GPIO is selected.</p>
+          </div>
+
+          <div class="card">
             <div class="card-header"><div class="card-title"><span class="badge">OTA</span><h2>Firmware update</h2></div></div>
             <p class="card-sub">Upload the <code>firmware-app-only.bin</code> artifact from GitHub Actions. Keep the device powered and connected to WiFi until it restarts.</p>
             <label for="otaFile">Firmware image (.bin)</label>
@@ -1308,6 +1356,12 @@ pre {
     }
     renderRelays(s.relays || []);
     renderFan(s.fan || null);
+    const alarm = s.alarm || {};
+    $("#alarmDashboardCard").classList.toggle("hidden", !alarm.enabled);
+    $("#alarmState").textContent = alarm.active ? "SOUNDING" : "READY";
+    $("#alarmState").classList.toggle("on", !!alarm.active);
+    $("#alarmStopBtn").disabled = !alarm.active;
+    $("#alarmScheduleText").textContent = "Scheduled " + (alarm.time || "--:--") + " WIB; stop manually or it ends automatically.";
     const led = s.ledClock || {};
     $("#ledDashboardCard").classList.toggle("hidden", !led.enabled);
     if (led.enabled) {
@@ -1683,6 +1737,15 @@ pre {
     setChk("ledThermalEn", led.thermalProtectionEnabled ?? false);
     setVal("ledColorMode", Math.min(2, led.colorMode ?? 0));
     setVal("ledGradientSpeed", led.smoothGradientSpeed ?? 5);
+    const alarm = c.alarm || {};
+    setChk("alarmEn", alarm.enabled ?? false);
+    setSel("alarmGpio", alarm.gpio ?? -1);
+    setVal("alarmType", alarm.buzzerType ?? 0);
+    setVal("alarmTime", alarm.time ?? "07:00");
+    setVal("alarmDuration", alarm.durationSec ?? 30);
+    setVal("alarmTone", alarm.toneHz ?? 2000);
+    const alarmDays = alarm.daysMask ?? 127;
+    for (let day = 0; day < 7; day++) setChk("alarmDay" + day, (alarmDays & (1 << day)) !== 0);
     setVal("ledAutoInterval", led.autoColorIntervalSec ?? 30);
     refreshLedConfigFields();
 
@@ -1719,6 +1782,14 @@ pre {
     const num = (id) => Number($("#" + id).value);
     const raw = (id) => $("#" + id).value;
     if (!v("hostname")) return fail("Hostname is required.");
+    if (ck("alarmEn")) {
+      if (num("alarmGpio") < 0) return fail("Local alarm requires an available buzzer GPIO.");
+      if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v("alarmTime"))) return fail("Alarm time must be HH:MM.");
+      if (![0, 1].includes(num("alarmType"))) return fail("Select a supported buzzer type.");
+      if (!Number.isInteger(num("alarmDuration")) || num("alarmDuration") < 1 || num("alarmDuration") > 300) return fail("Alarm duration must be 1–300 seconds.");
+      if (!Number.isInteger(num("alarmTone")) || num("alarmTone") < 200 || num("alarmTone") > 5000) return fail("Buzzer tone must be 200–5000 Hz.");
+      if (![0, 1, 2, 3, 4, 5, 6].some((day) => ck("alarmDay" + day))) return fail("Select at least one alarm day.");
+    }
     if (ck("oledEn") && (num("oledSda") < 0 || num("oledScl") < 0 || num("oledSda") === num("oledScl"))) {
       return fail("OLED requires two different, available SDA and SCL GPIO pins.");
     }
@@ -1880,6 +1951,15 @@ pre {
         autoColorIntervalSec: num("ledAutoInterval"),
         smoothGradientSpeed: num("ledGradientSpeed")
       },
+      alarm: {
+        enabled: ck("alarmEn"),
+        gpio: num("alarmGpio"),
+        buzzerType: num("alarmType"),
+        time: v("alarmTime"),
+        daysMask: [0, 1, 2, 3, 4, 5, 6].reduce((mask, day) => mask | (ck("alarmDay" + day) ? (1 << day) : 0), 0),
+        durationSec: num("alarmDuration"),
+        toneHz: num("alarmTone")
+      },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
     if (newPin) data.pin = newPin;
@@ -1949,6 +2029,14 @@ pre {
       flash(err.message);
     }
   }
+  $("#alarmStopBtn").addEventListener("click", async () => {
+    try {
+      await api("/api/alarm/stop", { method: "POST" });
+      refreshStatus();
+    } catch (err) {
+      flash(err.message);
+    }
+  });
   $("#ledDashMode").addEventListener("change", () => {
     const mode = Number($("#ledDashMode").value);
     $("#ledGradientControl").classList.toggle("hidden", mode !== 2);
