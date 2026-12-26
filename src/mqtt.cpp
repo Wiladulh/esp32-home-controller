@@ -76,7 +76,7 @@ void trackSubscription(int messageId, const String& subscribedTopic) {
     }
   }
   subscriptionFailures.fetch_add(1, std::memory_order_acq_rel);
-  Serial.printf("[mqtt] subscription tracking table full: topic=%s id=%d\\n",
+  Serial.printf("[mqtt] subscription tracking table full: topic=%s id=%d\n",
                 subscribedTopic.c_str(), messageId);
 }
 
@@ -199,7 +199,7 @@ void subscribeTopic(const String& name) {
   const int messageId = esp_mqtt_client_subscribe(client, t.c_str(), 1);
   if (messageId < 0) {
     subscriptionFailures.fetch_add(1, std::memory_order_acq_rel);
-    Serial.printf("[mqtt] subscribe request failed: topic=%s result=%d\\n", t.c_str(), messageId);
+    Serial.printf("[mqtt] subscribe request failed: topic=%s result=%d\n", t.c_str(), messageId);
     return;
   }
   trackSubscription(messageId, t);
