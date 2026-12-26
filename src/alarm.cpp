@@ -1,0 +1,164 @@
+#include "alarm.h"
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <time.h>
+
+#include "config.h"
+#include "gpio_map.h"
+
+namespace {
+constexpr time_t MIN_VALID_EPOCH = 1700000000;
+constexpr uint32_t ALARM_STATE_MAGIC = 0x414C5231UL;
+constexpr char ALARM_STATE_NAMESPACE[] = "alarmstate";
+constexpr char ALARM_STATE_KEY[] = "lastday";
+constexpr uint32_t BEEP_PHASE_MS = 500;
+
+bool ready = false;
+bool sounding = false;
+bool phaseOn = false;
+uint8_t gpio = 0;
+BuzzerType buzzerType = BuzzerType::Active;
+uint16_t toneHz = 2000;
+uint16_t durationSec = 30;
+uint32_t startedAtMs = 0;
+uint32_t phaseAtMs = 0;
+uint32_t lastTriggeredDay = 0;
+
+uint32_t dayKey(const tm& local) {
+  return static_cast<uint32_t>(local.tm_year + 1900) * 1000UL +
+         static_cast<uint32_t>(local.tm_yday) + 1UL;
+}
+
+bool validTime(const char* value, int& minuteOfDay) {
+  if (!value || strlen(value) != 5 || value[2] != ':') return false;
+  if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
+      value[3] < '0' || value[3] > '5' || value[4] < '0' || value[4] > '9') return false;
+  const int hour = (value[0] - '0') * 10 + value[1] - '0';
+  if (hour >= 24) return false;
+  minuteOfDay = hour * 60 + (value[3] - '0') * 10 + value[4] - '0';
+  return true;
+}
+
+bool loadLastTriggeredDay() {
+  Preferences prefs;
+  if (!prefs.begin(ALARM_STATE_NAMESPACE, true)) return true;
+  lastTriggeredDay = prefs.getUInt(ALARM_STATE_KEY, 0);
+  prefs.end();
+  return true;
+}
+
+bool saveLastTriggeredDay(uint32_t value) {
+  Preferences prefs;
+  if (!prefs.begin(ALARM_STATE_NAMESPACE, false)) return false;
+  const size_t written = prefs.putUInt(ALARM_STATE_KEY, value);
+  prefs.end();
+  return written == sizeof(uint32_t);
+}
+
+void drive(bool on) {
+  if (!ready) return;
+  if (buzzerType == BuzzerType::Passive) {
+    ledcWriteTone(gpio, on ? toneHz : 0);
+  } else {
+    digitalWrite(gpio, on ? HIGH : LOW);
+  }
+}
+
+void startAlarm(uint32_t nowMs) {
+  sounding = true;
+  phaseOn = true;
+  startedAtMs = nowMs;
+  phaseAtMs = nowMs;
+  drive(true);
+  Serial.println("[alarm] local alarm started");
+}
+}  // namespace
+
+namespace Alarm {
+
+bool begin() {
+  ready = false;
+  sounding = false;
+  phaseOn = false;
+  const AlarmCfg& cfg = Config::ref().alarm;
+  if (!cfg.enabled) {
+    Serial.println("[alarm] disabled");
+    return true;
+  }
+  if (cfg.gpio < 0 || !GpioMap::isAllowed(cfg.gpio)) {
+    Serial.println("[alarm] invalid buzzer GPIO; alarm remains disabled");
+    return false;
+  }
+
+  gpio = static_cast<uint8_t>(cfg.gpio);
+  buzzerType = cfg.buzzerType;
+  toneHz = cfg.toneHz;
+  durationSec = cfg.durationSec;
+
+  pinMode(gpio, OUTPUT);
+  digitalWrite(gpio, LOW);
+  if (buzzerType == BuzzerType::Passive && !ledcAttach(gpio, toneHz, 10)) {
+    Serial.printf("[alarm] LEDC attach failed on GPIO %u; alarm remains disabled\n", gpio);
+    pinMode(gpio, INPUT);
+    return false;
+  }
+  ready = true;
+  loadLastTriggeredDay();
+  Serial.printf("[alarm] ready gpio=%u type=%s time=%s days=0x%02X duration=%u s tone=%u Hz\n",
+                gpio, buzzerType == BuzzerType::Passive ? "passive" : "active",
+                cfg.time, cfg.daysMask, durationSec, toneHz);
+  return true;
+}
+
+void tick() {
+  if (!ready) return;
+  const uint32_t nowMs = millis();
+
+  if (sounding) {
+    if (nowMs - startedAtMs >= static_cast<uint32_t>(durationSec) * 1000UL) {
+      stop();
+      Serial.println("[alarm] duration complete");
+      return;
+    }
+    if (nowMs - phaseAtMs >= BEEP_PHASE_MS) {
+      phaseAtMs = nowMs;
+      phaseOn = !phaseOn;
+      drive(phaseOn);
+    }
+    return;
+  }
+
+  const time_t epoch = time(nullptr);
+  if (epoch < MIN_VALID_EPOCH) return;
+  tm local{};
+  if (!localtime_r(&epoch, &local)) return;
+
+  const AlarmCfg& cfg = Config::ref().alarm;
+  int targetMinute = 0;
+  if (!validTime(cfg.time, targetMinute)) return;
+  const int minuteOfDay = local.tm_hour * 60 + local.tm_min;
+  const uint32_t today = dayKey(local);
+  const uint8_t dayBit = static_cast<uint8_t>(1U << local.tm_wday);
+  if (minuteOfDay != targetMinute || (cfg.daysMask & dayBit) == 0 ||
+      today == lastTriggeredDay) return;
+
+  // Commit the day before sounding. A reboot during the alarm cannot replay it.
+  if (!saveLastTriggeredDay(today)) {
+    Serial.println("[alarm] cannot persist trigger day; alarm skipped to prevent duplicate firing");
+    return;
+  }
+  lastTriggeredDay = today;
+  startAlarm(nowMs);
+}
+
+void stop() {
+  if (ready) drive(false);
+  sounding = false;
+  phaseOn = false;
+}
+
+bool active() { return sounding; }
+bool enabled() { return ready; }
+
+}  // namespace Alarm
