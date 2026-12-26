@@ -1081,7 +1081,7 @@ pre {
             <label class="check"><input type="checkbox" id="alarmEn"> Enable local alarm</label>
             <div class="row3">
               <div>
-                <label for="alarmGpio">Buzzer GPIO</label>
+                <label for="alarmGpio">Buzzer GPIO (select an unused pin)</label>
                 <select id="alarmGpio" data-pin data-owner="alarmEn"></select>
               </div>
               <div>
@@ -1093,7 +1093,7 @@ pre {
               </div>
               <div>
                 <label for="alarmPattern">Beep pattern</label>
-                <select id="alarmPattern"><option value="0">Normal (500/500 ms)</option><option value="1">Rapid (150/150 ms)</option><option value="2">Long (1000/500 ms)</option></select>
+                <select id="alarmPattern"><option value="0">Normal (500/500 ms)</option><option value="1">Rapid (150/150 ms)</option><option value="2">Long (1000/500 ms)</option><option value="3">Retro 8-bit game melody (passive buzzer)</option></select>
               </div>
               <div>
                 <label for="alarmActiveHigh">Active buzzer level</label>
@@ -1118,7 +1118,7 @@ pre {
               <label class="check"><input type="checkbox" id="alarmDay5" checked> Friday</label>
               <label class="check"><input type="checkbox" id="alarmDay6" checked> Saturday</label>
             </div>
-            <p class="field-note">The alarm is local and does not use a phone. It only triggers when the ESP32 has valid network time; if NTP is unavailable at the scheduled minute, that day's alarm is skipped. Active buzzer: digital pulsing. Passive buzzer: PWM tone. Use a transistor/driver if the buzzer current exceeds the GPIO rating. Leave disabled until the buzzer is wired and its GPIO is selected.</p>
+            <p class="field-note">The buzzer GPIO uses the same available-pin list as relays, sensors, OLED and WS2812B. Pins already assigned to another enabled function are disabled; the firmware also rejects conflicts when saving. Retro 8-bit melody is an original game-style tune and requires a passive buzzer. Active buzzer supports the three beep patterns only. The alarm is local and requires valid network time; if NTP is unavailable at the scheduled minute, that day's alarm is skipped. Use a transistor/driver if buzzer current exceeds the GPIO rating.</p>
           </div>
 
           <div class="card">
