@@ -109,7 +109,7 @@ jobs:
 
       - name: Check MQTT command topics and rate limit
         run: python test/mqtt_command_regression.py
-
+\n      - name: Check OTA partition layout and rollback configuration\n        run: python test/ota_partition_regression.py\n
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
@@ -159,6 +159,7 @@ jobs:
           grep -qx 'CONFIG_MQTT_TRANSPORT_SSL=y' sdkconfig.esp32dev
           grep -qx 'CONFIG_MQTT_TRANSPORT_WEBSOCKET=y' sdkconfig.esp32dev
           grep -qx 'CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y' sdkconfig.esp32dev
+          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.esp32dev
 
       - name: Build compressed WebUI and LittleFS
         run: |
@@ -173,6 +174,14 @@ jobs:
           pio run -e esp32dev -t buildfs
           rm data/index.html.gz
 
+      - name: Verify OTA application slot capacity
+        run: |
+          set -eu
+          APP_SIZE="$(stat -c%s .pio/build/esp32dev/firmware.bin)"
+          OTA_SLOT_SIZE=$((0x180000))
+          echo "Firmware image: $APP_SIZE bytes; OTA slot: $OTA_SLOT_SIZE bytes"
+          test "$APP_SIZE" -le "$OTA_SLOT_SIZE"
+
       - name: Merge into one flash image (4 MB)
         run: |
           B=.pio/build/esp32dev
@@ -181,8 +190,28 @@ jobs:
             0x1000  $B/bootloader.bin \
             0x8000  $B/partitions.bin \
             0x40000 $B/firmware.bin \
-            0x300000 $B/littlefs.bin
+            0x340000 $B/littlefs.bin
           cp $B/firmware.bin firmware-app-only.bin
+          cp $B/bootloader.bin ota-bootloader.bin
+          cp $B/partitions.bin ota-partitions.bin
+          cp $B/firmware.bin ota-firmware.bin
+          cp $B/littlefs.bin ota-littlefs.bin
+          cat > ota-migration.txt <<'EOF'
+One-time migration to OTA partitions (4 MB ESP32)
+
+This migration changes the partition table and moves LittleFS from 0x300000 to
+0x340000. It is required once before WebUI OTA uploads can be used.
+
+Connect the ESP32 by USB, enter download mode, extract this artifact, then run
+the following command from the extracted directory:
+
+python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
+
+Change the serial port if needed. Do NOT run erase-flash. The command intentionally
+does not write the NVS region at 0x9000, so saved WiFi/MQTT/configuration data is
+preserved. After the device boots, future application-only updates can be uploaded
+from Config > System > Firmware update using firmware-app-only.bin.
+EOF
 
       - name: Prepare exact-build debug symbols and build manifest
         run: |
@@ -228,6 +257,19 @@ jobs:
           if-no-files-found: error
           retention-days: 90
           path: full-flash-4MB.bin
+
+      - name: Upload one-time OTA migration bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ota-migration-4MB
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            ota-bootloader.bin
+            ota-partitions.bin
+            ota-firmware.bin
+            ota-littlefs.bin
+            ota-migration.txt
 
       - name: Upload debug artifacts (ELF, map, app-only image)
         uses: actions/upload-artifact@v4
