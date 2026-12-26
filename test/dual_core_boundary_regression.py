@@ -7,15 +7,24 @@ required = [
     "xQueueOverwrite(sensorTelemetryQueue, &latest)",
     "xQueueReceive(sensorTelemetryQueue, &latest, 0)",
     "Mqtt::publishSensor(latest.temperature, latest.humidity, latest.hasHumidity)",
-    "Sensor::tick()",
-    "Mqtt::tick()",
+    "xTaskCreatePinnedToCore(",
+    '"sensor_acq"',
+    "SENSOR_TASK_CORE = 0",
+    "SENSOR_TASK_PRIORITY = 1",
+    "SENSOR_TASK_STACK_BYTES = 6144",
+    "if (safeMode || !sensorTelemetryQueue)",
+    "sensorTaskRunning = startSensorTask()",
+    "if (!sensorTaskRunning) measureTick(tickMetrics[5], [] { Sensor::tick(); });",
     "measureTick(tickMetrics[13], [] { flushSensorTelemetry(); })",
 ]
 for text in required:
     if text not in main:
-        raise SystemExit(f"Missing dual-core handoff invariant: {text}")
+        raise SystemExit(f"Missing sensor-task invariant: {text}")
 
-if "void flushSensorTelemetry()" not in main or "void onSensor(" not in main:
-    raise SystemExit("Sensor callback and loop-side telemetry consumer must both exist")
+task_start = main.index("void sensorAcquisitionTask(void*)")
+task_end = main.index("bool startSensorTask()", task_start)
+task_body = main[task_start:task_end]
+if "Sensor::tick();" not in task_body or "Mqtt::publishSensor" in task_body:
+    raise SystemExit("Sensor task must acquire only; MQTT publication stays in loop")
 
-print("Sensor-to-MQTT latest-value queue and loop ownership checks passed.")
+print("Core-0 sensor task, queue gate, loop fallback, and MQTT ownership checks passed.")
