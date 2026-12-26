@@ -365,6 +365,7 @@ bool bodyUsable(AsyncWebServerRequest* req, const RequestBody* body) {
 constexpr size_t STATUS_JSON_CAPACITY = 2048;
 
 String statusJson() {
+  const uint32_t statusStartedAtUs = micros();
   const AppConfig& cfg = Config::get();
   JsonDocument d;
   d["heapInternal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -374,7 +375,6 @@ String statusJson() {
   d["itagEnabled"] = cfg.itagEnabled;
   JsonObject led = d["ledClock"].to<JsonObject>();
   led["enabled"] = LedClock::enabled();
-  led["mode"] = LedClock::colorMode();
   int dashboardMode = 0;
   uint32_t dashboardColor = 0;
   uint8_t dashboardBrightness = 0;
@@ -388,8 +388,6 @@ String statusJson() {
   alarm["enabled"] = cfg.alarm.enabled && Alarm::enabled();
   alarm["active"] = Alarm::active();
   alarm["time"] = cfg.alarm.time;
-  led["color"] = LedClock::manualColor();
-  led["brightness"] = LedClock::brightness();
   led["effectiveBrightness"] = LedClock::effectiveBrightness();
   led["thermalEnabled"] = LedClock::thermalProtectionEnabled();
   led["thermalSensorReady"] = LedClock::thermalSensorReady();
@@ -442,6 +440,7 @@ String statusJson() {
 
   // Serialize into a fixed buffer. serializeJson(String) grows its string in steps, and each
   // step needs a larger contiguous block, which a fragmented heap cannot provide.
+  d["statusBuildUs"] = micros() - statusStartedAtUs;
   static char out[STATUS_JSON_CAPACITY];
   if (d.overflowed()) return String("{\"error\":\"status too large\"}");
   const size_t written = serializeJson(d, out, sizeof(out));
