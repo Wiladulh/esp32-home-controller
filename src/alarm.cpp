@@ -1,6 +1,7 @@
 #include "alarm.h"
 
 #include <Arduino.h>
+#include <atomic>
 #include <Preferences.h>
 #include <cstring>
 #include <time.h>
@@ -15,8 +16,9 @@ constexpr char ALARM_STATE_NAMESPACE[] = "alarmstate";
 constexpr char ALARM_STATE_KEY[] = "lastday";
 constexpr uint32_t BEEP_PHASE_MS = 500;
 
-bool ready = false;
-bool sounding = false;
+std::atomic<bool> ready{false};
+std::atomic<bool> sounding{false};
+std::atomic<bool> stopRequested{false};
 bool phaseOn = false;
 uint8_t gpio = 0;
 BuzzerType buzzerType = BuzzerType::Active;
@@ -58,12 +60,18 @@ bool saveLastTriggeredDay(uint32_t value) {
 }
 
 void drive(bool on) {
-  if (!ready) return;
+  if (!ready.load(std::memory_order_acquire)) return;
   if (buzzerType == BuzzerType::Passive) {
     ledcWriteTone(gpio, on ? toneHz : 0);
   } else {
     digitalWrite(gpio, (on == activeHigh) ? HIGH : LOW);
   }
+}
+
+void stopAlarmNow() {
+  if (ready.load(std::memory_order_acquire)) drive(false);
+  sounding.store(false, std::memory_order_release);
+  phaseOn = false;
 }
 
 void startAlarm(uint32_t nowMs) {
@@ -114,12 +122,17 @@ bool begin() {
 }
 
 void tick() {
-  if (!ready) return;
+  if (!ready.load(std::memory_order_acquire)) return;
   const uint32_t nowMs = millis();
+  if (stopRequested.exchange(false, std::memory_order_acq_rel)) {
+    stopAlarmNow();
+    Serial.println("[alarm] stopped from WebUI");
+    return;
+  }
 
-  if (sounding) {
+  if (sounding.load(std::memory_order_acquire)) {
     if (nowMs - startedAtMs >= static_cast<uint32_t>(durationSec) * 1000UL) {
-      stop();
+      stopAlarmNow();
       Serial.println("[alarm] duration complete");
       return;
     }
@@ -154,12 +167,10 @@ void tick() {
 }
 
 void stop() {
-  if (ready) drive(false);
-  sounding = false;
-  phaseOn = false;
+  stopRequested.store(true, std::memory_order_release);
 }
 
-bool active() { return sounding; }
-bool enabled() { return ready; }
+bool active() { return sounding.load(std::memory_order_acquire); }
+bool enabled() { return ready.load(std::memory_order_acquire); }
 
 }  // namespace Alarm
