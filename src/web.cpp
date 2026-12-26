@@ -266,7 +266,8 @@ void finishConfigResponse(uint32_t generation) {
 bool queueConfigSave(const RequestBody* body) {
   if (!configJobMutex || !body) return false;
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
-  if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing) {
+  if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing ||
+      (configJob.state == ConfigJobState::Succeeded && configJob.restartNeeded)) {
     xSemaphoreGive(configJobMutex);
     return false;
   }
@@ -284,7 +285,7 @@ bool queueFactoryReset() {
   if (!configJobMutex) return false;
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
   if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing ||
-      configJob.state == ConfigJobState::Succeeded) {
+      (configJob.state == ConfigJobState::Succeeded && configJob.restartNeeded)) {
     xSemaphoreGive(configJobMutex);
     return false;
   }
