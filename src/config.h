@@ -99,7 +99,7 @@ struct OledCfg {
 
 enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
 enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
-enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1 };
+enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1, SmoothGradient = 2 };
 enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
 
 struct LedClockCfg {
@@ -122,6 +122,7 @@ struct LedClockCfg {
   uint8_t scheduledBrightnessPercent = 50;
   bool thermalProtectionEnabled = false;
   uint16_t autoColorIntervalSec = 30;
+  uint8_t smoothGradientSpeed = 5;  // 1 = slowest, 10 = fastest
 };
 
 struct AppConfig {
