@@ -14,7 +14,11 @@ int main() {
   if (AlarmLogic::matchesMinute(420, 420, 0x01, 1)) return 9;
   if (!AlarmLogic::shouldTriggerToday(2026360, 2026359)) return 10;
   if (AlarmLogic::shouldTriggerToday(2026360, 2026360)) return 11;
-  if (AlarmLogic::shouldTriggerToday(0, 2026359)) return 12;
+  if (AlarmLogic::phaseDurationMs(0, true) != 500) return 12;
+  if (AlarmLogic::phaseDurationMs(1, false) != 150) return 13;
+  if (AlarmLogic::phaseDurationMs(2, true) != 1000) return 14;
+  if (AlarmLogic::phaseDurationMs(2, false) != 500) return 15;
+  if (AlarmLogic::shouldTriggerToday(0, 2026359)) return 16;
   std::cout << "Local alarm schedule tests passed\n";
   return 0;
 }
