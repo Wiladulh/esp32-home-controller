@@ -821,7 +821,7 @@ pre {
                 <select id="sensGpio" data-pin data-owner="sensor"></select>
               </div>
               <div>
-                <label for="sensInt">Read every (seconds)</label>
+                <label for="sensInt">Read every (seconds; DHT11 fixed at 5)</label>
                 <input id="sensInt" type="number" min="5" max="3600">
               </div>
             </div>
@@ -1453,6 +1453,14 @@ pre {
     return cb ? cb.checked : true;
   }
 
+  function refreshSensorIntervalControl() {
+    const dht11 = Number($("#sensType").value) === 3;
+    const interval = $("#sensInt");
+    if (dht11) interval.value = "5";
+    interval.disabled = dht11;
+    interval.title = dht11 ? "DHT11 is read every 5 seconds." : "";
+  }
+
   function refreshTemperatureControls() {
     const maxSpeed = Number($("#fanMax").value) || 3;
     for (let speed = 1; speed <= 3; speed++) {
@@ -1487,6 +1495,7 @@ pre {
   }
 
   function refreshPinOptions() {
+    refreshSensorIntervalControl();
     refreshTemperatureControls();
     refreshLedConfigFields();
     for (let n = 1; n <= 8; n++) {
