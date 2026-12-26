@@ -50,6 +50,20 @@ jobs:
             -o /tmp/led-clock-logic
           /tmp/led-clock-logic
 
+      - name: Test smooth gradient timing (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/led_gradient_logic.cpp \
+            -o /tmp/led-gradient-logic
+          /tmp/led-gradient-logic
+
+      - name: Test local alarm schedule (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/alarm_logic.cpp \
+            -o /tmp/alarm-logic
+          /tmp/alarm-logic
+
       - name: Test NTC thermistor conversion (host)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
@@ -67,6 +81,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Check local alarm and smooth gradient integration
+        run: python test/feature_integration_regression.py
 
       - name: Check inline WebUI JavaScript syntax
         run: |
@@ -130,6 +147,8 @@ jobs:
 
       - name: Cache PlatformIO packages
         uses: Wiladulh/github-actions-library/actions/platformio@v1
+        with:
+          cache-version: ${{ hashFiles('sdkconfig.custom', 'partitions.csv') }}
 
       - name: Install PlatformIO and esptool
         run: |
