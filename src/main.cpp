@@ -56,6 +56,17 @@ struct SensorTelemetry {
   bool hasHumidity = false;
 };
 QueueHandle_t sensorTelemetryQueue = nullptr;
+TaskHandle_t sensorTaskHandle = nullptr;
+bool sensorTaskRunning = false;
+constexpr uint32_t SENSOR_TASK_STACK_BYTES = 6144;
+constexpr UBaseType_t SENSOR_TASK_PRIORITY = 1;
+constexpr BaseType_t SENSOR_TASK_CORE = 0;
+constexpr uint32_t SENSOR_TASK_PERIOD_MS = 10;
+portMUX_TYPE sensorTaskMetricMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t sensorTaskMaxUs = 0;
+uint64_t sensorTaskTotalUs = 0;
+uint32_t sensorTaskSamples = 0;
+volatile int8_t sensorTaskCore = -1;
 
 struct TickMetric {
   const char* name;
@@ -173,6 +184,41 @@ void onSensor(float t, float h, bool hasH) {
   latest.humidity = h;
   latest.hasHumidity = hasH;
   xQueueOverwrite(sensorTelemetryQueue, &latest);
+}
+
+void sensorAcquisitionTask(void*) {
+  sensorTaskCore = static_cast<int8_t>(xPortGetCoreID());
+  for (;;) {
+    const uint32_t started = micros();
+    Sensor::tick();
+    const uint32_t elapsed = micros() - started;
+    portENTER_CRITICAL(&sensorTaskMetricMux);
+    if (elapsed > sensorTaskMaxUs) sensorTaskMaxUs = elapsed;
+    sensorTaskTotalUs += elapsed;
+    ++sensorTaskSamples;
+    portEXIT_CRITICAL(&sensorTaskMetricMux);
+    vTaskDelay(pdMS_TO_TICKS(SENSOR_TASK_PERIOD_MS));
+  }
+}
+
+bool startSensorTask() {
+  if (safeMode || !sensorTelemetryQueue) {
+    Serial.println("[sensor-task] not started; safe mode or telemetry mailbox unavailable");
+    return false;
+  }
+  const BaseType_t created = xTaskCreatePinnedToCore(
+      sensorAcquisitionTask, "sensor_acq", SENSOR_TASK_STACK_BYTES, nullptr,
+      SENSOR_TASK_PRIORITY, &sensorTaskHandle, SENSOR_TASK_CORE);
+  if (created != pdPASS || !sensorTaskHandle) {
+    sensorTaskHandle = nullptr;
+    Serial.println("[sensor-task] creation failed; Sensor::tick() remains on loop task");
+    return false;
+  }
+  Serial.printf("[sensor-task] started core=%d priority=%u stack=%u bytes period=%u ms\n",
+                SENSOR_TASK_CORE, static_cast<unsigned>(SENSOR_TASK_PRIORITY),
+                static_cast<unsigned>(SENSOR_TASK_STACK_BYTES),
+                static_cast<unsigned>(SENSOR_TASK_PERIOD_MS));
+  return true;
 }
 
 void flushSensorTelemetry() {
@@ -362,6 +408,7 @@ void setup() {
   Relay::onChange(onRelayChange);
   Fan::onChange(onFanChange);
   Sensor::onReading(onSensor);
+  sensorTaskRunning = startSensorTask();
 
   if (Config::get().pin[0] && strcmp(Config::get().pin, "123456") == 0) {
     Serial.println("WARNING: default WebUI PIN 123456 is still in use. Change it in Settings.");
@@ -402,8 +449,26 @@ static void logDiagnostics() {
                 rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                 Mqtt::connected() ? 1 : 0);
-  Serial.printf("[diag] stack_free loop=%u async_tcp=%u loop_core=%d\n",
-                (unsigned)loopStackFree, (unsigned)asyncStackFree, xPortGetCoreID());
+  const uint32_t sensorStackFree = sensorTaskHandle
+      ? uxTaskGetStackHighWaterMark(sensorTaskHandle) * sizeof(StackType_t) : 0;
+  Serial.printf("[diag] stack_free loop=%u async_tcp=%u sensor_task=%u loop_core=%d sensor_core=%d\n",
+                (unsigned)loopStackFree, (unsigned)asyncStackFree,
+                (unsigned)sensorStackFree, xPortGetCoreID(), (int)sensorTaskCore);
+  uint32_t sensorMaxUs = 0, sensorSamples = 0;
+  uint64_t sensorTotalUs = 0;
+  portENTER_CRITICAL(&sensorTaskMetricMux);
+  sensorMaxUs = sensorTaskMaxUs;
+  sensorTotalUs = sensorTaskTotalUs;
+  sensorSamples = sensorTaskSamples;
+  sensorTaskMaxUs = 0;
+  sensorTaskTotalUs = 0;
+  sensorTaskSamples = 0;
+  portEXIT_CRITICAL(&sensorTaskMetricMux);
+  if (sensorSamples) {
+    Serial.printf("[diag] sensor_task_tick avg_us=%u max_us=%u samples=%u\n",
+                  (unsigned)(sensorTotalUs / sensorSamples),
+                  (unsigned)sensorMaxUs, (unsigned)sensorSamples);
+  }
   for (auto& metric : tickMetrics) {
     if (metric.samples) {
       Serial.printf("[diag] tick=%s avg_us=%u max_us=%u samples=%u\n",
@@ -425,7 +490,7 @@ void loop() {
   if (!safeMode) {
     measureTick(tickMetrics[3], [] { Relay::tick(); });
     measureTick(tickMetrics[4], [] { Fan::tick(); });
-    measureTick(tickMetrics[5], [] { Sensor::tick(); });
+    if (!sensorTaskRunning) measureTick(tickMetrics[5], [] { Sensor::tick(); });
     measureTick(tickMetrics[6], [] { ITag::tick(); });
     measureTick(tickMetrics[7], [] { TemperatureFan::tick(); });
     measureTick(tickMetrics[8], [] { Presence::tick(); });
