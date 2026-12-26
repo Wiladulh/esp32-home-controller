@@ -293,6 +293,7 @@ bool queueFactoryReset() {
   configJob.body[0] = '\0';
   configJob.error[0] = '\0';
   configJob.verified = false;
+  configJob.restartNeeded = false;
   configJob.state = ConfigJobState::Queued;
   xSemaphoreGive(configJobMutex);
   return true;
