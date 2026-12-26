@@ -33,6 +33,16 @@ assert 'alarm["daysMask"]' in config and 'out.alarm.daysMask' in config
 assert 'alarm["pattern"]' in config and "AlarmPattern" in config_header
 assert "AlarmLogic::phaseDurationMs(pattern, phaseOn)" in alarm
 assert "alarmPattern" in html
+assert "Retro 8-bit game melody (passive buzzer)" in html
+assert "retro 8-bit melody requires a passive buzzer" in config
+assert "alarmPattern" in html and "num(\"alarmPattern\") === 3" in html
+assert "AlarmPattern::Retro8Bit" in alarm and "driveTone" in alarm
+assert "RETRO_MELODY_COUNT" in alarm_logic and "retroMelodyNote" in alarm_logic
+assert "original retro-game fanfare" in alarm_logic
+assert 'select id="alarmGpio" data-pin data-owner="alarmEn"' in html
+assert "Local alarm buzzer" in gpio and 'claim(used, cfg.alarm.gpio' in gpio
+assert "const pinSels = Array.from(document.querySelectorAll(\"select[data-pin]\"))" in html
+assert "opt.disabled = !((selIsPir && isPirOnly(others))" in html
 assert "SmoothGradient = 2" in config_header
 assert "LedGradientLogic::hueAt" in led and ">= 40U" in led
 assert "smoothGradientSpeed" in config and "hasGradientSpeed" in led
