@@ -64,6 +64,13 @@ jobs:
             -o /tmp/alarm-logic
           /tmp/alarm-logic
 
+      - name: Test configuration validation boundaries (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/config_validation_logic.cpp \
+            -o /tmp/config-validation-logic
+          /tmp/config-validation-logic
+
       - name: Test NTC thermistor conversion (host)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
