@@ -1,4 +1,5 @@
 #include "fan.h"
+#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/queue.h>
@@ -14,8 +15,10 @@ enum class FanCommandType : uint8_t { SetSpeed, SetSpeedIfCurrent, ResumeAuto };
 struct FanCommand { FanCommandType type; uint8_t first; uint8_t second; };
 
 bool enabled = false;
+std::atomic<bool> fanEnabled{false};
 uint8_t speed = 0;
 uint8_t maxSpd = 3;
+std::atomic<uint8_t> fanMaxSpeed{3};
 int8_t pins[FAN_MAX_SPEEDS] = {-1, -1, -1};
 bool activeHigh = true;
 bool manualOverrideActive = false;
@@ -74,6 +77,8 @@ void begin() {
   const FanCfg& f = cfg.fan;
   enabled = f.enabled;
   maxSpd = f.maxSpeed;
+  fanEnabled.store(enabled, std::memory_order_release);
+  fanMaxSpeed.store(maxSpd, std::memory_order_release);
   activeHigh = f.activeHigh;
   for (uint8_t i = 0; i < FAN_MAX_SPEEDS; i++) {
     pins[i] = enabled ? f.speedGpio[i] : -1;
@@ -127,19 +132,21 @@ void tick() {
 }
 
 bool requestSpeed(uint8_t target) {
-  if (!commandQueue || !isEnabled() || target > maxSpeed()) return false;
+  if (!commandQueue || !fanEnabled.load(std::memory_order_acquire) ||
+      target > fanMaxSpeed.load(std::memory_order_acquire)) return false;
   const FanCommand command{FanCommandType::SetSpeed, target, 0};
   return xQueueSend(commandQueue, &command, 0) == pdTRUE;
 }
 
 bool requestSpeedIfCurrent(uint8_t expectedSpeed, uint8_t targetSpeed) {
-  if (!commandQueue || !isEnabled() || targetSpeed > maxSpeed()) return false;
+  if (!commandQueue || !fanEnabled.load(std::memory_order_acquire) ||
+      targetSpeed > fanMaxSpeed.load(std::memory_order_acquire)) return false;
   const FanCommand command{FanCommandType::SetSpeedIfCurrent, expectedSpeed, targetSpeed};
   return xQueueSend(commandQueue, &command, 0) == pdTRUE;
 }
 
 bool requestResumeAuto() {
-  if (!commandQueue || !isEnabled()) return false;
+  if (!commandQueue || !fanEnabled.load(std::memory_order_acquire)) return false;
   const FanCommand command{FanCommandType::ResumeAuto, 0, 0};
   return xQueueSend(commandQueue, &command, 0) == pdTRUE;
 }
@@ -223,18 +230,10 @@ bool setAutoSpeedStep(uint8_t target) {
   return accepted;
 }
 uint8_t maxSpeed() {
-  if (!stateMutex) return 0;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const uint8_t value = maxSpd;
-  xSemaphoreGive(stateMutex);
-  return value;
+  return fanMaxSpeed.load(std::memory_order_acquire);
 }
 bool isEnabled() {
-  if (!stateMutex) return false;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const bool value = enabled;
-  xSemaphoreGive(stateMutex);
-  return value;
+  return fanEnabled.load(std::memory_order_acquire);
 }
 void onChange(ChangeCb cb) {
   if (!stateMutex) return;
