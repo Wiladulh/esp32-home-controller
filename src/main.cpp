@@ -26,6 +26,7 @@
 #include "oled_clock.h"
 #include "led_clock.h"
 #include "ota.h"
+#include "alarm.h"
 #include <freertos/task.h>
 #include <freertos/queue.h>
 
@@ -78,7 +79,7 @@ struct TickMetric {
 TickMetric tickMetrics[] = {
     {"factory_reset"}, {"network"}, {"mqtt"}, {"relay"}, {"fan"},
     {"sensor"}, {"itag"}, {"temperature_fan"}, {"presence"},
-    {"schedule"}, {"web"}, {"oled"}, {"led"}, {"sensor_mqtt"}};
+    {"schedule"}, {"alarm"}, {"web"}, {"oled"}, {"led"}, {"sensor_mqtt"}};
 
 template <typename Fn>
 void measureTick(TickMetric& metric, Fn&& fn) {
@@ -388,6 +389,7 @@ void setup() {
     TemperatureFan::begin();
     Presence::begin();
     Schedule::begin();
+    Alarm::begin();
     ITag::begin(onClicks);
   }
 
@@ -495,11 +497,12 @@ void loop() {
     measureTick(tickMetrics[7], [] { TemperatureFan::tick(); });
     measureTick(tickMetrics[8], [] { Presence::tick(); });
     measureTick(tickMetrics[9], [] { Schedule::tick(); });
+    measureTick(tickMetrics[10], [] { Alarm::tick(); });
   }
-  measureTick(tickMetrics[10], [] { Web::tick(); });
-  measureTick(tickMetrics[11], [] { OledClock::tick(); });
-  measureTick(tickMetrics[12], [] { LedClock::tick(); });
-  measureTick(tickMetrics[13], [] { flushSensorTelemetry(); });
+  measureTick(tickMetrics[11], [] { Web::tick(); });
+  measureTick(tickMetrics[12], [] { OledClock::tick(); });
+  measureTick(tickMetrics[13], [] { LedClock::tick(); });
+  measureTick(tickMetrics[14], [] { flushSensorTelemetry(); });
 
   if (otaVerificationPending &&
       static_cast<int32_t>(millis() - otaVerificationAtMs) >= 0) {
