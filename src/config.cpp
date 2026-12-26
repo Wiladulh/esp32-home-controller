@@ -976,7 +976,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.alarm.durationSec = alarm["durationSec"] | out.alarm.durationSec;
     out.alarm.toneHz = alarm["toneHz"] | out.alarm.toneHz;
   }
-  }
 
   // Migrate legacy configurations that used the room DS18B20 for LED cutoff.
   // New configurations keep the two sensor roles fully independent.
