@@ -148,6 +148,10 @@ Alternatif: tombol **Factory reset** di tab Config (perlu PIN).
 - **LED Clock** (opsional, default OFF): matriks WS2812B dengan tampilan HH:MM saja, titik dua merah berkedip, brightness minimum 5%, thermal cutoff 75°C, mode Manual/Automatic/Smooth Gradient, dan kecepatan gradasi 1–10. Smooth Gradient bergerak kontinu; mode Automatic lama tetap berupa pergantian warna diskret. Pengaturan dashboard tersimpan otomatis setelah 5 detik tanpa perubahan. Batas 256 LED; gunakan catu daya 5 V eksternal yang sesuai dan ground bersama ESP32.
 - **Config** (PIN 6 digit): semua pengaturan, termasuk mapping GPIO, WiFi, password AP, MQTT, iTag, sensor, PIN, dan factory reset.
 
+## Runtime task and GPIO ownership
+
+Sensor acquisition runs on a low-priority Core 0 task and transfers the latest reading through a one-entry overwrite queue. MQTT sensor publication stays in the loop. WebUI/MQTT relay commands enter a bounded 16-entry queue (up to 8 applied per loop iteration); fan commands enter an 8-entry queue (up to 4 applied per iteration). Async callbacks use zero-wait enqueue operations and never write relay/fan GPIO directly. Queue-full requests are rejected. Relay/fan direct setters, scheduler/PIR actions, iTag click handling, alarm output, displays, and NVS writes remain loop-owned.
+
 ## WebUI performance
 
 WebUI tidak lagi bergantung pada Google Fonts/CDN. `index.html` dikirim dengan gzip bila browser mendukungnya, memakai header `Vary: Accept-Encoding` dan `Cache-Control: public, max-age=60` untuk warm-load singkat. Dashboard menampilkan round-trip status/config API; payload status juga menyertakan waktu build JSON server-side. Angka aktual bergantung pada WiFi, browser, TLS/MQTT load, dan kondisi heap perangkat.
