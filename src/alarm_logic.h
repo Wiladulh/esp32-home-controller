@@ -19,6 +19,12 @@ inline bool matchesMinute(int currentMinute, int targetMinute,
          currentMinute == targetMinute && dayEnabled(daysMask, weekday);
 }
 
+inline uint16_t phaseDurationMs(uint8_t pattern, bool phaseOn) {
+  if (pattern == 1) return 150;
+  if (pattern == 2) return phaseOn ? 1000 : 500;
+  return 500;
+}
+
 inline bool shouldTriggerToday(uint32_t today, uint32_t lastTriggeredDay) {
   return today != 0 && today != lastTriggeredDay;
 }
