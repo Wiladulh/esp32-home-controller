@@ -6,7 +6,7 @@ The Arduino `loop()` remains the single owner of control-plane work. AsyncTCP is
 
 The sensor acquisition task is now pinned to Core 0 at priority 1 with a 6144-byte stack and a 10 ms cooperative period. The main loop stays on Core 1 as configured for Arduino/AsyncTCP. These are conservative initial settings, not proven optimal values; validate stack high-water mark, execution time, watchdog behavior, and Wi-Fi stability on the physical board.
 
-## Proposed ownership
+## Active task ownership
 
 ### Core 1 — control and service loop
 
@@ -21,7 +21,7 @@ Keep these operations in the existing loop initially:
 
 The loop remains the sole application owner for relay/fan GPIO and display peripherals. Do not move NVS writes into a new task.
 
-### Candidate background task — sensor acquisition
+### Core 0 — sensor acquisition task
 
 The first candidate for a dedicated task is `Sensor::tick()`. It owns the DHT/DS18B20/NTC driver instances and sensor scheduling. It must not call MQTT, WebUI, relay, fan, display, or NVS APIs directly.
 
@@ -39,16 +39,16 @@ The Sensor module already protects shared reading state with its mutex. Its publ
 
 ## Runtime measurements
 
-The loop records average and maximum execution time for each module `tick()`, plus the loop task's core ID and stack high-water mark. The AsyncTCP stack high-water mark is also retained.
+The loop records average and maximum execution time for its modules. The sensor task has separate average/maximum `Sensor::tick()` timing, its core ID, and its stack high-water mark; the loop and AsyncTCP stack high-water marks are also retained.
 
 Collect measurements on the physical board with normal Wi-Fi/MQTT traffic, WebUI polling/configuration saves, active sensor reads, and installed displays enabled. Use those results to choose task stack size, priority, and core affinity. The current diagnostics do not report per-core idle percentage or full CPU utilization.
 
-## Conditions before creating the task
+## Runtime validation requirements
 
-1. Verify the telemetry queue is allocated; otherwise keep the current loop-only sensor path.
-2. Create exactly one sensor acquisition task; never call `Sensor::tick()` from both task contexts.
-3. Keep sensor driver instances and scheduling state owned by that task.
+1. Confirm exactly one execution context calls `Sensor::tick()`; the loop fallback is active only when task creation fails.
+2. Confirm the telemetry queue exists before task creation; queue-allocation failure keeps sensor acquisition on the loop.
+3. Keep sensor driver instances and scheduling state exclusively owned by the Core 0 task.
 4. Keep MQTT publication in the loop through the queue consumer.
 5. Keep relay/fan GPIO, displays, and NVS writes in the loop.
 6. Measure stack high-water mark and task runtime under worst-case Wi-Fi/TLS and sensor load.
-7. Confirm task stack high-water mark, tick duration, watchdog behavior, stale sensor handling, and queue overwrite semantics on hardware. If task creation fails, the main loop retains the sensor tick fallback.
+7. Confirm watchdog behavior, stale sensor handling, queue overwrite semantics, and Wi-Fi stability on hardware before treating the migration as validated.
