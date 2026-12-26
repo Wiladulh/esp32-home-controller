@@ -174,7 +174,7 @@ Di aplikasi Android (mqtt), aktifkan TLS/SSL dan WebSocket.
 
 ## Alarm buzzer lokal
 
-Alarm dijalankan sepenuhnya oleh ESP32 dan dikonfigurasi pada Config → System. Atur GPIO buzzer, jenis active/passive, polaritas active buzzer, waktu WIB, hari, durasi, dan frekuensi untuk buzzer passive. Alarm default nonaktif dan tidak mengklaim GPIO apa pun sampai Anda mengaktifkannya dan memilih pin.
+Alarm dijalankan sepenuhnya oleh ESP32 dan dikonfigurasi pada Config → System. Atur GPIO buzzer, jenis active/passive, polaritas active buzzer, pola normal/rapid/long, waktu WIB, hari, durasi, dan frekuensi untuk buzzer passive. Alarm default nonaktif dan tidak mengklaim GPIO apa pun sampai Anda mengaktifkannya dan memilih pin.
 
 Alarm hanya berjalan setelah waktu sistem valid dari NTP. Jika NTP belum valid pada menit alarm, alarm hari itu dilewati; firmware tidak menebak waktu atau menjalankan alarm susulan. Alarm berbunyi berpola 500 ms ON / 500 ms OFF dan berhenti otomatis setelah durasi yang ditentukan, atau dapat dihentikan dari Dashboard. Hari pemicu disimpan di NVS agar restart tidak memicu alarm yang sama dua kali pada hari yang sama. Gunakan transistor/driver eksternal bila arus buzzer melebihi kemampuan GPIO 3,3 V.
 
