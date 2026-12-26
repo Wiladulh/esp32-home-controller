@@ -350,7 +350,7 @@ void setup() {
   otaBootHealthy = filesystemReady && webStarted && !Config::loadFailed();
   otaVerificationAtMs = millis() + 15000;
   if (otaVerificationPending) {
-    Serial.printf("[ota] pending image verification; startup check in 15 seconds (healthy=%d)\\n",
+    Serial.printf("[ota] pending image verification; startup check in 15 seconds (healthy=%d)\n",
                   otaBootHealthy ? 1 : 0);
   }
 }
@@ -372,11 +372,11 @@ static void logDiagnostics() {
                 rssi, ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                 Mqtt::connected() ? 1 : 0);
-  Serial.printf("[diag] stack_free loop=%u async_tcp=%u loop_core=%d\\n",
+  Serial.printf("[diag] stack_free loop=%u async_tcp=%u loop_core=%d\n",
                 (unsigned)loopStackFree, (unsigned)asyncStackFree, xPortGetCoreID());
   for (auto& metric : tickMetrics) {
     if (metric.samples) {
-      Serial.printf("[diag] tick=%s avg_us=%u max_us=%u samples=%u\\n",
+      Serial.printf("[diag] tick=%s avg_us=%u max_us=%u samples=%u\n",
                     metric.name, (unsigned)(metric.totalUs / metric.samples),
                     (unsigned)metric.maxUs, (unsigned)metric.samples);
     }
