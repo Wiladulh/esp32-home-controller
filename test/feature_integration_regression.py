@@ -1,0 +1,43 @@
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+alarm = (root / "src" / "alarm.cpp").read_text(encoding="utf-8")
+alarm_header = (root / "src" / "alarm.h").read_text(encoding="utf-8")
+alarm_logic = (root / "src" / "alarm_logic.h").read_text(encoding="utf-8")
+config = (root / "src" / "config.cpp").read_text(encoding="utf-8")
+config_header = (root / "src" / "config.h").read_text(encoding="utf-8")
+gpio = (root / "src" / "gpio_map.cpp").read_text(encoding="utf-8")
+main = (root / "src" / "main.cpp").read_text(encoding="utf-8")
+web = (root / "src" / "web.cpp").read_text(encoding="utf-8")
+html = (root / "data" / "index.html").read_text(encoding="utf-8")
+led = (root / "src" / "led_clock.cpp").read_text(encoding="utf-8")
+led_header = (root / "src" / "led_clock.h").read_text(encoding="utf-8")
+gradient_logic = (root / "src" / "led_gradient_logic.h").read_text(encoding="utf-8")
+relay = (root / "src" / "relay.cpp").read_text(encoding="utf-8")
+
+assert "if (epoch < MIN_VALID_EPOCH) return;" in alarm
+assert "AlarmLogic::matchesMinute" in alarm and "AlarmLogic::shouldTriggerToday" in alarm
+assert "saveLastTriggeredDay(today)" in alarm and "startAlarm(nowMs)" in alarm
+assert "ledcAttach(gpio, toneHz, 10)" in alarm and "ledcWriteTone(gpio" in alarm
+assert "digitalWrite(gpio, (on == activeHigh)" in alarm
+assert "void stop()" in alarm_header and "bool active()" in alarm_header
+assert "alarmstate" in alarm and "lastday" in alarm
+assert "Local alarm" in gpio and "cfg.alarm.gpio" in gpio
+assert "Alarm::begin();" in main and "Alarm::tick();" in main
+assert 'server.on("/api/alarm/stop", HTTP_POST' in web
+assert "alarm[\\"active\\"]" in web
+assert "alarmStopBtn" in html and "alarmTime" in html and "alarmGpio" in html
+assert "if NTP is unavailable at the scheduled minute, that day's alarm is skipped" in html
+assert "struct AlarmCfg" in config_header and "AlarmCfg alarm" in config_header
+assert 'alarm["daysMask"]' in config and 'out.alarm.daysMask' in config
+assert "SmoothGradient = 2" in config_header
+assert "LedGradientLogic::hueAt" in led and ">= 40U" in led
+assert "smoothGradientSpeed" in config and "hasGradientSpeed" in led
+assert "ledDashGradientSpeed" in html and "ledGradientSpeed" in html
+assert "cycleDurationMs" in gradient_logic
+cutoff = relay.split("const bool clearAtDailyCutoff", 1)[1].split("if (restoreCallback)", 1)[0]
+assert "stateWritePending = true;" in cutoff
+assert "clearPersistedRelayState()" not in cutoff, "cutoff must not delete old NVS before writing the replacement snapshot"
+assert "fonts.googleapis.com" not in html and "fonts.gstatic.com" not in html
+
+print("PASS local alarm, smooth gradient, relay cutoff persistence, and WebUI integration guards")
