@@ -102,6 +102,7 @@ enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2,
 enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1, SmoothGradient = 2 };
 enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
 enum class BuzzerType : uint8_t { Active = 0, Passive = 1 };
+enum class AlarmPattern : uint8_t { Normal = 0, Rapid = 1, Long = 2 };
 
 struct LedClockCfg {
   bool enabled = false;
@@ -130,6 +131,7 @@ struct AlarmCfg {
   bool enabled = false;
   int8_t gpio = -1;
   BuzzerType buzzerType = BuzzerType::Active;
+  AlarmPattern pattern = AlarmPattern::Normal;
   bool activeHigh = true;
   char time[6] = "07:00";
   uint8_t daysMask = 0x7F;  // bit 0 = Sunday ... bit 6 = Saturday
