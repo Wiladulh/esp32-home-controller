@@ -1092,6 +1092,10 @@ pre {
                 </select>
               </div>
               <div>
+                <label for="alarmPattern">Beep pattern</label>
+                <select id="alarmPattern"><option value="0">Normal (500/500 ms)</option><option value="1">Rapid (150/150 ms)</option><option value="2">Long (1000/500 ms)</option></select>
+              </div>
+              <div>
                 <label for="alarmActiveHigh">Active buzzer level</label>
                 <select id="alarmActiveHigh"><option value="1">Active HIGH</option><option value="0">Active LOW</option></select>
               </div>
@@ -1753,6 +1757,7 @@ pre {
     setChk("alarmEn", alarm.enabled ?? false);
     setSel("alarmGpio", alarm.gpio ?? -1);
     setVal("alarmType", alarm.buzzerType ?? 0);
+    setVal("alarmPattern", alarm.pattern ?? 0);
     setVal("alarmActiveHigh", alarm.activeHigh === false ? 0 : 1);
     setVal("alarmTime", alarm.time ?? "07:00");
     setVal("alarmDuration", alarm.durationSec ?? 30);
@@ -1971,6 +1976,7 @@ pre {
         enabled: ck("alarmEn"),
         gpio: num("alarmGpio"),
         buzzerType: num("alarmType"),
+        pattern: num("alarmPattern"),
         activeHigh: num("alarmActiveHigh") === 1,
         time: v("alarmTime"),
         daysMask: [0, 1, 2, 3, 4, 5, 6].reduce((mask, day) => mask | (ck("alarmDay" + day) ? (1 << day) : 0), 0),
