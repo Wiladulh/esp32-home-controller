@@ -28,6 +28,7 @@ uint16_t durationSec = 30;
 uint32_t startedAtMs = 0;
 uint32_t phaseAtMs = 0;
 uint32_t lastTriggeredDay = 0;
+uint32_t lastAttemptDay = 0;
 
 uint32_t dayKey(const tm& local) {
   return static_cast<uint32_t>(local.tm_year + 1900) * 1000UL +
@@ -52,6 +53,7 @@ void loadLastTriggeredDay() {
 }
 
 void clearLastTriggeredDay() {
+  lastAttemptDay = 0;
   Preferences prefs;
   if (!prefs.begin(ALARM_STATE_NAMESPACE, false)) return;
   prefs.remove(ALARM_STATE_KEY);
@@ -163,8 +165,12 @@ void tick() {
   const int minuteOfDay = local.tm_hour * 60 + local.tm_min;
   const uint32_t today = dayKey(local);
   if (!AlarmLogic::matchesMinute(minuteOfDay, targetMinute, cfg.daysMask, local.tm_wday) ||
-      !AlarmLogic::shouldTriggerToday(today, lastTriggeredDay)) return;
+      !AlarmLogic::shouldTriggerToday(today, lastTriggeredDay) ||
+      today == lastAttemptDay) return;
 
+  // One NVS attempt per scheduled day prevents a failed write from hammering flash
+  // and serial output on every 5 ms loop iteration during the scheduled minute.
+  lastAttemptDay = today;
   // Commit the day before sounding. A reboot during the alarm cannot replay it.
   if (!saveLastTriggeredDay(today)) {
     Serial.println("[alarm] cannot persist trigger day; alarm skipped to prevent duplicate firing");
