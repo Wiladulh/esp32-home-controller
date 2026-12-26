@@ -51,6 +51,14 @@ void loadLastTriggeredDay() {
   prefs.end();
 }
 
+void clearLastTriggeredDay() {
+  Preferences prefs;
+  if (!prefs.begin(ALARM_STATE_NAMESPACE, false)) return;
+  prefs.remove(ALARM_STATE_KEY);
+  prefs.end();
+  lastTriggeredDay = 0;
+}
+
 bool saveLastTriggeredDay(uint32_t value) {
   Preferences prefs;
   if (!prefs.begin(ALARM_STATE_NAMESPACE, false)) return false;
@@ -172,5 +180,7 @@ void stop() {
 
 bool active() { return sounding.load(std::memory_order_acquire); }
 bool enabled() { return ready.load(std::memory_order_acquire); }
+
+void resetHistory() { clearLastTriggeredDay(); }
 
 }  // namespace Alarm
