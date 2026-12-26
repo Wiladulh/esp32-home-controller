@@ -101,6 +101,7 @@ enum class LedOrientation : uint8_t { Portrait = 0, Landscape = 1 };
 enum class LedStartCorner : uint8_t { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
 enum class LedColorMode : uint8_t { Manual = 0, Automatic = 1, SmoothGradient = 2 };
 enum class LedScheduleMode : uint8_t { AlwaysOn = 0, Scheduled = 1, AlwaysOff = 2 };
+enum class BuzzerType : uint8_t { Active = 0, Passive = 1 };
 
 struct LedClockCfg {
   bool enabled = false;
@@ -125,6 +126,16 @@ struct LedClockCfg {
   uint8_t smoothGradientSpeed = 5;  // 1 = slowest, 10 = fastest
 };
 
+struct AlarmCfg {
+  bool enabled = false;
+  int8_t gpio = -1;
+  BuzzerType buzzerType = BuzzerType::Active;
+  char time[6] = "07:00";
+  uint8_t daysMask = 0x7F;  // bit 0 = Sunday ... bit 6 = Saturday
+  uint16_t durationSec = 30;
+  uint16_t toneHz = 2000;
+};
+
 struct AppConfig {
   char pin[7] = "123456";    // WebUI PIN (default per user request)
   char hostname[NAME_LEN] = "esp32-home";
@@ -137,6 +148,7 @@ struct AppConfig {
   LedThermalSensorCfg ledThermalSensor;
   OledCfg oled;
   LedClockCfg ledClock;
+  AlarmCfg alarm;
   bool itagEnabled = false;
   char itagAddr[18] = "";    // "AA:BB:CC:DD:EE:FF"
   bool caEnabled = false;    // reserved: always false in v1 (bundle TLS by default)
