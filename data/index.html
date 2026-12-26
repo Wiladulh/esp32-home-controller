@@ -2104,6 +2104,7 @@ pre {
     try {
       await api("/api/config", { body: data });
       let state = "queued";
+      let restartRequired = false;
       for (let attempt = 0; attempt < 80; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         const result = await api("/api/config/status");
@@ -2111,12 +2112,13 @@ pre {
         if (state === "failed") throw new Error(result.error || "Configuration save failed.");
         if (state === "succeeded") {
           if (result.verified !== true) throw new Error("Save completed without NVS verification.");
+          restartRequired = result.restartRequired === true;
           break;
         }
       }
       if (state !== "succeeded") throw new Error("Configuration save timed out. Check the device before retrying.");
       saveMsg.className = "msg ok show";
-      if (result.restartRequired === true) {
+      if (restartRequired) {
         saveMsg.textContent = "Saved and verified in NVS. The device is restarting; reconnect in about 10 seconds.";
         token = null;
         $("#cfgArea").querySelectorAll("input, select, button").forEach((el) => { el.disabled = true; });
