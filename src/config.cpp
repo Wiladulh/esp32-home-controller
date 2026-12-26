@@ -326,6 +326,7 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   alarm["enabled"] = cfg.alarm.enabled;
   alarm["gpio"] = cfg.alarm.gpio;
   alarm["buzzerType"] = (uint8_t)cfg.alarm.buzzerType;
+  alarm["activeHigh"] = cfg.alarm.activeHigh;
   alarm["time"] = cfg.alarm.time;
   alarm["daysMask"] = cfg.alarm.daysMask;
   alarm["durationSec"] = cfg.alarm.durationSec;
@@ -476,6 +477,7 @@ bool needsRestart(const AppConfig& before, const AppConfig& after) {
   if (before.alarm.enabled != after.alarm.enabled ||
       before.alarm.gpio != after.alarm.gpio ||
       before.alarm.buzzerType != after.alarm.buzzerType ||
+      before.alarm.activeHigh != after.alarm.activeHigh ||
       strcmp(before.alarm.time, after.alarm.time) != 0 ||
       before.alarm.daysMask != after.alarm.daysMask ||
       before.alarm.durationSec != after.alarm.durationSec ||
@@ -638,6 +640,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["alarm"]["enabled"], "alarm.enabled", err) ||
       !checkInt(doc["alarm"]["gpio"], -1, 39, "alarm.gpio", err) ||
       !checkInt(doc["alarm"]["buzzerType"], 0, 1, "alarm.buzzerType", err) ||
+      !checkBool(doc["alarm"]["activeHigh"], "alarm.activeHigh", err) ||
       !checkString(doc["alarm"]["time"], 6, "alarm.time", err) ||
       !checkInt(doc["alarm"]["daysMask"], 0, 127, "alarm.daysMask", err) ||
       !checkInt(doc["alarm"]["durationSec"], 1, 300, "alarm.durationSec", err) ||
@@ -971,6 +974,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.alarm.enabled = alarm["enabled"] | out.alarm.enabled;
     out.alarm.gpio = alarm["gpio"] | out.alarm.gpio;
     out.alarm.buzzerType = static_cast<BuzzerType>(alarm["buzzerType"] | static_cast<uint8_t>(out.alarm.buzzerType));
+    out.alarm.activeHigh = alarm["activeHigh"] | out.alarm.activeHigh;
     if (alarm["time"].is<const char*>()) copyStr(out.alarm.time, sizeof(out.alarm.time), alarm["time"]);
     out.alarm.daysMask = alarm["daysMask"] | out.alarm.daysMask;
     out.alarm.durationSec = alarm["durationSec"] | out.alarm.durationSec;
