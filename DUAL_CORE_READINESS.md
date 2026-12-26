@@ -54,9 +54,18 @@ Collect measurements on the physical board with normal Wi-Fi/MQTT traffic, WebUI
 6. Measure stack high-water mark and task runtime under worst-case Wi-Fi/TLS and sensor load.
 7. Confirm watchdog behavior, stale sensor handling, queue overwrite semantics, alarm timing/output, and Wi-Fi stability on hardware before treating the migration as validated.
 
+## Command and output ownership
+
+- AsyncWebServer and MQTT event callbacks do not call direct relay/fan setters. They validate and enqueue requests using zero-wait FreeRTOS queue sends.
+- Relay commands use a 16-entry FIFO; the loop drains at most 8 per iteration. Fan commands use an 8-entry FIFO; the loop drains at most 4 per iteration.
+- Queue-full or disabled-output requests are rejected instead of blocking network callbacks or writing GPIO from those tasks.
+- `Relay::tick()` and `Fan::tick()` are the only runtime consumers of those queues. Direct setters remain loop-only for scheduler, temperature automation, buttons, and iTag click handling.
+- The loop owns relay/fan GPIO, alarm GPIO/LEDC, display rendering, and NVS writes. MQTT publication callbacks are triggered after loop-owned state changes.
+- Queue capacity is bounded by design; bursts beyond capacity can be rejected and must be retried by the caller. There is no unbounded command backlog.
+
 ## Explicit limits
 
-- Only sensor acquisition is currently moved to Core 0. Other application modules remain on the loop/Core 1 path to preserve single-owner GPIO, display, MQTT, and NVS behavior.
+- Only sensor acquisition is moved to Core 0. Async network callbacks remain on their library-managed tasks, but they enqueue commands; relay/fan/alarm GPIO, display rendering, and NVS writes are owned by the loop/Core 1 path.
 - Core 0 is shared with Wi-Fi/network system work; no claim of per-core CPU utilization or worst-case latency is made from host CI.
 - The buzzer stop request is atomic, but physical GPIO/LEDC changes are executed by the loop task only.
 - No wireless audio, phone-triggered alarm, or remote phone alarm integration is included.
