@@ -7,6 +7,7 @@
 #include <driver/gpio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/queue.h>
 
 #include "config.h"
 #include "relay_policy.h"
@@ -19,6 +20,8 @@ constexpr uint32_t RELAY_STATE_MAGIC = 0x52535431UL;
 constexpr uint16_t RELAY_STATE_VERSION = 1;
 constexpr char RELAY_STATE_NAMESPACE[] = "relaystate";
 constexpr char RELAY_STATE_KEY[] = "state";
+constexpr UBaseType_t RELAY_COMMAND_QUEUE_LENGTH = 16;
+constexpr uint8_t MAX_RELAY_COMMANDS_PER_TICK = 8;
 
 struct State {
   bool on = false;
@@ -31,6 +34,11 @@ struct State {
   bool lastRaw = true;
   bool stable = true;
   uint32_t lastChangeMs = 0;
+};
+
+struct RelayCommand {
+  uint8_t index = 0;
+  bool on = false;
 };
 
 struct PersistedRelayState {
@@ -48,6 +56,7 @@ static_assert(sizeof(PersistedRelayState) <= 128, "relay state blob unexpectedly
 State st[MAX_RELAYS];
 Relay::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
+QueueHandle_t commandQueue = nullptr;
 PersistedRelayState savedRelayState{};
 bool savedRelayStateValid = false;
 bool restorePending = false;
@@ -176,6 +185,8 @@ namespace Relay {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
+  commandQueue = xQueueCreate(RELAY_COMMAND_QUEUE_LENGTH, sizeof(RelayCommand));
+  if (!commandQueue) Serial.println("[relay] command queue unavailable; async relay commands will be rejected");
 
   PersistedRelayState loaded{};
   bool recordFound = false;
@@ -228,6 +239,17 @@ void begin() {
 
 void tick() {
   if (!stateMutex) return;
+
+  // Only this loop-owned path applies commands received from AsyncTCP/MQTT tasks.
+  if (commandQueue) {
+    RelayCommand command{};
+    for (uint8_t count = 0; count < MAX_RELAY_COMMANDS_PER_TICK &&
+         xQueueReceive(commandQueue, &command, 0) == pdTRUE; ++count) {
+      if (!set(command.index, command.on)) {
+        Serial.printf("[relay] queued command rejected for relay %u\\n", command.index + 1);
+      }
+    }
+  }
 
   const uint32_t nowMs = millis();
   const time_t now = time(nullptr);
@@ -409,6 +431,12 @@ void tick() {
       Serial.println("[relay] persisted manual state cleared");
     }
   }
+}
+
+bool requestSet(uint8_t index, bool on) {
+  if (index >= MAX_RELAYS || !commandQueue || !isEnabled(index)) return false;
+  const RelayCommand command{index, on};
+  return xQueueSend(commandQueue, &command, 0) == pdTRUE;
 }
 
 bool set(uint8_t index, bool on) {
