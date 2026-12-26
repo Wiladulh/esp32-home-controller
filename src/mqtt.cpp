@@ -41,6 +41,11 @@ char pendingSensorTemp[16] = {};
 char pendingSensorHumidity[16] = {};
 bool sensorTempPending = false;
 bool sensorHumidityPending = false;
+bool hasPublishedRelayState[MAX_RELAYS]{};
+bool lastPublishedRelayState[MAX_RELAYS]{};
+uint32_t lastPublishedRelayAtMs[MAX_RELAYS]{};
+constexpr uint32_t MQTT_SELF_ECHO_WINDOW_MS = 500;
+
 
 String topic(const char* suffix) {
   String base = prefix;
@@ -68,6 +73,11 @@ void flushPendingState(std::size_t index) {
     const int messageId = esp_mqtt_client_enqueue(client, t.c_str(), payload, 0, 1, 1, true);
     portENTER_CRITICAL(&pendingStatesMux);
     const bool stillPending = pendingStates.finishSend(index, revision, messageId >= 0);
+    if (messageId >= 0 && index < MAX_RELAYS) {
+      hasPublishedRelayState[index] = true;
+      lastPublishedRelayState[index] = payload[0] == 'o' && payload[1] == 'n';
+      lastPublishedRelayAtMs[index] = millis();
+    }
     portEXIT_CRITICAL(&pendingStatesMux);
 
     if (messageId < 0) {
@@ -117,9 +127,10 @@ void subscribeTopic(const String& name) {
   if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
 }
 
-// Status and commands share rN/set and fN/set so a single-topic MQTT app works. Echoes of the
-// device's own status are harmless: an echo equal to the current output state is ignored, and
-// retained messages are never executed. Legacy relayN and fanN are still accepted as commands.
+// Status and commands share rN/set and fN/set for compatibility. Retained messages are
+// ignored, and recently enqueued state publications are suppressed as local echoes. A same-state
+// command outside that short echo window is still a manual command and must persist its override.
+// Legacy relayN and fanN are still accepted as commands.
 void subscribeAll() {
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     if (!Relay::isEnabled(i)) continue;
@@ -162,6 +173,18 @@ bool commandAllowed(size_t slot) {
   if (lastCommandMs[slot] != 0 && now - lastCommandMs[slot] < COMMAND_MIN_INTERVAL_MS) return false;
   lastCommandMs[slot] = now == 0 ? 1 : now;
   return true;
+}
+
+bool isRecentSelfEcho(uint8_t index, bool value) {
+  if (index >= MAX_RELAYS) return false;
+  const uint32_t now = millis();
+  bool echo = false;
+  portENTER_CRITICAL(&pendingStatesMux);
+  echo = hasPublishedRelayState[index] &&
+         lastPublishedRelayState[index] == value &&
+         now - lastPublishedRelayAtMs[index] < MQTT_SELF_ECHO_WINDOW_MS;
+  portEXIT_CRITICAL(&pendingStatesMux);
+  return echo;
 }
 
 // rN/set or legacy relayN, N = 1..8
@@ -213,13 +236,15 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
   if (isRelayCommand(rest, index)) {
     if (!Relay::isEnabled(index)) return;
     const int value = parseOnOff(d, dlen);
-    if (value < 0 || Relay::get(index) == (value == 1)) return;
+    if (value < 0) return;
+    const bool requestedState = value == 1;
+    if (Relay::get(index) == requestedState && isRecentSelfEcho(index, requestedState)) return;
     if (!commandAllowed(index)) {
       Serial.printf("[mqtt] command relay %u ignored: faster than %u ms\n", index + 1, COMMAND_MIN_INTERVAL_MS);
       return;
     }
     Serial.printf("[mqtt] command relay %u -> %s on topic %s\n", index + 1, value ? "ON" : "OFF", tb);
-    Relay::set(index, value == 1);
+    Relay::set(index, requestedState);
     return;
   }
 
