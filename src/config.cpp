@@ -1020,6 +1020,17 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
           value[3] < '0' || value[3] > '5' || value[4] < '0' || value[4] > '9') return false;
       return ((value[0] - '0') * 10 + value[1] - '0') < 24;
     };
+    const uint8_t alarmPattern = static_cast<uint8_t>(out.alarm.pattern);
+    const uint8_t buzzerType = static_cast<uint8_t>(out.alarm.buzzerType);
+    if (alarmPattern > static_cast<uint8_t>(AlarmPattern::Retro8Bit) || buzzerType > 1) {
+      err = "local alarm pattern or buzzer type is unsupported";
+      return false;
+    }
+    if (out.alarm.pattern == AlarmPattern::Retro8Bit &&
+        out.alarm.buzzerType != BuzzerType::Passive) {
+      err = "retro 8-bit melody requires a passive buzzer";
+      return false;
+    }
     if (!validAlarmTime(out.alarm.time) || out.alarm.daysMask == 0 ||
         out.alarm.durationSec < 1 || out.alarm.durationSec > 300 ||
         out.alarm.toneHz < 200 || out.alarm.toneHz > 5000) {
