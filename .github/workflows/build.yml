@@ -195,6 +195,7 @@ jobs:
           source = Path("data/index.html")
           target = Path("data/index.html.gz")
           target.write_bytes(gzip.compress(source.read_bytes(), compresslevel=9, mtime=0))
+          print(f"WebUI source: {source.stat().st_size} bytes; gzip: {target.stat().st_size} bytes")
           PY
           pio run -e esp32dev -t buildfs
           rm data/index.html.gz
