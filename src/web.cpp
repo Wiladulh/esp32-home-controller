@@ -578,7 +578,7 @@ void registerRoutes(bool filesystemReady) {
 
   server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {
     Alarm::stop();
-    sendJson(req, 200, "{\\"ok\\":true}");
+    sendJson(req, 200, "{\"ok\":true}");
   });
 
   server.on("/api/fan", HTTP_POST, [](AsyncWebServerRequest* req) {
