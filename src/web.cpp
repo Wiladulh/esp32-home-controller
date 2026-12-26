@@ -177,6 +177,7 @@ struct ConfigJob {
   ConfigJobType type = ConfigJobType::Save;
   ConfigJobState state = ConfigJobState::Idle;
   bool verified = false;
+  bool restartNeeded = false;
 };
 
 ConfigJob configJob;
@@ -265,8 +266,7 @@ void finishConfigResponse(uint32_t generation) {
 bool queueConfigSave(const RequestBody* body) {
   if (!configJobMutex || !body) return false;
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
-  if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing ||
-      configJob.state == ConfigJobState::Succeeded) {
+  if (configJob.state == ConfigJobState::Queued || configJob.state == ConfigJobState::Processing) {
     xSemaphoreGive(configJobMutex);
     return false;
   }
@@ -274,6 +274,7 @@ bool queueConfigSave(const RequestBody* body) {
   configJob.type = ConfigJobType::Save;
   configJob.error[0] = '\0';
   configJob.verified = false;
+  configJob.restartNeeded = false;
   configJob.state = ConfigJobState::Queued;
   xSemaphoreGive(configJobMutex);
   return true;
@@ -714,6 +715,7 @@ void registerRoutes(bool filesystemReady) {
     JsonDocument out;
     out["state"] = state;
     out["verified"] = configJob.verified;
+    out["restartRequired"] = configJob.restartNeeded;
     if (configJob.state == ConfigJobState::Failed) out["error"] = configJob.error;
     String response;
     serializeJson(out, response);
@@ -852,6 +854,7 @@ void processConfigJob() {
 
   xSemaphoreTake(configJobMutex, portMAX_DELAY);
   configJob.verified = saved;
+  configJob.restartNeeded = saved && restartNeeded;
   if (saved) {
     configJob.state = ConfigJobState::Succeeded;
     configJob.error[0] = '\0';
