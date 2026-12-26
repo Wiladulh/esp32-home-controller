@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "gpio_map.h"
+#include "alarm_logic.h"
 
 namespace {
 constexpr time_t MIN_VALID_EPOCH = 1700000000;
@@ -140,9 +141,8 @@ void tick() {
   if (!validTime(cfg.time, targetMinute)) return;
   const int minuteOfDay = local.tm_hour * 60 + local.tm_min;
   const uint32_t today = dayKey(local);
-  const uint8_t dayBit = static_cast<uint8_t>(1U << local.tm_wday);
-  if (minuteOfDay != targetMinute || (cfg.daysMask & dayBit) == 0 ||
-      today == lastTriggeredDay) return;
+  if (!AlarmLogic::matchesMinute(minuteOfDay, targetMinute, cfg.daysMask, local.tm_wday) ||
+      !AlarmLogic::shouldTriggerToday(today, lastTriggeredDay)) return;
 
   // Commit the day before sounding. A reboot during the alarm cannot replay it.
   if (!saveLastTriggeredDay(today)) {
