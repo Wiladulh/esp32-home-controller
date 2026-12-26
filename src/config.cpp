@@ -475,7 +475,11 @@ bool needsRestart(const AppConfig& before, const AppConfig& after) {
       before.oled.address != after.oled.address) return true;
   if (before.alarm.enabled != after.alarm.enabled ||
       before.alarm.gpio != after.alarm.gpio ||
-      before.alarm.buzzerType != after.alarm.buzzerType) return true;
+      before.alarm.buzzerType != after.alarm.buzzerType ||
+      strcmp(before.alarm.time, after.alarm.time) != 0 ||
+      before.alarm.daysMask != after.alarm.daysMask ||
+      before.alarm.durationSec != after.alarm.durationSec ||
+      before.alarm.toneHz != after.alarm.toneHz) return true;
   return !ledEqual(before.ledClock, after.ledClock);
 }
 
