@@ -46,6 +46,75 @@ bool lastPublishedRelayState[2][MAX_RELAYS]{};
 uint32_t lastPublishedRelayAtMs[2][MAX_RELAYS]{};
 constexpr uint32_t MQTT_SELF_ECHO_WINDOW_MS = 500;
 
+struct PendingSubscription {
+  int messageId = -1;
+  char topic[128]{};
+};
+constexpr size_t MAX_PENDING_SUBSCRIPTIONS = MAX_RELAYS * 2 + FAN_MAX_SPEEDS * 2;
+PendingSubscription pendingSubscriptions[MAX_PENDING_SUBSCRIPTIONS]{};
+std::atomic<uint16_t> expectedSubscriptions{0};
+std::atomic<uint16_t> acknowledgedSubscriptions{0};
+std::atomic<uint16_t> subscriptionFailures{0};
+
+void resetSubscriptionTracking() {
+  for (auto& pending : pendingSubscriptions) {
+    pending.messageId = -1;
+    pending.topic[0] = '\0';
+  }
+  expectedSubscriptions.store(0, std::memory_order_release);
+  acknowledgedSubscriptions.store(0, std::memory_order_release);
+  subscriptionFailures.store(0, std::memory_order_release);
+}
+
+void trackSubscription(int messageId, const String& subscribedTopic) {
+  for (auto& pending : pendingSubscriptions) {
+    if (pending.messageId < 0) {
+      pending.messageId = messageId;
+      strlcpy(pending.topic, subscribedTopic.c_str(), sizeof(pending.topic));
+      expectedSubscriptions.fetch_add(1, std::memory_order_acq_rel);
+      return;
+    }
+  }
+  subscriptionFailures.fetch_add(1, std::memory_order_acq_rel);
+  Serial.printf("[mqtt] subscription tracking table full: topic=%s id=%d\\n",
+                subscribedTopic.c_str(), messageId);
+}
+
+void logSubscriptionAck(esp_mqtt_event_handle_t event) {
+  const char* subscribedTopic = "(unmatched)";
+  for (auto& pending : pendingSubscriptions) {
+    if (pending.messageId == event->msg_id) {
+      subscribedTopic = pending.topic;
+      pending.messageId = -1;
+      pending.topic[0] = '\0';
+      break;
+    }
+  }
+
+  bool accepted = event->data != nullptr && event->data_len > 0;
+  for (int i = 0; accepted && i < event->data_len; ++i) {
+    const uint8_t grant = static_cast<uint8_t>(event->data[i]);
+    if (grant > 2U) accepted = false;
+  }
+
+  if (accepted) {
+    acknowledgedSubscriptions.fetch_add(1, std::memory_order_acq_rel);
+  } else {
+    subscriptionFailures.fetch_add(1, std::memory_order_acq_rel);
+  }
+
+  Serial.printf("[mqtt] SUBACK id=%d topic=%s accepted=%s grants=",
+                event->msg_id, subscribedTopic, accepted ? "yes" : "no");
+  if (!event->data || event->data_len <= 0) {
+    Serial.print("none");
+  } else {
+    for (int i = 0; i < event->data_len; ++i) {
+      Serial.printf("%s0x%02X", i ? "," : "", static_cast<uint8_t>(event->data[i]));
+    }
+  }
+  Serial.println();
+}
+
 
 String topic(const char* suffix) {
   String base = prefix;
@@ -127,7 +196,12 @@ void queueState(std::size_t index, const char* suffix, const char* payload) {
 void subscribeTopic(const String& name) {
   String t = topic(name.c_str());
   const int messageId = esp_mqtt_client_subscribe(client, t.c_str(), 1);
-  if (messageId < 0) Serial.printf("[mqtt] subscribe failed: topic=%s result=%d\n", t.c_str(), messageId);
+  if (messageId < 0) {
+    subscriptionFailures.fetch_add(1, std::memory_order_acq_rel);
+    Serial.printf("[mqtt] subscribe request failed: topic=%s result=%d\\n", t.c_str(), messageId);
+    return;
+  }
+  trackSubscription(messageId, t);
 }
 
 // Status and commands share rN/set and fN/set for compatibility. Retained messages are
@@ -294,6 +368,7 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
   esp_mqtt_event_handle_t e = (esp_mqtt_event_handle_t)data;
   switch (id) {
     case MQTT_EVENT_CONNECTED: {
+      resetSubscriptionTracking();
       Serial.printf("[mqtt] connected heap=%u largest=%u\n",
                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -325,6 +400,9 @@ void eventHandler(void*, esp_event_base_t, int32_t id, void* data) {
           !reconnectPending.load(std::memory_order_acquire)) {
         scheduleReconnect();
       }
+      break;
+    case MQTT_EVENT_SUBSCRIBED:
+      logSubscriptionAck(e);
       break;
     case MQTT_EVENT_DATA:
       handleCommand(e->topic, e->topic_len, e->data, e->data_len, e->retain);
@@ -431,6 +509,15 @@ void stop() {
 }
 
 bool connected() { return isConnected.load(std::memory_order_acquire); }
+bool subscriptionsReady() {
+  return isConnected.load(std::memory_order_acquire) &&
+         expectedSubscriptions.load(std::memory_order_acquire) ==
+             acknowledgedSubscriptions.load(std::memory_order_acquire) &&
+         subscriptionFailures.load(std::memory_order_acquire) == 0;
+}
+uint16_t subscriptionsExpected() { return expectedSubscriptions.load(std::memory_order_acquire); }
+uint16_t subscriptionsAcknowledged() { return acknowledgedSubscriptions.load(std::memory_order_acquire); }
+uint16_t subscriptionFailureCount() { return subscriptionFailures.load(std::memory_order_acquire); }
 
 void publishRelay(uint8_t index, bool on) {
   if (index >= MAX_RELAYS) return;
