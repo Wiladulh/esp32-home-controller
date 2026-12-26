@@ -504,6 +504,7 @@ pre {
           <span class="stat-val" id="stHum">-</span>
         </div>
       </div>
+      <p class="field-note" id="webUiPerf">WebUI timing: waiting for first status response.</p>
     </div>
 
     <div class="card">
@@ -1401,7 +1402,10 @@ pre {
     if (document.hidden || statusRefreshing) return;
     statusRefreshing = true;
     try {
+      const requestStarted = performance.now();
       const s = await api("/api/status");
+      const requestMs = performance.now() - requestStarted;
+      setText("webUiPerf", "Status API: " + requestMs.toFixed(1) + " ms round-trip; server build: " + (Number(s.statusBuildUs || 0) / 1000).toFixed(1) + " ms.");
       $("#linkErr").classList.remove("show");
       renderStatus(s);
     } catch (e) {
@@ -1762,7 +1766,10 @@ pre {
   }
 
   async function loadConfig() {
+    const requestStarted = performance.now();
     const c = await api("/api/config");
+    const requestMs = performance.now() - requestStarted;
+    setText("webUiPerf", "Config API: " + requestMs.toFixed(1) + " ms round-trip.");
     fillForm(c);
     $("#defaultPinWarn").classList.toggle("hidden", !c.defaultPin);
     $("#loginCard").classList.add("hidden");
