@@ -374,6 +374,10 @@ String statusJson() {
   d["heapInternal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   d["heapLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   d["mqtt"] = Mqtt::connected();
+  d["mqttSubscriptionsReady"] = Mqtt::subscriptionsReady();
+  d["mqttSubscriptionsExpected"] = Mqtt::subscriptionsExpected();
+  d["mqttSubscriptionsAcked"] = Mqtt::subscriptionsAcknowledged();
+  d["mqttSubscriptionFailures"] = Mqtt::subscriptionFailureCount();
   d["itag"] = ITag::connected();
   d["itagEnabled"] = cfg.itagEnabled;
   JsonObject led = d["ledClock"].to<JsonObject>();
