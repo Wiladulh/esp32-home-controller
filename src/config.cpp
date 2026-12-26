@@ -956,8 +956,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.rows = led["rows"] | out.ledClock.rows;
     const uint8_t legacyStartCorner = led["startCorner"] | (uint8_t)out.ledClock.startCorner;
     out.ledClock.orientation = LedOrientation::Landscape;
-    out.ledClock.startCorner = (legacyStartCorner == 1 || legacyStartCorner == 3)
-                                   ? LedStartCorner::TopRight
+    out.ledClock.startCorner = (legacyStartCorner == 2 || legacyStartCorner == 3)
+                                   ? LedStartCorner::BottomLeft
                                    : LedStartCorner::TopLeft;
     out.ledClock.reverseOrder = false;
     out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
@@ -1049,7 +1049,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     };
     const uint8_t alarmPattern = static_cast<uint8_t>(out.alarm.pattern);
     const uint8_t buzzerType = static_cast<uint8_t>(out.alarm.buzzerType);
-    if (alarmPattern > static_cast<uint8_t>(AlarmPattern::Retro8Bit) || buzzerType > 1) {
+    if (!ConfigValidationLogic::validAlarmPattern(alarmPattern, buzzerType)) {
       err = "local alarm pattern or buzzer type is unsupported";
       return false;
     }
