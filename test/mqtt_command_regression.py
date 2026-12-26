@@ -21,7 +21,7 @@ assert "bool commandAllowed(size_t slot)" in src, "command debounce helper missi
 assert "if (!commandAllowed(index)) {" in src, "relay commands must pass the debounce"
 assert "isRecentSelfEcho(index, requestedState)" in src, "recent self-published state echoes must be ignored"
 assert "MQTT_SELF_ECHO_WINDOW_MS = 500" in src, "self-echo suppression window must remain bounded"
-assert "Relay::set(index, requestedState);" in src, "same-state MQTT commands must reach Relay::set and record manual override"
+assert "Relay::requestSet(index, requestedState)" in src, "same-state MQTT commands must enter the loop-owned relay queue"
 assert "if (value < 0) return;" in src, "invalid relay payloads must be rejected before state handling"
 assert "if (!commandAllowed(MAX_RELAYS + speed - 1)) {" in src, "fan commands must pass the debounce"
 
