@@ -113,6 +113,9 @@ jobs:
       - name: Check OTA partition layout and rollback configuration
         run: python test/ota_partition_regression.py
 
+      - name: Check dual-core sensor handoff boundary
+        run: python test/dual_core_boundary_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
