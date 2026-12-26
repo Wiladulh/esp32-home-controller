@@ -1,5 +1,6 @@
 #include "config.h"
 #include "temperature_fan_logic.h"
+#include "config_validation_logic.h"
 #include <ArduinoJson.h>
 #include <math.h>
 #include <Preferences.h>
@@ -605,6 +606,10 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["sensor"]["type"], 0, 4, "sensor.type", err) ||
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
+      !checkInt(doc["sensor"]["ntcNominalOhms"], 1000, 1000000, "sensor.ntcNominalOhms", err) ||
+      !checkInt(doc["sensor"]["ntcSeriesOhms"], 1000, 1000000, "sensor.ntcSeriesOhms", err) ||
+      !checkFloat(doc["sensor"]["ntcBeta"], 1000.0f, 6000.0f, "sensor.ntcBeta", err) ||
+      !checkFloat(doc["sensor"]["ntcReferenceC"], -20.0f, 100.0f, "sensor.ntcReferenceC", err) ||
       !checkInt(doc["ledThermalSensor"]["type"], 0, 4, "ledThermalSensor.type", err) ||
       !checkInt(doc["ledThermalSensor"]["gpio"], -1, 39, "ledThermalSensor.gpio", err) ||
       !checkInt(doc["ledThermalSensor"]["intervalSec"], 5, 65535, "ledThermalSensor.intervalSec", err) ||
@@ -642,7 +647,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["alarm"]["enabled"], "alarm.enabled", err) ||
       !checkInt(doc["alarm"]["gpio"], -1, 39, "alarm.gpio", err) ||
       !checkInt(doc["alarm"]["buzzerType"], 0, 1, "alarm.buzzerType", err) ||
-      !checkInt(doc["alarm"]["pattern"], 0, 2, "alarm.pattern", err) ||
+      !checkInt(doc["alarm"]["pattern"], 0, 3, "alarm.pattern", err) ||
       !checkBool(doc["alarm"]["activeHigh"], "alarm.activeHigh", err) ||
       !checkString(doc["alarm"]["time"], 6, "alarm.time", err) ||
       !checkInt(doc["alarm"]["daysMask"], 0, 127, "alarm.daysMask", err) ||
@@ -949,9 +954,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
     out.ledClock.columns = led["columns"] | out.ledClock.columns;
     out.ledClock.rows = led["rows"] | out.ledClock.rows;
-    out.ledClock.orientation = (LedOrientation)(led["orientation"] | (uint8_t)out.ledClock.orientation);
-    out.ledClock.startCorner = (LedStartCorner)(led["startCorner"] | (uint8_t)out.ledClock.startCorner);
-    out.ledClock.reverseOrder = led["reverseOrder"] | out.ledClock.reverseOrder;
+    const uint8_t legacyStartCorner = led["startCorner"] | (uint8_t)out.ledClock.startCorner;
+    out.ledClock.orientation = LedOrientation::Landscape;
+    out.ledClock.startCorner = (legacyStartCorner == 1 || legacyStartCorner == 3)
+                                   ? LedStartCorner::TopRight
+                                   : LedStartCorner::TopLeft;
+    out.ledClock.reverseOrder = false;
     out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
     if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
@@ -1008,6 +1016,25 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     return true;
   };
 
+  if (!ConfigValidationLogic::validNtcParameters(out.sensor.ntcNominalOhms,
+                                                  out.sensor.ntcSeriesOhms,
+                                                  out.sensor.ntcBeta,
+                                                  out.sensor.ntcReferenceC)) {
+    err = "sensor NTC parameters are out of range";
+    return false;
+  }
+  if (!ConfigValidationLogic::validNtcParameters(out.ledThermalSensor.ntcNominalOhms,
+                                                  out.ledThermalSensor.ntcSeriesOhms,
+                                                  out.ledThermalSensor.ntcBeta,
+                                                  out.ledThermalSensor.ntcReferenceC)) {
+    err = "LED thermal sensor NTC parameters are out of range";
+    return false;
+  }
+  if (out.ledClock.enabled &&
+      !ConfigValidationLogic::validLandscapeMatrix(out.ledClock.columns, out.ledClock.rows)) {
+    err = "landscape LED matrix requires at least 8 columns, 22 rows and at most 256 LEDs";
+    return false;
+  }
   if (isBlank(out.hostname)) {
     err = "hostname must not be empty";
     return false;
