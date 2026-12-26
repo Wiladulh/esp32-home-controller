@@ -251,7 +251,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
     }
     Serial.printf("[mqtt] command relay %u -> %s on topic %s\n", index + 1, value ? "ON" : "OFF", tb);
     if (!Relay::requestSet(index, requestedState)) {
-      Serial.printf("[mqtt] relay %u command queue full or relay disabled\\n", index + 1);
+      Serial.printf("[mqtt] relay %u command queue full or relay disabled\n", index + 1);
     }
     return;
   }
@@ -267,7 +267,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
     }
     const bool queued = value == 1 ? Fan::requestSpeed(speed)
                                    : Fan::requestSpeedIfCurrent(speed, 0);
-    if (!queued) Serial.printf("[mqtt] fan %u command queue full or fan disabled\\n", speed);
+    if (!queued) Serial.printf("[mqtt] fan %u command queue full or fan disabled\n", speed);
   }
 }
 
