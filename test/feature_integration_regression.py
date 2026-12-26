@@ -47,6 +47,7 @@ assert "validAlarmPattern(alarmPattern, buzzerType)" in config
 assert "validAlarmPattern" in validation
 assert "ConfigJobState::Succeeded && configJob.restartNeeded" in web
 assert "MQTT_EVENT_SUBSCRIBED" in (root / "src" / "mqtt.cpp").read_text(encoding="utf-8")
+assert "bool matched = false;" in (root / "src" / "mqtt.cpp").read_text(encoding="utf-8")
 assert "SUBACK id=%d topic=%s accepted=%s" in (root / "src" / "mqtt.cpp").read_text(encoding="utf-8")
 assert "mqttSubscriptionsReady" in web and "Online (subscribe failed)" in html
 assert "restartRequired" in web and "result.restartRequired === true" in html
