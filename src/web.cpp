@@ -185,6 +185,7 @@ struct LedControlSave {
   int mode = 0;
   uint32_t color = 0xFFFFFF;
   uint8_t brightness = 50;
+  uint8_t gradientSpeed = 5;
   uint32_t changedAtMs = 0;
   bool pending = false;
 };
@@ -197,7 +198,7 @@ void queueLedControlSave() {
   if (!ledControlSaveMutex) return;
   xSemaphoreTake(ledControlSaveMutex, portMAX_DELAY);
   LedControlSave next;
-  LedClock::dashboardControls(next.mode, next.color, next.brightness);
+  LedClock::dashboardControls(next.mode, next.color, next.brightness, next.gradientSpeed);
   next.changedAtMs = millis();
   next.pending = true;
   ledControlSave = next;
@@ -226,6 +227,7 @@ void processLedControlSave() {
   nextConfig.ledClock.colorMode = static_cast<LedColorMode>(snapshot.mode);
   nextConfig.ledClock.manualColor = snapshot.color;
   nextConfig.ledClock.brightness = snapshot.brightness;
+  nextConfig.ledClock.smoothGradientSpeed = snapshot.gradientSpeed;
 
   if (Config::save(nextConfig)) {
     Serial.printf("[led-clock] dashboard controls saved to NVS: mode=%d color=#%06lX brightness=%u%%\n",
@@ -372,6 +374,12 @@ String statusJson() {
   JsonObject led = d["ledClock"].to<JsonObject>();
   led["enabled"] = LedClock::enabled();
   led["mode"] = LedClock::colorMode();
+  int dashboardMode = 0;
+  uint32_t dashboardColor = 0;
+  uint8_t dashboardBrightness = 0;
+  uint8_t dashboardGradientSpeed = 5;
+  LedClock::dashboardControls(dashboardMode, dashboardColor, dashboardBrightness, dashboardGradientSpeed);
+  led["gradientSpeed"] = dashboardGradientSpeed;
   led["color"] = LedClock::manualColor();
   led["brightness"] = LedClock::brightness();
   led["effectiveBrightness"] = LedClock::effectiveBrightness();
@@ -590,16 +598,19 @@ void registerRoutes(bool filesystemReady) {
     const bool hasMode = !in["mode"].isNull();
     const bool hasColor = !in["color"].isNull();
     const bool hasBrightness = !in["brightness"].isNull();
+    const bool hasGradientSpeed = !in["gradientSpeed"].isNull();
     if ((!hasMode && !hasColor && !hasBrightness) ||
         (hasMode && !in["mode"].is<int>()) ||
         (hasColor && !in["color"].is<uint32_t>()) ||
-        (hasBrightness && !in["brightness"].is<int>())) {
+        (hasBrightness && !in["brightness"].is<int>()) ||
+        (hasGradientSpeed && !in["gradientSpeed"].is<int>())) {
       return sendError(req, 400, "invalid LED control fields");
     }
     String error;
     if (!LedClock::setDashboardControls(
           in["mode"] | 0, in["color"] | 0U, in["brightness"] | 0,
-          hasMode, hasColor, hasBrightness, error)) {
+          hasMode, hasColor, hasBrightness, hasGradientSpeed,
+          in["gradientSpeed"] | 5, error)) {
       return sendError(req, 409, error.c_str());
     }
     queueLedControlSave();
