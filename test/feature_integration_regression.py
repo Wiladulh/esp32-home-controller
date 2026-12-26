@@ -51,6 +51,7 @@ assert "columns >= 8" in validation and "rows >= 22" in validation
 assert 'id="ledOrientation"' not in html and 'id="ledReverseOrder"' not in html
 assert "orientation: 1" in html and "reverseOrder: false" in html
 assert "First panel (panel 1)" in html and "Third panel (panel 3)" in html
+assert "Save configuration" in html and "Some settings require a restart" in html
 assert 'select id="alarmGpio" data-pin data-owner="alarmEn"' in html
 assert "Local alarm buzzer" in gpio and 'claim(used, cfg.alarm.gpio' in gpio
 assert "const pinSels = Array.from(document.querySelectorAll(\"select[data-pin]\"))" in html
