@@ -320,6 +320,7 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   led["scheduledBrightnessPercent"] = cfg.ledClock.scheduledBrightnessPercent;
   led["thermalProtectionEnabled"] = cfg.ledClock.thermalProtectionEnabled;
   led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
+  led["smoothGradientSpeed"] = cfg.ledClock.smoothGradientSpeed;
 
   JsonObject it = doc["itag"].to<JsonObject>();
   it["enabled"] = cfg.itagEnabled;
@@ -423,7 +424,8 @@ bool ledEqual(const LedClockCfg& a, const LedClockCfg& b) {
          strcmp(a.brightnessScheduleEnd, b.brightnessScheduleEnd) == 0 &&
          a.scheduledBrightnessPercent == b.scheduledBrightnessPercent &&
          a.thermalProtectionEnabled == b.thermalProtectionEnabled &&
-         a.autoColorIntervalSec == b.autoColorIntervalSec;
+         a.autoColorIntervalSec == b.autoColorIntervalSec &&
+         a.smoothGradientSpeed == b.smoothGradientSpeed;
 }
 bool sensorEqual(const SensorCfg& a, const SensorCfg& b) {
   return a.type == b.type && a.gpio == b.gpio && a.intervalSec == b.intervalSec &&
@@ -615,6 +617,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkInt(doc["ledClock"]["scheduledBrightnessPercent"], 5, 100, "ledClock.scheduledBrightnessPercent", err) ||
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
+      !checkInt(doc["ledClock"]["smoothGradientSpeed"], 1, 10, "ledClock.smoothGradientSpeed", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -924,7 +927,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if (led["scheduleEnd"].is<const char*>()) copyStr(out.ledClock.scheduleEnd, sizeof(out.ledClock.scheduleEnd), led["scheduleEnd"]);
     const uint8_t savedColorMode = led["colorMode"] | (uint8_t)out.ledClock.colorMode;
     out.ledClock.colorMode = static_cast<LedColorMode>(
-        savedColorMode == 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
+        savedColorMode > 2 ? static_cast<uint8_t>(LedColorMode::Manual) : savedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
     if (brightnessPercent < 5) brightnessPercent = 5;
@@ -936,6 +939,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.scheduledBrightnessPercent = led["scheduledBrightnessPercent"] | out.ledClock.scheduledBrightnessPercent;
     out.ledClock.thermalProtectionEnabled = led["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
     out.ledClock.autoColorIntervalSec = led["autoColorIntervalSec"] | out.ledClock.autoColorIntervalSec;
+    out.ledClock.smoothGradientSpeed = led["smoothGradientSpeed"] | out.ledClock.smoothGradientSpeed;
   }
 
   // Migrate legacy configurations that used the room DS18B20 for LED cutoff.
