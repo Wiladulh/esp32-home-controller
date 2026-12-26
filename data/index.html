@@ -1167,6 +1167,7 @@ pre {
   let fanSig = "";
   let statusRefreshing = false;
   let ledBrightnessTimer = null;
+  let ledGradientTimer = null;
 
   const root = document.documentElement;
   $("#themeBtn").addEventListener("click", () => {
@@ -2060,7 +2061,11 @@ pre {
   });
   $("#ledDashGradientSpeed").addEventListener("input", () => {
     setText("ledDashGradientSpeedValue", $("#ledDashGradientSpeed").value);
-    sendLedControl({ gradientSpeed: Number($("#ledDashGradientSpeed").value) });
+    if (ledGradientTimer) clearTimeout(ledGradientTimer);
+    ledGradientTimer = setTimeout(() => {
+      sendLedControl({ gradientSpeed: Number($("#ledDashGradientSpeed").value) });
+      ledGradientTimer = null;
+    }, 120);
   });
   function applyManualLedColor(color) {
     $("#ledDashMode").value = "0";
