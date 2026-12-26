@@ -14,6 +14,7 @@ led = (root / "src" / "led_clock.cpp").read_text(encoding="utf-8")
 led_header = (root / "src" / "led_clock.h").read_text(encoding="utf-8")
 gradient_logic = (root / "src" / "led_gradient_logic.h").read_text(encoding="utf-8")
 relay = (root / "src" / "relay.cpp").read_text(encoding="utf-8")
+validation = (root / "src" / "config_validation_logic.h").read_text(encoding="utf-8")
 
 assert "if (epoch < MIN_VALID_EPOCH) return;" in alarm
 assert "AlarmLogic::matchesMinute" in alarm and "AlarmLogic::shouldTriggerToday" in alarm
@@ -39,6 +40,15 @@ assert "alarmPattern" in html and "num(\"alarmPattern\") === 3" in html
 assert "AlarmPattern::Retro8Bit" in alarm and "driveTone" in alarm
 assert "RETRO_MELODY_COUNT" in alarm_logic and "retroMelodyNote" in alarm_logic
 assert "Original retro-game fanfare" in alarm_logic
+assert 'checkInt(doc["alarm"]["pattern"], 0, 3' in config
+assert 'checkInt(doc["sensor"]["ntcNominalOhms"]' in config
+assert "validNtcParameters" in config and "validLandscapeMatrix" in config
+assert "ConfigJobState::Succeeded" not in web.split("bool queueConfigSave", 1)[1].split("bool jsonContentType", 1)[0]
+assert "restartRequired" in web and "result.restartRequired === true" in html
+assert "landscape LED clock requires" in validation
+assert 'id="ledOrientation"' not in html and 'id="ledReverseOrder"' not in html
+assert "orientation: 1" in html and "reverseOrder: false" in html
+assert "First panel (panel 1)" in html and "Third panel (panel 3)" in html
 assert 'select id="alarmGpio" data-pin data-owner="alarmEn"' in html
 assert "Local alarm buzzer" in gpio and 'claim(used, cfg.alarm.gpio' in gpio
 assert "const pinSels = Array.from(document.querySelectorAll(\"select[data-pin]\"))" in html
