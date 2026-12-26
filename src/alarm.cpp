@@ -14,7 +14,6 @@ namespace {
 constexpr time_t MIN_VALID_EPOCH = 1700000000;
 constexpr char ALARM_STATE_NAMESPACE[] = "alarmstate";
 constexpr char ALARM_STATE_KEY[] = "lastday";
-constexpr uint32_t BEEP_PHASE_MS = 500;
 
 std::atomic<bool> ready{false};
 std::atomic<bool> sounding{false};
@@ -25,6 +24,7 @@ BuzzerType buzzerType = BuzzerType::Active;
 uint16_t toneHz = 2000;
 bool activeHigh = true;
 uint16_t durationSec = 30;
+uint8_t pattern = 0;
 uint32_t startedAtMs = 0;
 uint32_t phaseAtMs = 0;
 uint32_t lastTriggeredDay = 0;
@@ -115,6 +115,7 @@ bool begin() {
   toneHz = cfg.toneHz;
   activeHigh = cfg.activeHigh;
   durationSec = cfg.durationSec;
+  pattern = static_cast<uint8_t>(cfg.pattern);
 
   pinMode(gpio, OUTPUT);
   digitalWrite(gpio, activeHigh ? LOW : HIGH);
@@ -146,7 +147,7 @@ void tick() {
       Serial.println("[alarm] duration complete");
       return;
     }
-    if (nowMs - phaseAtMs >= BEEP_PHASE_MS) {
+    if (nowMs - phaseAtMs >= AlarmLogic::phaseDurationMs(pattern, phaseOn)) {
       phaseAtMs = nowMs;
       phaseOn = !phaseOn;
       drive(phaseOn);
