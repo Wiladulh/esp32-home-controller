@@ -41,9 +41,9 @@ char pendingSensorTemp[16] = {};
 char pendingSensorHumidity[16] = {};
 bool sensorTempPending = false;
 bool sensorHumidityPending = false;
-bool hasPublishedRelayState[MAX_RELAYS]{};
-bool lastPublishedRelayState[MAX_RELAYS]{};
-uint32_t lastPublishedRelayAtMs[MAX_RELAYS]{};
+bool hasPublishedRelayState[2][MAX_RELAYS]{};
+bool lastPublishedRelayState[2][MAX_RELAYS]{};
+uint32_t lastPublishedRelayAtMs[2][MAX_RELAYS]{};
 constexpr uint32_t MQTT_SELF_ECHO_WINDOW_MS = 500;
 
 
@@ -74,9 +74,12 @@ void flushPendingState(std::size_t index) {
     portENTER_CRITICAL(&pendingStatesMux);
     const bool stillPending = pendingStates.finishSend(index, revision, messageId >= 0);
     if (messageId >= 0 && index < MAX_RELAYS) {
-      hasPublishedRelayState[index] = true;
-      lastPublishedRelayState[index] = payload[0] == 'o' && payload[1] == 'n';
-      lastPublishedRelayAtMs[index] = millis();
+      hasPublishedRelayState[1][index] = hasPublishedRelayState[0][index];
+      lastPublishedRelayState[1][index] = lastPublishedRelayState[0][index];
+      lastPublishedRelayAtMs[1][index] = lastPublishedRelayAtMs[0][index];
+      hasPublishedRelayState[0][index] = true;
+      lastPublishedRelayState[0][index] = payload[0] == 'o' && payload[1] == 'n';
+      lastPublishedRelayAtMs[0][index] = millis();
     }
     portEXIT_CRITICAL(&pendingStatesMux);
 
@@ -180,9 +183,12 @@ bool isRecentSelfEcho(uint8_t index, bool value) {
   const uint32_t now = millis();
   bool echo = false;
   portENTER_CRITICAL(&pendingStatesMux);
-  echo = hasPublishedRelayState[index] &&
-         lastPublishedRelayState[index] == value &&
-         now - lastPublishedRelayAtMs[index] < MQTT_SELF_ECHO_WINDOW_MS;
+  echo = (hasPublishedRelayState[0][index] &&
+          lastPublishedRelayState[0][index] == value &&
+          now - lastPublishedRelayAtMs[0][index] < MQTT_SELF_ECHO_WINDOW_MS) ||
+         (hasPublishedRelayState[1][index] &&
+          lastPublishedRelayState[1][index] == value &&
+          now - lastPublishedRelayAtMs[1][index] < MQTT_SELF_ECHO_WINDOW_MS);
   portEXIT_CRITICAL(&pendingStatesMux);
   return echo;
 }
@@ -238,7 +244,7 @@ void handleCommand(const char* t, int tlen, const char* d, int dlen, bool retain
     const int value = parseOnOff(d, dlen);
     if (value < 0) return;
     const bool requestedState = value == 1;
-    if (Relay::get(index) == requestedState && isRecentSelfEcho(index, requestedState)) return;
+    if (isRecentSelfEcho(index, requestedState)) return;
     if (!commandAllowed(index)) {
       Serial.printf("[mqtt] command relay %u ignored: faster than %u ms\n", index + 1, COMMAND_MIN_INTERVAL_MS);
       return;
