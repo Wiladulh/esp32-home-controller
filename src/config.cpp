@@ -322,6 +322,15 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   led["autoColorIntervalSec"] = cfg.ledClock.autoColorIntervalSec;
   led["smoothGradientSpeed"] = cfg.ledClock.smoothGradientSpeed;
 
+  JsonObject alarm = doc["alarm"].to<JsonObject>();
+  alarm["enabled"] = cfg.alarm.enabled;
+  alarm["gpio"] = cfg.alarm.gpio;
+  alarm["buzzerType"] = (uint8_t)cfg.alarm.buzzerType;
+  alarm["time"] = cfg.alarm.time;
+  alarm["daysMask"] = cfg.alarm.daysMask;
+  alarm["durationSec"] = cfg.alarm.durationSec;
+  alarm["toneHz"] = cfg.alarm.toneHz;
+
   JsonObject it = doc["itag"].to<JsonObject>();
   it["enabled"] = cfg.itagEnabled;
   it["addr"] = cfg.itagAddr;
@@ -464,6 +473,9 @@ bool needsRestart(const AppConfig& before, const AppConfig& after) {
       before.oled.sda != after.oled.sda || before.oled.scl != after.oled.scl ||
       before.oled.width != after.oled.width || before.oled.height != after.oled.height ||
       before.oled.address != after.oled.address) return true;
+  if (before.alarm.enabled != after.alarm.enabled ||
+      before.alarm.gpio != after.alarm.gpio ||
+      before.alarm.buzzerType != after.alarm.buzzerType) return true;
   return !ledEqual(before.ledClock, after.ledClock);
 }
 
@@ -563,7 +575,8 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkObject(doc["ledThermalSensor"], "ledThermalSensor", err) ||
       !checkObject(doc["oled"], "oled", err) ||
       !checkObject(doc["ledClock"], "ledClock", err) ||
-      !checkObject(doc["itag"], "itag", err)) return false;
+      !checkObject(doc["itag"], "itag", err) ||
+      !checkObject(doc["alarm"], "alarm", err)) return false;
 
   if (!checkString(doc["wifi"]["ssid"], 33, "wifi.ssid", err) ||
       !checkString(doc["wifi"]["pass"], sizeof(out.wifi.pass), "wifi.pass", err) ||
@@ -618,6 +631,13 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkBool(doc["ledClock"]["thermalProtectionEnabled"], "ledClock.thermalProtectionEnabled", err) ||
       !checkInt(doc["ledClock"]["autoColorIntervalSec"], 5, 3600, "ledClock.autoColorIntervalSec", err) ||
       !checkInt(doc["ledClock"]["smoothGradientSpeed"], 1, 10, "ledClock.smoothGradientSpeed", err) ||
+      !checkBool(doc["alarm"]["enabled"], "alarm.enabled", err) ||
+      !checkInt(doc["alarm"]["gpio"], -1, 39, "alarm.gpio", err) ||
+      !checkInt(doc["alarm"]["buzzerType"], 0, 1, "alarm.buzzerType", err) ||
+      !checkString(doc["alarm"]["time"], 6, "alarm.time", err) ||
+      !checkInt(doc["alarm"]["daysMask"], 0, 127, "alarm.daysMask", err) ||
+      !checkInt(doc["alarm"]["durationSec"], 1, 300, "alarm.durationSec", err) ||
+      !checkInt(doc["alarm"]["toneHz"], 200, 5000, "alarm.toneHz", err) ||
       !checkBool(doc["itag"]["enabled"], "itag.enabled", err) ||
       !checkString(doc["itag"]["addr"], sizeof(out.itagAddr), "itag.addr", err)) return false;
 
@@ -942,6 +962,18 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.ledClock.smoothGradientSpeed = led["smoothGradientSpeed"] | out.ledClock.smoothGradientSpeed;
   }
 
+  JsonObjectConst alarm = doc["alarm"];
+  if (!alarm.isNull()) {
+    out.alarm.enabled = alarm["enabled"] | out.alarm.enabled;
+    out.alarm.gpio = alarm["gpio"] | out.alarm.gpio;
+    out.alarm.buzzerType = static_cast<BuzzerType>(alarm["buzzerType"] | static_cast<uint8_t>(out.alarm.buzzerType));
+    if (alarm["time"].is<const char*>()) copyStr(out.alarm.time, sizeof(out.alarm.time), alarm["time"]);
+    out.alarm.daysMask = alarm["daysMask"] | out.alarm.daysMask;
+    out.alarm.durationSec = alarm["durationSec"] | out.alarm.durationSec;
+    out.alarm.toneHz = alarm["toneHz"] | out.alarm.toneHz;
+  }
+  }
+
   // Migrate legacy configurations that used the room DS18B20 for LED cutoff.
   // New configurations keep the two sensor roles fully independent.
   if (doc["ledThermalSensor"].isNull() && out.ledClock.thermalProtectionEnabled) {
@@ -966,6 +998,25 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     return false;
   }
   if (isBlank(out.mqtt.host)) out.mqtt.host[0] = '\0';
+  if (out.alarm.enabled) {
+    auto validAlarmTime = [](const char* value) {
+      if (!value || strlen(value) != 5 || value[2] != ':') return false;
+      if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
+          value[3] < '0' || value[3] > '5' || value[4] < '0' || value[4] > '9') return false;
+      return ((value[0] - '0') * 10 + value[1] - '0') < 24;
+    };
+    if (!validAlarmTime(out.alarm.time) || out.alarm.daysMask == 0 ||
+        out.alarm.durationSec < 1 || out.alarm.durationSec > 300 ||
+        out.alarm.toneHz < 200 || out.alarm.toneHz > 5000) {
+      err = "local alarm requires valid time, at least one day, duration 1..300 seconds and tone 200..5000 Hz";
+      return false;
+    }
+    if (out.alarm.gpio < 0) {
+      err = "local alarm requires a buzzer GPIO";
+      return false;
+    }
+  }
+
   if (out.itagEnabled && isBlank(out.itagAddr)) {
     err = "itag.addr is required when iTag is enabled";
     return false;
