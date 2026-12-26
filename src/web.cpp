@@ -572,7 +572,7 @@ void registerRoutes(bool filesystemReady) {
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
     int idx = in["index"] | 0;
     if (idx < 1 || idx > MAX_RELAYS || !in["on"].is<bool>()) return sendError(req, 400, "bad relay");
-    if (!Relay::set(idx - 1, in["on"].as<bool>())) return sendError(req, 409, "relay not enabled");
+    if (!Relay::requestSet(idx - 1, in["on"].as<bool>())) return sendError(req, 409, "relay disabled or command queue full");
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
@@ -588,7 +588,7 @@ void registerRoutes(bool filesystemReady) {
     if (deserializeJson(in, bodyGuard.body->data)) return sendError(req, 400, "bad json");
     int sp = in["speed"] | -1;
     if (sp < 0 || sp > 3) return sendError(req, 400, "speed must be 0..3");
-    if (!Fan::setSpeed(sp)) return sendError(req, 409, "fan not enabled or speed above max");
+    if (!Fan::requestSpeed(sp)) return sendError(req, 409, "fan disabled, invalid speed, or command queue full");
     sendJson(req, 200, "{\"ok\":true}");
   }, nullptr, bodyChunk);
 
@@ -596,7 +596,7 @@ void registerRoutes(bool filesystemReady) {
     RequestBodyGuard bodyGuard(takeRequestBody(req));
     if (!bodyUsable(req, bodyGuard.body)) return;
     const AppConfig cfg = Config::get();
-    if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::resumeAuto()) {
+    if (!cfg.fan.enabled || !cfg.fan.temperature.enabled || !Fan::requestResumeAuto()) {
       return sendError(req, 409, "temperature-based fan automation is not enabled");
     }
     sendJson(req, 200, "{\"ok\":true}");
