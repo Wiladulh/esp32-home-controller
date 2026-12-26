@@ -48,4 +48,4 @@ assert "Mqtt::publishSensor(t, h, hasH);" in main
 assert 'topic("sensor/temp")' in mqtt
 assert 'topic("sensor/humidity")' in mqtt
 
-print("WebUI selector, GPIO allowlist, optional LED sensor, freshness and DHT11 interval regressions passed.")
+print("WebUI selector, GPIO allowlist, optional LED sensor, freshness and five-second sensor interval regressions passed.")
