@@ -385,7 +385,8 @@ String statusJson() {
   led["brightness"] = dashboardBrightness;
   led["gradientSpeed"] = dashboardGradientSpeed;
   JsonObject alarm = d["alarm"].to<JsonObject>();
-  alarm["enabled"] = cfg.alarm.enabled && Alarm::enabled();
+  alarm["enabled"] = cfg.alarm.enabled;
+  alarm["ready"] = Alarm::enabled();
   alarm["active"] = Alarm::active();
   alarm["time"] = cfg.alarm.time;
   led["effectiveBrightness"] = LedClock::effectiveBrightness();
