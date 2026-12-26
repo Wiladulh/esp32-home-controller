@@ -1056,6 +1056,19 @@ pre {
             <p class="field-note">Board: <strong id="boardName">-</strong>. Dropdowns list only the GPIOs that are safe to use on this board.</p>
           </div>
 
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="badge">OTA</span><h2>Firmware update</h2></div></div>
+            <p class="card-sub">Upload the <code>firmware-app-only.bin</code> artifact from GitHub Actions. Keep the device powered and connected to WiFi until it restarts.</p>
+            <label for="otaFile">Firmware image (.bin)</label>
+            <input id="otaFile" type="file" accept=".bin,application/octet-stream">
+            <div class="actions">
+              <button type="button" class="btn" id="otaUploadBtn">Upload firmware</button>
+            </div>
+            <progress id="otaProgress" max="100" value="0" style="width:100%;height:10px"></progress>
+            <div class="msg" id="otaMsg" role="status"></div>
+            <p class="field-note">The update is validated before reboot. If the new firmware cannot complete its startup checks, the ESP32 rolls back to the previous application.</p>
+          </div>
+
           <div class="card" style="border-color: rgba(255, 93, 122, 0.4)">
             <div class="card-header"><div class="card-title"><span class="badge" style="background:var(--danger)">!!</span><h2 class="danger">Factory reset</h2></div></div>
             <p class="card-sub" style="margin-top:0">Erases all settings and returns to PIN 123456. Hold GPIO0 to GND for 5 seconds on the board to do the same without the WebUI.</p>
