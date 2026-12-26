@@ -130,6 +130,7 @@ struct AlarmCfg {
   bool enabled = false;
   int8_t gpio = -1;
   BuzzerType buzzerType = BuzzerType::Active;
+  bool activeHigh = true;
   char time[6] = "07:00";
   uint8_t daysMask = 0x7F;  // bit 0 = Sunday ... bit 6 = Saturday
   uint16_t durationSec = 30;
