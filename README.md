@@ -120,6 +120,7 @@ Aturan validasi (dicek di firmware saat simpan dan saat boot):
 - Saat batas jadwal berikutnya tercapai, override manual dihapus dan kendali otomatis mengambil alih.
 - Jika jadwal tidak diaktifkan untuk relay, tidak ada batas jadwal untuk menghapus override. Perintah manual akan tetap mengunci PIR sampai perangkat restart atau jadwal diaktifkan dan mencapai batas berikutnya.
 - Jadwal hanya dijalankan setelah waktu NTP valid, memakai zona WIB yang sudah dikonfigurasi firmware.
+- Jika NTP belum valid setelah boot, output otomatis tetap OFF sampai waktu valid; firmware tidak menebak jam atau memulihkan override tanpa timestamp yang sah. Alarm lokal juga dilewati pada hari tersebut bila menit jadwal terlewat saat NTP belum valid.
 - Jika konfigurasi tidak valid, firmware masuk safe mode: relay tidak diaktifkan dan pesan error tampil di serial.
 
 ## Wiring
@@ -163,7 +164,7 @@ Client MQTT yang hanya punya satu kolom topic bisa memakai `{prefix}/r1/set` unt
 | `{prefix}/sensor/humidity` | sensor (retained) | angka desimal, % (DHT22 saja) |
 | `{prefix}/status` | LWT (retained) | `online` / `offline` |
 
-Status relay/fan dipublish sebagai retained, sehingga pembaca yang baru tersambung langsung melihat keadaan terakhir. Pesan perintah retained dari broker diabaikan firmware agar perintah lama tidak dijalankan ulang saat reconnect.
+Status relay/fan dipublish sebagai retained, sehingga pembaca yang baru tersambung langsung melihat keadaan terakhir. Pesan perintah retained dari broker diabaikan firmware agar perintah lama tidak dijalankan ulang saat reconnect. Status yang baru dipublish disaring sebagai self-echo selama 500 ms; perintah same-state setelah jendela tersebut tetap dicatat sebagai manual override.
 
 Di aplikasi Android (mqtt), aktifkan TLS/SSL dan WebSocket.
 
