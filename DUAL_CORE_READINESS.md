@@ -16,7 +16,8 @@ Keep these operations in the existing loop initially:
 - Presence/PIR and schedule arbitration.
 - MQTT client servicing and outbound publication.
 - WebUI configuration jobs.
-- OLED and WS2812B rendering.
+- OLED and WS2812B rendering (Smooth Gradient is throttled to 25 frames/s).
+- Local buzzer alarm scheduling and buzzer GPIO output.
 - NVS configuration writes.
 
 The loop remains the sole application owner for relay/fan GPIO and display peripherals. Do not move NVS writes into a new task.
@@ -39,7 +40,7 @@ The Sensor module already protects shared reading state with its mutex. Its publ
 
 ## Runtime measurements
 
-The loop records average and maximum execution time for its modules. The sensor task has separate average/maximum `Sensor::tick()` timing, its core ID, and its stack high-water mark; the loop and AsyncTCP stack high-water marks are also retained.
+The loop records average and maximum execution time for its modules, including the local alarm scheduler. The WebUI status endpoint reports server-side JSON build time, and the browser displays status/config round-trip timings. The sensor task has separate average/maximum `Sensor::tick()` timing, its core ID, and its stack high-water mark; the loop and AsyncTCP stack high-water marks are also retained.
 
 Collect measurements on the physical board with normal Wi-Fi/MQTT traffic, WebUI polling/configuration saves, active sensor reads, and installed displays enabled. Use those results to choose task stack size, priority, and core affinity. The current diagnostics do not report per-core idle percentage or full CPU utilization.
 
@@ -51,4 +52,11 @@ Collect measurements on the physical board with normal Wi-Fi/MQTT traffic, WebUI
 4. Keep MQTT publication in the loop through the queue consumer.
 5. Keep relay/fan GPIO, displays, and NVS writes in the loop.
 6. Measure stack high-water mark and task runtime under worst-case Wi-Fi/TLS and sensor load.
-7. Confirm watchdog behavior, stale sensor handling, queue overwrite semantics, and Wi-Fi stability on hardware before treating the migration as validated.
+7. Confirm watchdog behavior, stale sensor handling, queue overwrite semantics, alarm timing/output, and Wi-Fi stability on hardware before treating the migration as validated.
+
+## Explicit limits
+
+- Only sensor acquisition is currently moved to Core 0. Other application modules remain on the loop/Core 1 path to preserve single-owner GPIO, display, MQTT, and NVS behavior.
+- Core 0 is shared with Wi-Fi/network system work; no claim of per-core CPU utilization or worst-case latency is made from host CI.
+- The buzzer stop request is atomic, but physical GPIO/LEDC changes are executed by the loop task only.
+- No wireless audio, phone-triggered alarm, or remote phone alarm integration is included.
