@@ -1336,8 +1336,11 @@ pre {
   function setText(id, text) { $("#" + id).textContent = text; }
 
   function renderStatus(s) {
-    setText("stMqtt", s.mqtt ? "Online" : "Offline");
-    $("#dotMqtt").classList.toggle("ok", !!s.mqtt);
+    const mqttReady = s.mqttSubscriptionsReady === true;
+    const mqttFailures = Number(s.mqttSubscriptionFailures || 0);
+    setText("stMqtt", !s.mqtt ? "Offline" : mqttReady ? "Online" :
+      mqttFailures ? "Online (subscribe failed)" : "Online (subscribing)");
+    $("#dotMqtt").classList.toggle("ok", !!s.mqtt && mqttReady);
     if (!s.itagEnabled) {
       setText("stItag", "Off");
       $("#dotItag").classList.remove("ok");
