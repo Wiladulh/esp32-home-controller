@@ -1363,7 +1363,7 @@ pre {
     renderFan(s.fan || null);
     const alarm = s.alarm || {};
     $("#alarmDashboardCard").classList.toggle("hidden", !alarm.enabled);
-    $("#alarmState").textContent = alarm.active ? "SOUNDING" : "READY";
+    $("#alarmState").textContent = !alarm.ready ? "NOT READY" : (alarm.active ? "SOUNDING" : "READY");
     $("#alarmState").classList.toggle("on", !!alarm.active);
     $("#alarmStopBtn").disabled = !alarm.active;
     $("#alarmScheduleText").textContent = "Scheduled " + (alarm.time || "--:--") + " WIB; stop manually or it ends automatically.";
@@ -1566,6 +1566,9 @@ pre {
     const schedule = Number($("#ledScheduleMode").value) === 1;
     $("#ledScheduleStart").disabled = !schedule || !enabled;
     $("#ledScheduleEnd").disabled = !schedule || !enabled;
+    const colorMode = Number($("#ledColorMode").value);
+    $("#ledAutoInterval").disabled = !enabled || colorMode !== 1;
+    $("#ledGradientSpeed").disabled = !enabled || colorMode !== 2;
     const brightnessSchedule = $("#ledBrightnessScheduleEn").checked;
     $("#ledBrightnessScheduleFields").classList.toggle("hidden", !enabled || !brightnessSchedule);
     $("#ledBrightnessScheduleEn").disabled = !enabled;
