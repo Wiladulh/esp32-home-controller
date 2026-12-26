@@ -109,7 +109,10 @@ jobs:
 
       - name: Check MQTT command topics and rate limit
         run: python test/mqtt_command_regression.py
-\n      - name: Check OTA partition layout and rollback configuration\n        run: python test/ota_partition_regression.py\n
+
+      - name: Check OTA partition layout and rollback configuration
+        run: python test/ota_partition_regression.py
+
   firmware-build:
     needs: host-tests
     if: github.event_name != 'workflow_dispatch' || inputs.build_firmware
