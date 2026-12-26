@@ -905,7 +905,7 @@ pre {
 
               <details class="module" open>
                 <summary>
-                  <div class="module-head-text">Matrix &amp; layout<small>Size, orientation, wiring and page timing</small></div>
+                  <div class="module-head-text">Matrix &amp; layout<small>Landscape, panel start and page timing</small></div>
                   <span class="pill info">GRID</span>
                 </summary>
                 <div class="module-body">
@@ -924,25 +924,14 @@ pre {
                     </div>
                   </div>
                   <p class="field-note">Total LEDs: <strong id="ledCount">192</strong> (max 256 without PSRAM).</p>
-                  <div class="row3">
-                    <div>
-                      <label for="ledOrientation">Orientation</label>
-                      <select id="ledOrientation">
-                        <option value="0">Portrait</option>
-                        <option value="1">Landscape</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="ledStartCorner">First LED corner</label>
-                      <select id="ledStartCorner">
-                        <option value="0">Top left</option>
-                        <option value="1">Top right</option>
-                        <option value="2">Bottom left</option>
-                        <option value="3">Bottom right</option>
-                      </select>
-                    </div>
+                  <div>
+                    <label for="ledStartCorner">LED 0 start panel</label>
+                    <select id="ledStartCorner">
+                      <option value="0">First panel (panel 1)</option>
+                      <option value="1">Third panel (panel 3)</option>
+                    </select>
                   </div>
-                  <label class="check"><input type="checkbox" id="ledReverseOrder"> Reverse LED order (strip runs the other way)</label>
+                  <p class="field-note">Clock layout is fixed to landscape. Select only which end panel contains LED 0; additional mirroring and reverse-order controls are intentionally unavailable.</p>
                 </div>
               </details>
 
@@ -1740,9 +1729,7 @@ pre {
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
     setVal("ledRows", led.rows ?? 24);
-    setVal("ledOrientation", led.orientation ?? 0);
-    setVal("ledStartCorner", led.startCorner ?? 0);
-    setChk("ledReverseOrder", led.reverseOrder ?? false);
+    setVal("ledStartCorner", (led.startCorner === 1 || led.startCorner === 3) ? 1 : 0);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
@@ -1820,10 +1807,9 @@ pre {
       const ledCount = num("ledColumns") * num("ledRows");
       if (num("ledGpio") < 0) return fail("LED Clock requires an available data GPIO.");
       if (!Number.isInteger(num("ledColumns")) || !Number.isInteger(num("ledRows")) ||
-          num("ledColumns") < 3 || num("ledColumns") > 32 ||
-          num("ledRows") < 3 || num("ledRows") > 32 ||
-          (num("ledColumns") < 5 && num("ledRows") < 5) || ledCount > 256) {
-        return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
+          num("ledColumns") < 8 || num("ledColumns") > 32 ||
+          num("ledRows") < 22 || num("ledRows") > 32 || ledCount > 256) {
+        return fail("Landscape LED clock needs at least 8 columns and 22 rows; maximum 256 LEDs.");
       }
       if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
       if (!Number.isInteger(num("ledGradientSpeed")) || num("ledGradientSpeed") < 1 || num("ledGradientSpeed") > 10) return fail("Gradient speed must be 1–10.");
@@ -1959,9 +1945,9 @@ pre {
         gpio: num("ledGpio"),
         columns: num("ledColumns"),
         rows: num("ledRows"),
-        orientation: num("ledOrientation"),
+        orientation: 1,
         startCorner: num("ledStartCorner"),
-        reverseOrder: ck("ledReverseOrder"),
+        reverseOrder: false,
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
         scheduleEnd: v("ledScheduleEnd"),
@@ -2130,9 +2116,14 @@ pre {
       }
       if (state !== "succeeded") throw new Error("Configuration save timed out. Check the device before retrying.");
       saveMsg.className = "msg ok show";
-      saveMsg.textContent = "Saved and verified in NVS. The device is restarting; reconnect in about 10 seconds.";
-      token = null;
-      $("#cfgArea").querySelectorAll("input, select, button").forEach((el) => { el.disabled = true; });
+      if (result.restartRequired === true) {
+        saveMsg.textContent = "Saved and verified in NVS. The device is restarting; reconnect in about 10 seconds.";
+        token = null;
+        $("#cfgArea").querySelectorAll("input, select, button").forEach((el) => { el.disabled = true; });
+      } else {
+        saveMsg.textContent = "Saved and verified in NVS. No reboot is required for these changes.";
+        btn.disabled = false;
+      }
     } catch (err) {
       saveMsg.className = "msg err show";
       saveMsg.textContent = err.message;
