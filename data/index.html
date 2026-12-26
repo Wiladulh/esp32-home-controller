@@ -530,8 +530,13 @@ pre {
           <select id="ledDashMode">
             <option value="0">Manual</option>
             <option value="1">Automatic</option>
+            <option value="2">Smooth Gradient</option>
           </select>
         </div>
+      </div>
+      <div class="led-bright hidden" id="ledGradientControl">
+        <label for="ledDashGradientSpeed">Gradient speed: <span id="ledDashGradientSpeedValue">5</span>/10</label>
+        <input id="ledDashGradientSpeed" type="range" min="1" max="10" step="1" value="5">
       </div>
       <div class="led-bright">
         <label for="ledDashBrightness">Brightness: <span id="ledDashBrightnessValue">50</span>%</label>
@@ -984,7 +989,12 @@ pre {
                       <select id="ledColorMode">
                         <option value="0">Manual</option>
                         <option value="1">Automatic</option>
+                        <option value="2">Smooth Gradient</option>
                       </select>
+                    </div>
+                    <div>
+                      <label for="ledGradientSpeed">Gradient speed (1 slow – 10 fast)</label>
+                      <input id="ledGradientSpeed" type="number" min="1" max="10" step="1" value="5">
                     </div>
                     <div>
                       <label for="ledAutoInterval">Automatic interval (seconds)</label>
@@ -1301,7 +1311,12 @@ pre {
     const led = s.ledClock || {};
     $("#ledDashboardCard").classList.toggle("hidden", !led.enabled);
     if (led.enabled) {
-      if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode === 2 ? 0 : (led.mode ?? 0));
+      if (document.activeElement !== $("#ledDashMode")) setVal("ledDashMode", led.mode ?? 0);
+      $("#ledGradientControl").classList.toggle("hidden", Number(led.mode) !== 2);
+      if (document.activeElement !== $("#ledDashGradientSpeed")) {
+        setVal("ledDashGradientSpeed", led.gradientSpeed ?? 5);
+        setText("ledDashGradientSpeedValue", led.gradientSpeed ?? 5);
+      }
       if (document.activeElement !== $("#ledDashColor")) setVal("ledDashColor", "#" + Number(led.color ?? 0xffffff).toString(16).padStart(6, "0").slice(-6));
       window.syncLedSwatch && window.syncLedSwatch();
       if (document.activeElement !== $("#ledDashBrightness")) {
@@ -1666,7 +1681,8 @@ pre {
     setVal("ledBrightnessScheduleEnd", led.brightnessScheduleEnd ?? "06:00");
     setVal("ledScheduledBrightness", led.scheduledBrightnessPercent ?? 50);
     setChk("ledThermalEn", led.thermalProtectionEnabled ?? false);
-    setVal("ledColorMode", Math.min(1, led.colorMode ?? 0));
+    setVal("ledColorMode", Math.min(2, led.colorMode ?? 0));
+    setVal("ledGradientSpeed", led.smoothGradientSpeed ?? 5);
     setVal("ledAutoInterval", led.autoColorIntervalSec ?? 30);
     refreshLedConfigFields();
 
@@ -1716,6 +1732,7 @@ pre {
         return fail("LED matrix needs at least 3 columns, 3 rows, and 5 pixels on one side; maximum 256 LEDs.");
       }
       if (!Number.isInteger(num("ledAutoInterval")) || num("ledAutoInterval") < 5 || num("ledAutoInterval") > 3600) return fail("Automatic color interval must be 5–3600 seconds.");
+      if (!Number.isInteger(num("ledGradientSpeed")) || num("ledGradientSpeed") < 1 || num("ledGradientSpeed") > 10) return fail("Gradient speed must be 1–10.");
       if (ck("ledBrightnessScheduleEn") &&
           (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleStart")) ||
            !/^([01]\d|2[0-3]):[0-5]\d$/.test(v("ledBrightnessScheduleEnd")) ||
@@ -1860,7 +1877,8 @@ pre {
         scheduledBrightnessPercent: num("ledScheduledBrightness"),
         thermalProtectionEnabled: ck("ledThermalEn"),
         colorMode: num("ledColorMode"),
-        autoColorIntervalSec: num("ledAutoInterval")
+        autoColorIntervalSec: num("ledAutoInterval"),
+        smoothGradientSpeed: num("ledGradientSpeed")
       },
       itag: { enabled: ck("itagEn"), addr: addr }
     };
@@ -1931,7 +1949,15 @@ pre {
       flash(err.message);
     }
   }
-  $("#ledDashMode").addEventListener("change", () => sendLedControl({ mode: Number($("#ledDashMode").value) }));
+  $("#ledDashMode").addEventListener("change", () => {
+    const mode = Number($("#ledDashMode").value);
+    $("#ledGradientControl").classList.toggle("hidden", mode !== 2);
+    sendLedControl({ mode });
+  });
+  $("#ledDashGradientSpeed").addEventListener("input", () => {
+    setText("ledDashGradientSpeedValue", $("#ledDashGradientSpeed").value);
+    sendLedControl({ gradientSpeed: Number($("#ledDashGradientSpeed").value) });
+  });
   function applyManualLedColor(color) {
     $("#ledDashMode").value = "0";
     sendLedControl({ mode: 0, color: parseInt(color.slice(1), 16) });
