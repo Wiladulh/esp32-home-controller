@@ -37,7 +37,7 @@ relay_required = [
     "xQueueCreate(RELAY_COMMAND_QUEUE_LENGTH, sizeof(RelayCommand))",
     "xQueueSend(commandQueue, &command, 0) == pdTRUE",
     "xQueueReceive(commandQueue, &command, 0) == pdTRUE",
-    "Relay::requestSet",
+    "bool requestSet(",
 ]
 for text in relay_required:
     if text not in relay:
@@ -48,8 +48,8 @@ fan_required = [
     "xQueueCreate(FAN_COMMAND_QUEUE_LENGTH, sizeof(FanCommand))",
     "xQueueSend(commandQueue, &command, 0) == pdTRUE",
     "xQueueReceive(commandQueue, &command, 0) == pdTRUE",
-    "Fan::requestSpeed",
-    "Fan::requestResumeAuto",
+    "bool requestSpeed(",
+    "bool requestResumeAuto",
 ]
 for text in fan_required:
     if text not in fan:
