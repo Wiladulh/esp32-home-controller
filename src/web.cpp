@@ -607,6 +607,18 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   // ---- PIN protected: config, factory reset, iTag tools
+  // Firmware upload is PIN/session protected and writes only the inactive OTA slot.
+  server.on("/api/update", HTTP_POST, [](AsyncWebServerRequest* req) {
+    REQUIRE_AUTH(req);
+    if (req->_tempObject != &otaFinishedTag) {
+      if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
+      sendError(req, 400, "firmware upload failed or image was invalid");
+      return;
+    }
+    sendJson(req, 200, "{\"ok\":true,\"restarting\":true}");
+    Web::requestRestart(2500);
+  }, otaUploadChunk);
+
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {
     REQUIRE_AUTH(req);
     // A newer request supersedes a stalled stream after the timeout. The older stream
