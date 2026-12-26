@@ -35,6 +35,9 @@ assert "LedGradientLogic::hueAt" in led and ">= 40U" in led
 assert "smoothGradientSpeed" in config and "hasGradientSpeed" in led
 assert "ledDashGradientSpeed" in html and "ledGradientSpeed" in html
 assert "cycleDurationMs" in gradient_logic
+assert 'd["statusBuildUs"]' in web and "micros() - statusStartedAtUs" in web
+assert 'performance.now()' in html and 'id="webUiPerf"' in html
+assert 'Cache-Control", "no-cache"' in web and 'Content-Encoding", "gzip"' in web
 cutoff = relay.split("const bool clearAtDailyCutoff", 1)[1].split("if (restoreCallback)", 1)[0]
 assert "stateWritePending = true;" in cutoff
 assert "clearPersistedRelayState()" not in cutoff, "cutoff must not delete old NVS before writing the replacement snapshot"
