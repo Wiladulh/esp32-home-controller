@@ -1,6 +1,7 @@
 #include "relay.h"
 
 #include <Preferences.h>
+#include <atomic>
 #include <stddef.h>
 #include <string.h>
 #include <time.h>
@@ -54,6 +55,7 @@ struct PersistedRelayState {
 static_assert(sizeof(PersistedRelayState) <= 128, "relay state blob unexpectedly large");
 
 State st[MAX_RELAYS];
+std::atomic<bool> relayEnabled[MAX_RELAYS]{};
 Relay::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
 QueueHandle_t commandQueue = nullptr;
@@ -206,6 +208,7 @@ void begin() {
     const RelayCfg& relay = cfg.relays[i];
     state = State{};
     state.enabled = relay.enabled;
+    relayEnabled[i].store(state.enabled, std::memory_order_release);
     state.gpio = relay.enabled ? relay.gpio : -1;
     state.button = relay.enabled ? relay.buttonGpio : -1;
     state.activeHigh = relay.activeHigh;
@@ -434,7 +437,8 @@ void tick() {
 }
 
 bool requestSet(uint8_t index, bool on) {
-  if (index >= MAX_RELAYS || !commandQueue || !isEnabled(index)) return false;
+  if (index >= MAX_RELAYS || !commandQueue ||
+      !relayEnabled[index].load(std::memory_order_acquire)) return false;
   const RelayCommand command{index, on};
   return xQueueSend(commandQueue, &command, 0) == pdTRUE;
 }
@@ -494,11 +498,8 @@ bool get(uint8_t index) {
 }
 
 bool isEnabled(uint8_t index) {
-  if (index >= MAX_RELAYS || !stateMutex) return false;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const bool value = st[index].enabled;
-  xSemaphoreGive(stateMutex);
-  return value;
+  if (index >= MAX_RELAYS) return false;
+  return relayEnabled[index].load(std::memory_order_acquire);
 }
 
 bool manualOverrideActive(uint8_t index) {
