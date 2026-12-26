@@ -200,21 +200,21 @@ jobs:
           cp $B/firmware.bin ota-firmware.bin
           cp $B/littlefs.bin ota-littlefs.bin
           cat > ota-migration.txt <<'EOF'
-One-time migration to OTA partitions (4 MB ESP32)
-
-This migration changes the partition table and moves LittleFS from 0x300000 to
-0x340000. It is required once before WebUI OTA uploads can be used.
-
-Connect the ESP32 by USB, enter download mode, extract this artifact, then run
-the following command from the extracted directory:
-
-python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
-
-Change the serial port if needed. Do NOT run erase-flash. The command intentionally
-does not write the NVS region at 0x9000, so saved WiFi/MQTT/configuration data is
-preserved. After the device boots, future application-only updates can be uploaded
-from Config > System > Firmware update using firmware-app-only.bin.
-EOF
+          One-time migration to OTA partitions (4 MB ESP32)
+          
+          This migration changes the partition table and moves LittleFS from 0x300000 to
+          0x340000. It is required once before WebUI OTA uploads can be used.
+          
+          Connect the ESP32 by USB, enter download mode, extract this artifact, then run
+          the following command from the extracted directory:
+          
+          python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
+          
+          Change the serial port if needed. Do NOT run erase-flash. The command intentionally
+          does not write the NVS region at 0x9000, so saved WiFi/MQTT/configuration data is
+          preserved. After the device boots, future application-only updates can be uploaded
+          from Config > System > Firmware update using firmware-app-only.bin.
+          EOF
 
       - name: Prepare exact-build debug symbols and build manifest
         run: |
