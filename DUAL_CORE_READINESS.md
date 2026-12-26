@@ -4,7 +4,7 @@
 
 The Arduino `loop()` remains the single owner of control-plane work. AsyncTCP is pinned to Core 1 with `CONFIG_ASYNC_TCP_RUNNING_CORE=1`, so Core 1 already hosts both the Arduino loop and AsyncTCP service task. Wi-Fi/network system tasks also need CPU time; do not displace them with an application task at an aggressive priority.
 
-No application task is created by this preparation change. The goal is to establish safe data ownership and collect timing evidence before creating a second task.
+The sensor acquisition task is now pinned to Core 0 at priority 1 with a 6144-byte stack and a 10 ms cooperative period. The main loop stays on Core 1 as configured for Arduino/AsyncTCP. These are conservative initial settings, not proven optimal values; validate stack high-water mark, execution time, watchdog behavior, and Wi-Fi stability on the physical board.
 
 ## Proposed ownership
 
@@ -25,7 +25,7 @@ The loop remains the sole application owner for relay/fan GPIO and display perip
 
 The first candidate for a dedicated task is `Sensor::tick()`. It owns the DHT/DS18B20/NTC driver instances and sensor scheduling. It must not call MQTT, WebUI, relay, fan, display, or NVS APIs directly.
 
-The candidate may be pinned to Core 0 at a priority below networking/system work, but exact core, priority, and stack must be finalized from device measurements. Core 0 is not idle: Wi-Fi and network system tasks use CPU time there.
+The task is pinned to Core 0 at priority 1, below Wi-Fi/network system work. It starts only when the telemetry queue exists and safe mode is inactive. Initial stack is 6144 bytes; the task yields every 10 ms. Core 0 is not idle: Wi-Fi and network system tasks use CPU time there.
 
 ## Cross-task boundary already established
 
@@ -51,4 +51,4 @@ Collect measurements on the physical board with normal Wi-Fi/MQTT traffic, WebUI
 4. Keep MQTT publication in the loop through the queue consumer.
 5. Keep relay/fan GPIO, displays, and NVS writes in the loop.
 6. Measure stack high-water mark and task runtime under worst-case Wi-Fi/TLS and sensor load.
-7. Test watchdog behavior, stale sensor handling, and queue overwrite semantics on hardware before enabling the task by default.
+7. Confirm task stack high-water mark, tick duration, watchdog behavior, stale sensor handling, and queue overwrite semantics on hardware. If task creation fails, the main loop retains the sensor tick fallback.
