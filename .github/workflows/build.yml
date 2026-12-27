@@ -326,7 +326,7 @@ jobs:
         with:
           name: ota-migration-4MB
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           path: |
             ota-bootloader.bin
             ota-partitions.bin
@@ -339,7 +339,7 @@ jobs:
         with:
           name: esp32-home-controller-debug
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           path: |
             firmware-app-only.bin
             firmware.elf
