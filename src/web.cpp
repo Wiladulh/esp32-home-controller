@@ -365,9 +365,32 @@ bool bodyUsable(AsyncWebServerRequest* req, const RequestBody* body) {
   return true;
 }
 
-constexpr size_t STATUS_JSON_CAPACITY = 2048;
+constexpr size_t STATUS_JSON_CAPACITY = 4096;
+char statusJsonBuffer[STATUS_JSON_CAPACITY];
+portMUX_TYPE statusJsonMux = portMUX_INITIALIZER_UNLOCKED;
+bool statusJsonBusy = false;
+uint32_t statusJsonGeneration = 0;
 
-String statusJson() {
+bool acquireStatusJsonBuffer(uint32_t& generation) {
+  bool acquired = false;
+  portENTER_CRITICAL(&statusJsonMux);
+  if (!statusJsonBusy) {
+    statusJsonBusy = true;
+    ++statusJsonGeneration;
+    generation = statusJsonGeneration;
+    acquired = true;
+  }
+  portEXIT_CRITICAL(&statusJsonMux);
+  return acquired;
+}
+
+void releaseStatusJsonBuffer(uint32_t generation) {
+  portENTER_CRITICAL(&statusJsonMux);
+  if (statusJsonBusy && statusJsonGeneration == generation) statusJsonBusy = false;
+  portEXIT_CRITICAL(&statusJsonMux);
+}
+
+bool buildStatusJson(char* output, size_t capacity, size_t& length) {
   const uint32_t statusStartedAtUs = micros();
   const AppConfig& cfg = Config::get();
   JsonDocument d;
@@ -449,11 +472,56 @@ String statusJson() {
   // Serialize into a fixed buffer. serializeJson(String) grows its string in steps, and each
   // step needs a larger contiguous block, which a fragmented heap cannot provide.
   d["statusBuildUs"] = micros() - statusStartedAtUs;
-  static char out[STATUS_JSON_CAPACITY];
-  if (d.overflowed()) return String("{\"error\":\"status too large\"}");
-  const size_t written = serializeJson(d, out, sizeof(out));
-  if (written == 0 || written >= sizeof(out)) return String("{\"error\":\"status too large\"}");
-  return String(out);  // one exact-size allocation
+  if (d.overflowed()) {
+    Serial.printf("[web] /api/status JSON document overflow (capacity=%u)\n",
+                  static_cast<unsigned>(capacity));
+    return false;
+  }
+  const size_t written = serializeJson(d, output, capacity);
+  if (written == 0 || written >= capacity) {
+    Serial.printf("[web] /api/status JSON output overflow (written=%u capacity=%u)\n",
+                  static_cast<unsigned>(written), static_cast<unsigned>(capacity));
+    return false;
+  }
+  length = written;
+  return true;
+}
+
+
+void sendStatusJson(AsyncWebServerRequest* req) {
+  uint32_t generation = 0;
+  if (!acquireStatusJsonBuffer(generation)) {
+    sendError(req, 503, "status response busy");
+    return;
+  }
+
+  size_t length = 0;
+  if (!buildStatusJson(statusJsonBuffer, sizeof(statusJsonBuffer), length)) {
+    releaseStatusJsonBuffer(generation);
+    sendError(req, 500, "status serialization failed");
+    return;
+  }
+
+  AsyncWebServerResponse* response = req->beginChunkedResponse(
+      "application/json",
+      [generation, length](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+        if (index >= length) {
+          releaseStatusJsonBuffer(generation);
+          return 0;
+        }
+        const size_t count = std::min(maxLen, length - index);
+        memcpy(buffer, statusJsonBuffer + index, count);
+        if (index + count >= length) releaseStatusJsonBuffer(generation);
+        return count;
+      });
+  if (!response) {
+    releaseStatusJsonBuffer(generation);
+    sendError(req, 503, "status response unavailable");
+    return;
+  }
+
+  req->onDisconnect([generation]() { releaseStatusJsonBuffer(generation); });
+  req->send(response);
 }
 
 // Config as shown in the Config tab: secrets blanked, plus board profile and PIN state.
@@ -569,7 +637,7 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest* req) {
-    sendJson(req, 200, statusJson());
+    sendStatusJson(req);
   });
 
   server.on("/api/relay", HTTP_POST, [](AsyncWebServerRequest* req) {
