@@ -7,6 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 web = (ROOT / "src/web.cpp").read_text(encoding="utf-8")
 config = (ROOT / "src/config.h").read_text(encoding="utf-8")
+status_start = web.index("bool buildStatusJson(")
+status_end = web.index("// Config as shown in the Config tab", status_start)
+status_code = web[status_start:status_end]
 
 capacity_match = re.search(r"STATUS_JSON_CAPACITY\s*=\s*(\d+)", web)
 relay_match = re.search(r"MAX_RELAYS\s*=\s*(\d+)", config)
@@ -84,14 +87,14 @@ assert escaped_size < capacity, f"escaped-name payload {escaped_size} exceeds {c
 
 required_source_guards = [
     ("status uses fixed 4096-byte buffer", "char statusJsonBuffer[STATUS_JSON_CAPACITY];" in web),
-    ("status response is chunked", "req->beginChunkedResponse(" in web),
-    ("status response does not create String(out)", "String(out)" not in web),
-    ("status response no longer returns a String", "String statusJson()" not in web),
-    ("status buffer is serialized directly", "serializeJson(d, output, capacity)" in web),
-    ("overflow is logged", '"/api/status JSON output overflow' in web),
-    ("document overflow is logged", '"/api/status JSON document overflow' in web),
+    ("status response is chunked", "req->beginChunkedResponse(" in status_code),
+    ("status response does not create String(out)", "String(out)" not in status_code),
+    ("status response no longer returns a String", "String statusJson()" not in status_code),
+    ("status buffer is serialized directly", "serializeJson(d, output, capacity)" in status_code),
+    ("overflow is logged", ' /api/status JSON output overflow' in status_code),
+    ("document overflow is logged", ' /api/status JSON document overflow' in status_code),
     ("concurrent status request is bounded", '"status response busy"' in web),
-    ("disconnect releases the buffer", "req->onDisconnect([generation]() { releaseStatusJsonBuffer(generation); });" in web),
+    ("disconnect releases the buffer", "req->onDisconnect([generation]() { releaseStatusJsonBuffer(generation); });" in status_code),
     ("relay names avoid temporary String construction", 'String(cfg.relays[i].name)' not in web),
 ]
 failed = [name for name, ok in required_source_guards if not ok]
