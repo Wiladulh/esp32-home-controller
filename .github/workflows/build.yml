@@ -189,7 +189,7 @@ jobs:
           limit = 6144
           parsed = []
           for line in report.splitlines():
-              fields = line.rsplit("\\t", 2)
+              fields = line.rsplit("\t", 2)
               if len(fields) != 3:
                   continue
               try:
