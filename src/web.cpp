@@ -471,8 +471,7 @@ bool buildStatusJson(char* output, size_t capacity, size_t& length) {
     s["humidity"] = Sensor::lastHumidity();
   }
 
-  // Serialize into a fixed buffer. serializeJson(String) grows its string in steps, and each
-  // step needs a larger contiguous block, which a fragmented heap cannot provide.
+  // Serialize directly into the bounded static response buffer.
   d["statusBuildUs"] = micros() - statusStartedAtUs;
   if (d.overflowed()) {
     Serial.printf("[web] /api/status JSON document overflow (capacity=%u)\n",
