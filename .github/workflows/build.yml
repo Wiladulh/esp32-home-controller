@@ -1,5 +1,8 @@
 name: build-firmware
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -153,33 +156,59 @@ jobs:
           python-version: "3.11"
 
       - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@v1
+        uses: Wiladulh/github-actions-library/actions/platformio@01f463a4ced2e3acc3bce9e0b452e58bd9e65016
         with:
           cache-version: ${{ hashFiles('sdkconfig.custom', 'partitions.csv') }}
 
       - name: Install PlatformIO and esptool
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --upgrade platformio esptool
+          python -m pip install "platformio==6.2.0" "esptool==5.7.0"
 
       - name: Pin pioarduino Core for custom_sdkconfig
         run: |
           printf 'pioarduino==6.2.0\n' > "$RUNNER_TEMP/uv-constraints.txt"
           echo "UV_CONSTRAINT=$RUNNER_TEMP/uv-constraints.txt" >> "$GITHUB_ENV"
 
+      - name: Verify no build-time Wi-Fi credentials are configured
+        run: |
+          ! grep -R -n -E 'FW_TEST_WIFI_(SSID|PASS)' platformio.ini src
+
       - name: Build firmware
-        env:
-          FW_TEST_WIFI_SSID: ${{ secrets.FW_TEST_WIFI_SSID }}
-          FW_TEST_WIFI_PASS: ${{ secrets.FW_TEST_WIFI_PASS }}
         run: pio run -e esp32dev
 
-      - name: Collect compiler stack-usage reports
+      - name: Collect and enforce compiler stack-usage reports
         run: |
           set -eu
           B=.pio/build/esp32dev
           find "$B" -type f -name '*.su' -print -exec cat {} \; > firmware-stack-usage.txt
           test -s firmware-stack-usage.txt
-          grep -E 'Config.*(begin|fromJson)|setup\(' firmware-stack-usage.txt || true
+          python - <<'PY'
+          from pathlib import Path
+
+          report = Path("firmware-stack-usage.txt").read_text(encoding="utf-8")
+          limit = 6144
+          parsed = []
+          for line in report.splitlines():
+              fields = line.rsplit("\\t", 2)
+              if len(fields) != 3:
+                  continue
+              try:
+                  size = int(fields[1])
+              except ValueError:
+                  continue
+              parsed.append((size, fields[0], fields[2]))
+          if not parsed:
+              raise SystemExit("No parseable GCC .su stack-usage entries found")
+          largest = sorted(parsed, reverse=True)[:10]
+          print(f"Parsed {len(parsed)} stack frames; largest frame limit: {limit} bytes")
+          for size, function, kind in largest:
+              print(f"{size:5d} bytes [{kind}] {function}")
+          violations = [(size, function) for size, function, _ in parsed if size > limit]
+          if violations:
+              for size, function in violations:
+                  print(f"ERROR: {size} byte stack frame exceeds {limit}: {function}")
+              raise SystemExit(1)
+          PY
 
       - name: Verify generated ESP-IDF configuration
         run: |
@@ -195,6 +224,8 @@ jobs:
 
       - name: Build compressed WebUI and LittleFS
         run: |
+          set -eu
+          trap 'rm -f data/index.html.gz' EXIT
           python - <<'PY'
           import gzip
           from pathlib import Path
@@ -205,7 +236,6 @@ jobs:
           print(f"WebUI source: {source.stat().st_size} bytes; gzip: {target.stat().st_size} bytes")
           PY
           pio run -e esp32dev -t buildfs
-          rm data/index.html.gz
 
       - name: Verify OTA application slot capacity
         run: |
@@ -288,7 +318,7 @@ jobs:
         with:
           name: full-flash-4MB
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           path: full-flash-4MB.bin
 
       - name: Upload one-time OTA migration bundle
