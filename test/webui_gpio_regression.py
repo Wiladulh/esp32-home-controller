@@ -31,4 +31,21 @@ assert "analogReadMilliVolts" in sensor
 assert "std::min<uint16_t>(configuredLedInterval, (uint16_t)10)" in sensor
 assert 's["valid"] = Sensor::isFresh();' in web
 
-print("WebUI selector, GPIO allowlist, optional LED sensor and freshness regressions passed.")
+main = Path("src/main.cpp").read_text(encoding="utf-8")
+mqtt = Path("src/mqtt.cpp").read_text(encoding="utf-8")
+
+assert "constexpr uint32_t SENSOR_UPDATE_INTERVAL_MS = 5000;" in sensor
+assert "intervalMs = SENSOR_UPDATE_INTERVAL_MS;" in sensor
+assert "uint16_t intervalSec = 5;" in Path("src/config.h").read_text(encoding="utf-8")
+assert "function refreshSensorIntervalControl()" in html
+assert "refreshSensorIntervalControl();" in html
+assert 'interval.value = "5";' in html
+assert "interval.disabled = true;" in html
+assert "All primary sensors are read every 5 seconds." in html
+assert 'setInterval(refreshStatus, 5000);' in html
+assert "Sensor::onReading(onSensor);" in main
+assert "Mqtt::publishSensor(t, h, hasH);" in main
+assert 'topic("sensor/temp")' in mqtt
+assert 'topic("sensor/humidity")' in mqtt
+
+print("WebUI selector, GPIO allowlist, optional LED sensor, freshness and five-second sensor interval regressions passed.")

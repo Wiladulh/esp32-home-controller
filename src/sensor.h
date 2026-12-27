@@ -9,7 +9,7 @@ namespace Sensor {
 using ReadingCb = std::function<void(float celsius, float humidity, bool hasHumidity)>;
 
 void begin(bool ledClockEnabled = true);  // reads config; optional LED sensor is isolated from core
-void tick();           // reads at configured interval (blocking only during the read itself)
+void tick();           // schedules primary sensor reads every 5 seconds
 bool valid();          // at least one successful reading
 bool isFresh();        // latest successful reading is within two configured intervals
 float lastTemp();

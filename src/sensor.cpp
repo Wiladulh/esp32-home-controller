@@ -13,6 +13,7 @@
 namespace {
 SensorType type = SensorType::None;
 int8_t pin = -1;
+constexpr uint32_t SENSOR_UPDATE_INTERVAL_MS = 5000;
 uint32_t intervalMs = 30000;
 uint32_t lastReadMs = 0;
 uint32_t lastSuccessMs = 0;
@@ -117,7 +118,7 @@ void begin(bool ledClockEnabled) {
   ledSensorCfg = cfg.ledThermalSensor;
   type = c.type;
   pin = c.gpio;
-  intervalMs = (uint32_t)std::max<uint16_t>(c.intervalSec, (uint16_t)5) * 1000UL;
+  intervalMs = SENSOR_UPDATE_INTERVAL_MS;
   haveReading = false;
   lastReadMs = 0;
   lastSuccessMs = 0;

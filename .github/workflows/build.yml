@@ -1,5 +1,8 @@
 name: build-firmware
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -50,6 +53,27 @@ jobs:
             -o /tmp/led-clock-logic
           /tmp/led-clock-logic
 
+      - name: Test smooth gradient timing (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/led_gradient_logic.cpp \
+            -o /tmp/led-gradient-logic
+          /tmp/led-gradient-logic
+
+      - name: Test local alarm schedule (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/alarm_logic.cpp \
+            -o /tmp/alarm-logic
+          /tmp/alarm-logic
+
+      - name: Test configuration validation boundaries (host)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            test/config_validation_logic.cpp \
+            -o /tmp/config-validation-logic
+          /tmp/config-validation-logic
+
       - name: Test NTC thermistor conversion (host)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
@@ -67,6 +91,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Check local alarm and smooth gradient integration
+        run: python test/feature_integration_regression.py
 
       - name: Check inline WebUI JavaScript syntax
         run: |
@@ -98,6 +125,9 @@ jobs:
       - name: Check request body pool and TLS buffer guards
         run: python test/web_body_pool_regression.py
 
+      - name: Check worst-case status JSON capacity and streaming response
+        run: python test/status_json_capacity.py
+
       - name: Check nothrow allocation overrides
         run: python test/alloc_guard_regression.py
 
@@ -109,6 +139,12 @@ jobs:
 
       - name: Check MQTT command topics and rate limit
         run: python test/mqtt_command_regression.py
+
+      - name: Check OTA partition layout and rollback configuration
+        run: python test/ota_partition_regression.py
+
+      - name: Check dual-core sensor handoff boundary
+        run: python test/dual_core_boundary_regression.py
 
   firmware-build:
     needs: host-tests
@@ -123,31 +159,59 @@ jobs:
           python-version: "3.11"
 
       - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@v1
+        uses: Wiladulh/github-actions-library/actions/platformio@01f463a4ced2e3acc3bce9e0b452e58bd9e65016
+        with:
+          cache-version: ${{ hashFiles('sdkconfig.custom', 'partitions.csv') }}
 
       - name: Install PlatformIO and esptool
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --upgrade platformio esptool
+          python -m pip install "platformio==6.2.0" "esptool==5.7.0"
 
       - name: Pin pioarduino Core for custom_sdkconfig
         run: |
           printf 'pioarduino==6.2.0\n' > "$RUNNER_TEMP/uv-constraints.txt"
           echo "UV_CONSTRAINT=$RUNNER_TEMP/uv-constraints.txt" >> "$GITHUB_ENV"
 
+      - name: Verify no build-time Wi-Fi credentials are configured
+        run: |
+          ! grep -R -n -E 'FW_TEST_WIFI_(SSID|PASS)' platformio.ini src
+
       - name: Build firmware
-        env:
-          FW_TEST_WIFI_SSID: ${{ secrets.FW_TEST_WIFI_SSID }}
-          FW_TEST_WIFI_PASS: ${{ secrets.FW_TEST_WIFI_PASS }}
         run: pio run -e esp32dev
 
-      - name: Collect compiler stack-usage reports
+      - name: Collect and enforce compiler stack-usage reports
         run: |
           set -eu
           B=.pio/build/esp32dev
           find "$B" -type f -name '*.su' -print -exec cat {} \; > firmware-stack-usage.txt
           test -s firmware-stack-usage.txt
-          grep -E 'Config.*(begin|fromJson)|setup\(' firmware-stack-usage.txt || true
+          python - <<'PY'
+          from pathlib import Path
+
+          report = Path("firmware-stack-usage.txt").read_text(encoding="utf-8")
+          limit = 6144
+          parsed = []
+          for line in report.splitlines():
+              fields = line.rsplit("\t", 2)
+              if len(fields) != 3:
+                  continue
+              try:
+                  size = int(fields[1])
+              except ValueError:
+                  continue
+              parsed.append((size, fields[0], fields[2]))
+          if not parsed:
+              raise SystemExit("No parseable GCC .su stack-usage entries found")
+          largest = sorted(parsed, reverse=True)[:10]
+          print(f"Parsed {len(parsed)} stack frames; largest frame limit: {limit} bytes")
+          for size, function, kind in largest:
+              print(f"{size:5d} bytes [{kind}] {function}")
+          violations = [(size, function) for size, function, _ in parsed if size > limit]
+          if violations:
+              for size, function in violations:
+                  print(f"ERROR: {size} byte stack frame exceeds {limit}: {function}")
+              raise SystemExit(1)
+          PY
 
       - name: Verify generated ESP-IDF configuration
         run: |
@@ -159,9 +223,12 @@ jobs:
           grep -qx 'CONFIG_MQTT_TRANSPORT_SSL=y' sdkconfig.esp32dev
           grep -qx 'CONFIG_MQTT_TRANSPORT_WEBSOCKET=y' sdkconfig.esp32dev
           grep -qx 'CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y' sdkconfig.esp32dev
+          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.esp32dev
 
       - name: Build compressed WebUI and LittleFS
         run: |
+          set -eu
+          trap 'rm -f data/index.html.gz' EXIT
           python - <<'PY'
           import gzip
           from pathlib import Path
@@ -169,9 +236,17 @@ jobs:
           source = Path("data/index.html")
           target = Path("data/index.html.gz")
           target.write_bytes(gzip.compress(source.read_bytes(), compresslevel=9, mtime=0))
+          print(f"WebUI source: {source.stat().st_size} bytes; gzip: {target.stat().st_size} bytes")
           PY
           pio run -e esp32dev -t buildfs
-          rm data/index.html.gz
+
+      - name: Verify OTA application slot capacity
+        run: |
+          set -eu
+          APP_SIZE="$(stat -c%s .pio/build/esp32dev/firmware.bin)"
+          OTA_SLOT_SIZE=$((0x180000))
+          echo "Firmware image: $APP_SIZE bytes; OTA slot: $OTA_SLOT_SIZE bytes"
+          test "$APP_SIZE" -le "$OTA_SLOT_SIZE"
 
       - name: Merge into one flash image (4 MB)
         run: |
@@ -181,8 +256,28 @@ jobs:
             0x1000  $B/bootloader.bin \
             0x8000  $B/partitions.bin \
             0x40000 $B/firmware.bin \
-            0x300000 $B/littlefs.bin
+            0x340000 $B/littlefs.bin
           cp $B/firmware.bin firmware-app-only.bin
+          cp $B/bootloader.bin ota-bootloader.bin
+          cp $B/partitions.bin ota-partitions.bin
+          cp $B/firmware.bin ota-firmware.bin
+          cp $B/littlefs.bin ota-littlefs.bin
+          cat > ota-migration.txt <<'EOF'
+          One-time migration to OTA partitions (4 MB ESP32)
+          
+          This migration changes the partition table and moves LittleFS from 0x300000 to
+          0x340000. It is required once before WebUI OTA uploads can be used.
+          
+          Connect the ESP32 by USB, enter download mode, extract this artifact, then run
+          the following command from the extracted directory:
+          
+          python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
+          
+          Change the serial port if needed. Do NOT run erase-flash. The command intentionally
+          does not write the NVS region at 0x9000, so saved WiFi/MQTT/configuration data is
+          preserved. After the device boots, future application-only updates can be uploaded
+          from Config > System > Firmware update using firmware-app-only.bin.
+          EOF
 
       - name: Prepare exact-build debug symbols and build manifest
         run: |
@@ -226,15 +321,28 @@ jobs:
         with:
           name: full-flash-4MB
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           path: full-flash-4MB.bin
+
+      - name: Upload one-time OTA migration bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ota-migration-4MB
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            ota-bootloader.bin
+            ota-partitions.bin
+            ota-firmware.bin
+            ota-littlefs.bin
+            ota-migration.txt
 
       - name: Upload debug artifacts (ELF, map, app-only image)
         uses: actions/upload-artifact@v4
         with:
           name: esp32-home-controller-debug
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           path: |
             firmware-app-only.bin
             firmware.elf

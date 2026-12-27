@@ -1,12 +1,14 @@
 #include "relay.h"
 
 #include <Preferences.h>
+#include <atomic>
 #include <stddef.h>
 #include <string.h>
 #include <time.h>
 #include <driver/gpio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/queue.h>
 
 #include "config.h"
 #include "relay_policy.h"
@@ -19,6 +21,8 @@ constexpr uint32_t RELAY_STATE_MAGIC = 0x52535431UL;
 constexpr uint16_t RELAY_STATE_VERSION = 1;
 constexpr char RELAY_STATE_NAMESPACE[] = "relaystate";
 constexpr char RELAY_STATE_KEY[] = "state";
+constexpr UBaseType_t RELAY_COMMAND_QUEUE_LENGTH = 16;
+constexpr uint8_t MAX_RELAY_COMMANDS_PER_TICK = 8;
 
 struct State {
   bool on = false;
@@ -31,6 +35,11 @@ struct State {
   bool lastRaw = true;
   bool stable = true;
   uint32_t lastChangeMs = 0;
+};
+
+struct RelayCommand {
+  uint8_t index = 0;
+  bool on = false;
 };
 
 struct PersistedRelayState {
@@ -46,8 +55,10 @@ struct PersistedRelayState {
 static_assert(sizeof(PersistedRelayState) <= 128, "relay state blob unexpectedly large");
 
 State st[MAX_RELAYS];
+std::atomic<bool> relayEnabled[MAX_RELAYS]{};
 Relay::ChangeCb changeCb;
 SemaphoreHandle_t stateMutex = nullptr;
+QueueHandle_t commandQueue = nullptr;
 PersistedRelayState savedRelayState{};
 bool savedRelayStateValid = false;
 bool restorePending = false;
@@ -176,6 +187,8 @@ namespace Relay {
 void begin() {
   stateMutex = xSemaphoreCreateMutex();
   if (!stateMutex) return;
+  commandQueue = xQueueCreate(RELAY_COMMAND_QUEUE_LENGTH, sizeof(RelayCommand));
+  if (!commandQueue) Serial.println("[relay] command queue unavailable; async relay commands will be rejected");
 
   PersistedRelayState loaded{};
   bool recordFound = false;
@@ -195,6 +208,7 @@ void begin() {
     const RelayCfg& relay = cfg.relays[i];
     state = State{};
     state.enabled = relay.enabled;
+    relayEnabled[i].store(state.enabled, std::memory_order_release);
     state.gpio = relay.enabled ? relay.gpio : -1;
     state.button = relay.enabled ? relay.buttonGpio : -1;
     state.activeHigh = relay.activeHigh;
@@ -228,6 +242,17 @@ void begin() {
 
 void tick() {
   if (!stateMutex) return;
+
+  // Only this loop-owned path applies commands received from AsyncTCP/MQTT tasks.
+  if (commandQueue) {
+    RelayCommand command{};
+    for (uint8_t count = 0; count < MAX_RELAY_COMMANDS_PER_TICK &&
+         xQueueReceive(commandQueue, &command, 0) == pdTRUE; ++count) {
+      if (!set(command.index, command.on)) {
+        Serial.printf("[relay] queued command rejected for relay %u\n", command.index + 1);
+      }
+    }
+  }
 
   const uint32_t nowMs = millis();
   const time_t now = time(nullptr);
@@ -316,13 +341,11 @@ void tick() {
   if (clearAtDailyCutoff) {
     cutoffCheckedDayKey = dayKey;
     restorePending = false;
-    bool keepManualState = false;
     for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
       State& state = st[i];
       const time_t cutoffAt = lastDailyCutoff(local, minuteOfDay);
       if (RelayStateLogic::shouldKeepManualOverrideAtCutoff(
               state.manualOverride, state.manualOverrideAt, cutoffAt)) {
-        keepManualState = true;
         continue;
       }
       state.manualOverride = false;
@@ -330,14 +353,14 @@ void tick() {
     }
     savedRelayStateValid = false;
     savedRelayState = PersistedRelayState{};
-    stateWritePending = keepManualState;
+    // Persist the post-cutoff snapshot through the normal single-key putBytes path.
+    // Do not remove the old blob first: if power fails, its timestamps still cause
+    // the next boot to reject expired overrides, while valid post-cutoff overrides
+    // remain recoverable until the replacement snapshot is committed.
+    stateWritePending = true;
     statePersistRetryAtMs = 0;
   }
   xSemaphoreGive(stateMutex);
-
-  if (clearAtDailyCutoff && !clearPersistedRelayState()) {
-    Serial.println("[relay] daily 07:00 state cleanup failed; next boot will still enforce cutoff");
-  }
 
   if (restoreCallback) {
     for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
@@ -413,6 +436,13 @@ void tick() {
   }
 }
 
+bool requestSet(uint8_t index, bool on) {
+  if (index >= MAX_RELAYS || !commandQueue ||
+      !relayEnabled[index].load(std::memory_order_acquire)) return false;
+  const RelayCommand command{index, on};
+  return xQueueSend(commandQueue, &command, 0) == pdTRUE;
+}
+
 bool set(uint8_t index, bool on) {
   if (index >= MAX_RELAYS || !stateMutex) return false;
   ChangeCb cb;
@@ -468,11 +498,8 @@ bool get(uint8_t index) {
 }
 
 bool isEnabled(uint8_t index) {
-  if (index >= MAX_RELAYS || !stateMutex) return false;
-  xSemaphoreTake(stateMutex, portMAX_DELAY);
-  const bool value = st[index].enabled;
-  xSemaphoreGive(stateMutex);
-  return value;
+  if (index >= MAX_RELAYS) return false;
+  return relayEnabled[index].load(std::memory_order_acquire);
 }
 
 bool manualOverrideActive(uint8_t index) {

@@ -7,9 +7,10 @@ int main() {
   using namespace LedClockLogic;
 
   assert(validDimensions(8, 24));
-  assert(validDimensions(32, 8));
-  assert(validDimensions(3, 5));
-  assert(validDimensions(5, 3));
+  assert(validDimensions(8, 32));
+  assert(!validDimensions(32, 8));
+  assert(!validDimensions(3, 5));
+  assert(!validDimensions(5, 3));
   assert(!validDimensions(32, 9));
   assert(!validDimensions(0, 15));
   assert(!validDimensions(3, 3));
@@ -40,6 +41,9 @@ int main() {
   assert(pixelIndex(8, 24, 1, 0, true) == 15);
   assert(pixelIndex(8, 24, 23, 0, true) == 191);
   assert(pixelIndex(8, 24, 23, 7, true) == 184);
+  // Panel-3 start reverses the long matrix axis, not the panel width.
+  assert(pixelIndex(8, 24, 0, 0, true, 2, false) == 191);
+  assert(pixelIndex(8, 24, 23, 0, true, 2, false) == 7);
 
   // Starting-corner transforms remain supported on top of progressive mapping.
   assert(pixelIndex(8, 24, 0, 0, false, 0, false) == 0);
