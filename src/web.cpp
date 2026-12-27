@@ -433,7 +433,9 @@ bool buildStatusJson(char* output, size_t capacity, size_t& length) {
     if (!Relay::isEnabled(i)) continue;
     JsonObject o = rel.add<JsonObject>();
     o["index"] = i + 1;
-    o["name"] = cfg.relays[i].name[0] ? String(cfg.relays[i].name) : String("Relay ") + String(i + 1);
+    char defaultRelayName[10];
+    snprintf(defaultRelayName, sizeof(defaultRelayName), "Relay %u", static_cast<unsigned>(i + 1));
+    o["name"] = cfg.relays[i].name[0] ? cfg.relays[i].name : defaultRelayName;
     o["on"] = Relay::get(i);
     if (cfg.relays[i].schedule.enabled) {
       JsonObject schedule = o["schedule"].to<JsonObject>();
