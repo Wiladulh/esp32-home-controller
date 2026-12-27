@@ -76,7 +76,7 @@ def encoded_size(value):
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
 normal = make_status("R" * name_length, "F" * name_length)
-escaped = make_status("\\x01" * name_length, "\\x01" * name_length)
+escaped = make_status(chr(1) * name_length, chr(1) * name_length)
 normal_size = encoded_size(normal)
 escaped_size = encoded_size(escaped)
 assert normal_size < capacity, f"normal worst-case payload {normal_size} exceeds {capacity}"
