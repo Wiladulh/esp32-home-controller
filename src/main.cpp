@@ -10,6 +10,7 @@
 #include <esp_chip_info.h>
 #include <esp_flash.h>
 #include <esp_heap_caps.h>
+#include <esp_ota_ops.h>
 #include <time.h>
 #include <driver/gpio.h>
 #include <string.h>
@@ -417,7 +418,10 @@ void setup() {
   Serial.println("\nESP32 Home Controller starting");
   logChipInfo();
 
-  const bool filesystemReady = LittleFS.begin(false);
+  const esp_partition_t* runningPartition = esp_ota_get_running_partition();
+  const char* filesystemLabel = runningPartition &&
+      runningPartition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1 ? "littlefs1" : "littlefs0";
+  const bool filesystemReady = LittleFS.begin(false, "/littlefs", 10, filesystemLabel);
   if (!filesystemReady) {
     Serial.println("LittleFS mount failed; WebUI fallback page will be served.");
   }
