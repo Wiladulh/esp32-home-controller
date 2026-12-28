@@ -45,8 +45,15 @@ merge_offset = int(merge_line.split()[0], 16)
 assert merge_offset == ota0_offset, f"merge offset {hex(merge_offset)} != ota_0 {hex(ota0_offset)}"
 print("PASS merge offset matches ota_0 partition")
 
-# The WebUI filesystem image (littlefs) must be merged at the spiffs/littlefs partition offset.
-spiffs_offset = next(r[2] for r in rows if r[1] == "spiffs")
-littlefs_line = next(l for l in workflow.splitlines() if "$B/littlefs.bin" in l)
-assert int(littlefs_line.split()[0], 16) == spiffs_offset, "littlefs merge offset must match the spiffs partition"
-print("PASS littlefs merge offset matches spiffs partition")
+# The same LittleFS image must populate both filesystem slots.
+fs_offsets = {r[2] for r in rows if r[1] == "spiffs"}
+littlefs_offsets = {
+    int(line.split()[0], 16)
+    for line in workflow.splitlines()
+    if "$B/littlefs.bin" in line and line.strip().startswith("0x")
+}
+assert littlefs_offsets == fs_offsets, (
+    f"LittleFS merge offsets {sorted(map(hex, littlefs_offsets))} "
+    f"do not match A/B partition offsets {sorted(map(hex, fs_offsets))}"
+)
+print("PASS LittleFS image is merged into both A/B partitions")
