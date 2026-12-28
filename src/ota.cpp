@@ -93,11 +93,10 @@ bool writeFsBytes(const uint8_t* data, size_t length) {
 namespace Ota {
 void init() {}
 
-bool beginUpload(size_t totalSize) {
+bool beginUpload() {
   bool expected = false;
   if (!uploadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
   resetUploadState();
-  if (totalSize != FLASH_IMAGE_SIZE) { uploadActive.store(false, std::memory_order_release); return false; }
   targetApp = esp_ota_get_next_update_partition(nullptr);
   if (!targetApp || targetApp->size != APP_SLOT_SIZE) {
     resetUploadState(); uploadActive.store(false, std::memory_order_release); return false;
