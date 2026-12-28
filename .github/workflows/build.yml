@@ -266,43 +266,6 @@ jobs:
             0x3A0000 "$B/littlefs.bin"
           test "$(stat -c%s full-flash-4MB.bin)" -eq $((0x400000))
 
-      - name: Prepare exact-build debug symbols and build manifest
-        run: |
-          set -eu
-          B=.pio/build/esp32dev
-          test -s "$B/firmware.elf"
-          MAP_FILE="$(find "$B" -maxdepth 1 -type f -name '*.map' -print -quit)"
-          test -n "$MAP_FILE"
-          test -s "$MAP_FILE"
-
-          cp "$B/firmware.elf" firmware.elf
-          cp "$MAP_FILE" firmware.map
-          pio pkg list -e esp32dev --verbose > firmware-platformio-packages.txt
-          python --version > firmware-python-version.txt
-          pio --version > firmware-platformio-version.txt
-          python -m pip show platformio esptool pioarduino > firmware-python-tools.txt
-
-          {
-            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
-            printf 'commit=%s\n' "$GITHUB_SHA"
-            printf 'workflow=%s\n' "$GITHUB_WORKFLOW"
-            printf 'workflow_run_id=%s\n' "$GITHUB_RUN_ID"
-            printf 'workflow_run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
-            printf 'runner_os=%s\n' "$RUNNER_OS"
-            printf 'runner_arch=%s\n' "$RUNNER_ARCH"
-            printf 'platformio_environment=esp32dev\n'
-            printf 'platform_url='
-            sed -n 's/^platform[[:space:]]*=[[:space:]]*//p' platformio.ini | tail -n 1
-            printf 'firmware_elf_sha256='
-            sha256sum firmware.elf | cut -d ' ' -f 1
-            printf 'firmware_map_sha256='
-            sha256sum firmware.map | cut -d ' ' -f 1
-            printf 'firmware_app_sha256='
-            sha256sum firmware-app-only.bin | cut -d ' ' -f 1
-            printf 'full_flash_sha256='
-            sha256sum full-flash-4MB.bin | cut -d ' ' -f 1
-          } > firmware-build-info.txt
-
       - name: Upload flashable firmware
         uses: actions/upload-artifact@v4
         with:
