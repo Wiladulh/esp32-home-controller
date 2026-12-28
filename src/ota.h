@@ -2,7 +2,7 @@
 #include <Arduino.h>
 namespace Ota {
 void init();
-bool beginUpload(size_t totalSize);
+bool beginUpload();
 bool writeChunk(size_t index, const uint8_t* data, size_t length);
 bool finishUpload();
 void abortUpload();
