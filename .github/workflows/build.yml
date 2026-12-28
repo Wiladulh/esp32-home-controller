@@ -251,36 +251,20 @@ jobs:
           echo "Firmware image: $APP_SIZE bytes; OTA slot: $OTA_SLOT_SIZE bytes"
           test "$APP_SIZE" -le "$OTA_SLOT_SIZE"
 
-      - name: Merge into one flash image (4 MB)
+      - name: Merge one full-flash image for USB and OTA (4 MB)
         run: |
+          set -eu
           B=.pio/build/esp32dev
+          FS_SIZE="$(stat -c%s "$B/littlefs.bin")"
+          test "$FS_SIZE" -eq $((0x60000))
           python -m esptool --chip esp32 merge-bin \
             -o full-flash-4MB.bin --flash-mode dio --flash-size 4MB \
-            0x1000  $B/bootloader.bin \
-            0x8000  $B/partitions.bin \
-            0x40000 $B/firmware.bin \
-            0x340000 $B/littlefs.bin
-          cp $B/firmware.bin firmware-app-only.bin
-          cp $B/bootloader.bin ota-bootloader.bin
-          cp $B/partitions.bin ota-partitions.bin
-          cp $B/firmware.bin ota-firmware.bin
-          cp $B/littlefs.bin ota-littlefs.bin
-          cat > ota-migration.txt <<'EOF'
-          One-time migration to OTA partitions (4 MB ESP32)
-          
-          This migration changes the partition table and moves LittleFS from 0x300000 to
-          0x340000. It is required once before WebUI OTA uploads can be used.
-          
-          Connect the ESP32 by USB, enter download mode, extract this artifact, then run
-          the following command from the extracted directory:
-          
-          python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
-          
-          Change the serial port if needed. Do NOT run erase-flash. The command intentionally
-          does not write the NVS region at 0x9000, so saved WiFi/MQTT/configuration data is
-          preserved. After the device boots, future application-only updates can be uploaded
-          from Config > System > Firmware update using firmware-app-only.bin.
-          EOF
+            0x1000  "$B/bootloader.bin" \
+            0x8000  "$B/partitions.bin" \
+            0x40000 "$B/firmware.bin" \
+            0x340000 "$B/littlefs.bin" \
+            0x3A0000 "$B/littlefs.bin"
+          test "$(stat -c%s full-flash-4MB.bin)" -eq $((0x400000))
 
       - name: Prepare exact-build debug symbols and build manifest
         run: |
@@ -327,33 +311,3 @@ jobs:
           retention-days: 30
           path: full-flash-4MB.bin
 
-      - name: Upload one-time OTA migration bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: ota-migration-4MB
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            ota-bootloader.bin
-            ota-partitions.bin
-            ota-firmware.bin
-            ota-littlefs.bin
-            ota-migration.txt
-
-      - name: Upload debug artifacts (ELF, map, app-only image)
-        uses: actions/upload-artifact@v4
-        with:
-          name: esp32-home-controller-debug
-          if-no-files-found: error
-          retention-days: 30
-          path: |
-            firmware-app-only.bin
-            firmware.elf
-            firmware.map
-            firmware-build-info.txt
-            firmware-stack-usage.txt
-            firmware-platformio-packages.txt
-            firmware-python-version.txt
-            firmware-platformio-version.txt
-            firmware-python-tools.txt
-            sdkconfig.esp32dev
