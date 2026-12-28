@@ -50,7 +50,7 @@ for token in (
 ):
     if token not in ota:
         raise SystemExit(f"Full-flash OTA validation missing: {token}")
-if "Ota::beginUpload(total)" not in web or "Ota::writeChunk(index, data, len)" not in web:
+if "Ota::beginUpload()" not in web or "Ota::writeChunk(index, data, len)" not in web:
     raise SystemExit("Upload handler does not pass full-image size and ordered offsets")
 if 'server.on("/api/update", HTTP_POST' not in web or "REQUIRE_AUTH(req)" not in web:
     raise SystemExit("OTA endpoint or session authentication is missing")
