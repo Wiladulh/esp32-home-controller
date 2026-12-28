@@ -34,7 +34,7 @@
 #include <freertos/queue.h>
 
 // Defer Arduino core's automatic OTA confirmation until application and matching LittleFS checks pass.
-bool verifyRollbackLater() { return true; }
+extern "C" bool verifyRollbackLater(void) { return true; }
 
 namespace {
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
