@@ -32,6 +32,10 @@ if by_name["littlefs1"][3] + by_name["littlefs1"][4] != 0x400000:
     raise SystemExit("Partition layout does not end at the 4 MiB flash boundary")
 
 sdkconfig = Path("sdkconfig.custom").read_text(encoding="utf-8")
+main_source = Path("src/main.cpp").read_text(encoding="utf-8")
+if "bool verifyRollbackLater() { return true; }" not in main_source:
+    raise SystemExit("Arduino core OTA confirmation is not deferred to application health checks")
+
 if "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y" not in sdkconfig:
     raise SystemExit("OTA application rollback is not enabled")
 
