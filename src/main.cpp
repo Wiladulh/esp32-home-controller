@@ -452,6 +452,9 @@ void setup() {
   validationConfig = bootConfig;
   validationConfig.oled.enabled = false;
   validationConfig.ledClock.enabled = false;
+  // Optional modules are validated independently so an absent or misconfigured
+  // RTC cannot put otherwise-safe relay/fan outputs into safe mode.
+  validationConfig.rtc.enabled = false;
   // The LED thermal sensor belongs to the optional LED module. It must not
   // make relay/fan core validation fail when LED Clock is disabled.
   validationConfig.ledThermalSensor.type = SensorType::None;
@@ -470,6 +473,19 @@ void setup() {
       Serial.printf("[oled] invalid OLED GPIO configuration; disabling OLED only: %s\n",
                     oledError.c_str());
       bootConfig.oled.enabled = false;
+    }
+  }
+  if (!safeMode && bootConfig.rtc.enabled && !bootConfig.oled.enabled) {
+    validationConfig = bootConfig;
+    validationConfig.ledClock.enabled = false;
+    validationConfig.ledThermalSensor.type = SensorType::None;
+    validationConfig.ledThermalSensor.gpio = -1;
+    String rtcError;
+    std::vector<String> rtcWarnings;
+    if (!GpioMap::validate(validationConfig, rtcError, rtcWarnings)) {
+      Serial.printf("[rtc] invalid RTC GPIO configuration; disabling RTC only: %s\n",
+                    rtcError.c_str());
+      bootConfig.rtc.enabled = false;
     }
   }
   if (!safeMode && bootConfig.ledClock.enabled) {
