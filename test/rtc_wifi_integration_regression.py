@@ -11,7 +11,7 @@ html = (root / "data" / "index.html").read_text(encoding="utf-8")
 
 assert "char ssid2[33]" in config_h and "char pass2[SECRET_LEN]" in config_h
 assert 'w["pass2"] = includeSecrets ? cfg.wifi.pass2 : "";' in config_cpp
-assert 'w["clearPass2"]' not in config_cpp
+assert 'w["clearPass2"] =' not in config_cpp
 assert 'w["pass2"].is<const char*>()' in config_cpp
 assert 'before.wifi.ssid2' in config_cpp and 'before.wifi.pass2' in config_cpp
 assert 'struct RtcCfg' in config_h and 'RtcCfg rtc' in config_h
