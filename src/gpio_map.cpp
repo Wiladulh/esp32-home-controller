@@ -119,6 +119,14 @@ bool validate(const AppConfig& cfg, String& err, std::vector<String>& warnings) 
     if (!samePhysicalSensor &&
         !claim(used, cfg.ledThermalSensor.gpio, "LED thermal sensor", err)) return false;
   }
+  if (cfg.rtc.enabled && !cfg.oled.enabled) {
+    if (cfg.rtc.sda < 0 || cfg.rtc.scl < 0 || cfg.rtc.sda == cfg.rtc.scl) {
+      err = "RTC: SDA and SCL must be two different GPIOs";
+      return false;
+    }
+    if (!claim(used, cfg.rtc.sda, "RTC I2C SDA", err) ||
+        !claim(used, cfg.rtc.scl, "RTC I2C SCL", err)) return false;
+  }
   if (cfg.oled.enabled) {
     if (cfg.oled.sda < 0 || cfg.oled.scl < 0 || cfg.oled.sda == cfg.oled.scl) {
       err = "OLED: SDA and SCL must be two different GPIOs";

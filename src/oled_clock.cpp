@@ -160,10 +160,6 @@ bool begin(OledDriver driver, int8_t sda, int8_t scl, uint8_t address,
     return false;
   }
 
-  if (!Wire.begin(sda, scl, 100000)) {
-    Serial.println("[oled] I2C initialization failed");
-    return false;
-  }
   Wire.setClock(100000);
 
   useSh1106 = driver == OledDriver::Sh1106;

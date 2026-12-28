@@ -705,6 +705,18 @@ pre {
             </div>
             <div class="row2">
               <div>
+                <label for="wifiSsid2">Backup WiFi name (SSID)</label>
+                <input id="wifiSsid2" maxlength="32">
+              </div>
+              <div>
+                <label for="wifiPass2">Backup WiFi password</label>
+                <input id="wifiPass2" type="password" maxlength="63" placeholder="blank = keep current">
+                <label class="check"><input type="checkbox" id="clearWifiPass2"> Clear saved backup password</label>
+              </div>
+            </div>
+            <p class="field-note">Primary network is preferred. If it cannot connect, firmware tries the backup network and periodically checks whether the primary has returned.</p>
+            <div class="row2">
+              <div>
                 <label for="apPass">Setup AP password (8–63 chars)</label>
                 <input id="apPass" type="password" maxlength="63" placeholder="blank = keep current">
               </div>
@@ -859,7 +871,23 @@ pre {
         <!-- 04 DISPLAYS -->
         <div class="subpanel hidden" id="sub-display">
           <div class="card">
-            <div class="card-header"><div class="card-title"><span class="badge">08</span><h2>OLED clock</h2></div></div>
+            <div class="card-header"><div class="card-title"><span class="badge">08</span><h2>DS3231 real-time clock</h2></div></div>
+            <label class="check"><input type="checkbox" id="rtcEn"> Enable DS3231 RTC</label>
+            <div class="row2-inline">
+              <div>
+                <label for="rtcSda">RTC SDA GPIO (OLED disabled)</label>
+                <select id="rtcSda" data-pin data-owner="rtcEn" data-shared-i2c="true"></select>
+              </div>
+              <div>
+                <label for="rtcScl">RTC SCL GPIO (OLED disabled)</label>
+                <select id="rtcScl" data-pin data-owner="rtcEn" data-shared-i2c="true"></select>
+              </div>
+            </div>
+            <p class="field-note">When OLED is enabled, RTC shares the OLED SDA/SCL pins automatically. When OLED is disabled, these RTC pins are used. A missing or unpowered RTC does not stop the controller; NTP remains the fallback time source.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="badge">09</span><h2>OLED clock</h2></div></div>
             <label class="check"><input type="checkbox" id="oledEn"> Enable OLED clock</label>
             <div class="row3">
               <div>
@@ -1107,7 +1135,7 @@ pre {
               <label class="check"><input type="checkbox" id="alarmDay5" checked> Friday</label>
               <label class="check"><input type="checkbox" id="alarmDay6" checked> Saturday</label>
             </div>
-            <p class="field-note">The buzzer GPIO uses the same available-pin list as relays, sensors, OLED and WS2812B. Pins already assigned to another enabled function are disabled; the firmware also rejects conflicts when saving. Retro 8-bit melody is an original game-style tune and requires a passive buzzer. Active buzzer supports the three beep patterns only. The alarm is local and requires valid network time; if NTP is unavailable at the scheduled minute, that day's alarm is skipped. Use a transistor/driver if buzzer current exceeds the GPIO rating.</p>
+            <p class="field-note">The buzzer GPIO uses the same available-pin list as relays, sensors, OLED, RTC and WS2812B. Pins already assigned to another enabled function are disabled; the firmware also rejects conflicts when saving. Retro 8-bit melody is an original game-style tune and requires a passive buzzer. Active buzzer supports the three beep patterns only. The local alarm runs from a valid DS3231 clock without internet; if neither RTC nor NTP provides valid time, the alarm remains inactive. Use a transistor/driver if buzzer current exceeds the GPIO rating.</p>
           </div>
 
           <div class="card">
@@ -1527,6 +1555,7 @@ pre {
     if (sel.dataset.speed && Number(sel.dataset.speed) > Number($("#fanMax").value)) return false;
     const owner = sel.dataset.owner;
     if (!owner) return true;
+    if (sel.dataset.sharedI2c === "true") return $("#rtcEn").checked && !$("#oledEn").checked;
     if (owner === "sensor") return Number($("#sensType").value) !== 0;
     if (owner === "ledThermalSensor") return $("#ledClockEn").checked && Number($("#ledThermalSensorType").value) !== 0;
     const pirMatch = owner.match(/^r(\d+)pirOwner$/);
@@ -1585,6 +1614,8 @@ pre {
     refreshSensorIntervalControl();
     refreshTemperatureControls();
     refreshLedConfigFields();
+    $("#rtcSda").disabled = !$("#rtcEn").checked || $("#oledEn").checked;
+    $("#rtcScl").disabled = !$("#rtcEn").checked || $("#oledEn").checked;
     for (let n = 1; n <= 8; n++) {
       const card = $("#rcard" + n);
       const en = $("#r" + n + "en").checked;
@@ -1655,6 +1686,9 @@ pre {
     setVal("hostname", c.hostname);
     setVal("wifiSsid", c.wifi.ssid);
     setVal("wifiPass", "");
+    setVal("wifiSsid2", c.wifi.ssid2 || "");
+    setVal("wifiPass2", "");
+    setChk("clearWifiPass2", false);
     setVal("apPass", "");
 
     setChk("mqttEn", c.mqtt.enabled);
@@ -1718,6 +1752,11 @@ pre {
     setVal("ledNtcSeries", ledSensor.ntcSeriesOhms ?? 100000);
     setVal("ledNtcBeta", ledSensor.ntcBeta ?? 3950);
     setVal("ledNtcReference", ledSensor.ntcReferenceC ?? 25);
+
+    const rtc = c.rtc || {};
+    setChk("rtcEn", rtc.enabled ?? false);
+    setSel("rtcSda", rtc.sda ?? 21);
+    setSel("rtcScl", rtc.scl ?? 22);
 
     const oled = c.oled || {};
     setChk("oledEn", oled.enabled);
@@ -1843,10 +1882,18 @@ pre {
     const ap = raw("apPass");
     if (ap.length > 0 && (ap.length < 8 || ap.length > 63)) return fail("AP password must be 8 to 63 characters.");
 
-    if (raw("wifiSsid").length > 32) return fail("WiFi name must be 32 characters or fewer.");
+    if (raw("wifiSsid").length > 32 || raw("wifiSsid2").length > 32) return fail("WiFi names must be 32 characters or fewer.");
     const wifiPass = raw("wifiPass");
+    const wifiPass2 = raw("wifiPass2");
     if (wifiPass.length > 0 && (wifiPass.length < 8 || wifiPass.length > 63)) {
       return fail("WiFi password must be empty or 8 to 63 characters.");
+    }
+    if (wifiPass2.length > 0 && (wifiPass2.length < 8 || wifiPass2.length > 63)) {
+      return fail("Backup WiFi password must be empty or 8 to 63 characters.");
+    }
+    if (ck("rtcEn") && !ck("oledEn") &&
+        (num("rtcSda") < 0 || num("rtcScl") < 0 || num("rtcSda") === num("rtcScl"))) {
+      return fail("RTC requires two different available SDA and SCL GPIO pins when OLED is disabled.");
     }
 
     const newPin = raw("newPin");
@@ -1893,7 +1940,11 @@ pre {
 
     const data = {
       hostname: v("hostname"),
-      wifi: { ssid: v("wifiSsid"), pass: raw("wifiPass"), clearPass: ck("clearWifiPass") },
+      wifi: {
+        ssid: v("wifiSsid"), pass: raw("wifiPass"), clearPass: ck("clearWifiPass"),
+        ssid2: v("wifiSsid2"), pass2: raw("wifiPass2"), clearPass2: ck("clearWifiPass2")
+      },
+      rtc: { enabled: ck("rtcEn"), sda: num("rtcSda"), scl: num("rtcScl") },
       apPass: ap,
       mqtt: {
         enabled: ck("mqttEn"),
@@ -2013,6 +2064,8 @@ pre {
   }
 
   $("#ledThermalSensorType").addEventListener("change", refreshPinOptions);
+  $("#rtcEn").addEventListener("change", refreshPinOptions);
+  $("#oledEn").addEventListener("change", refreshPinOptions);
   function syncLedSwatch() {
     const hex = $("#ledDashColor").value.toUpperCase();
     const dot = $("#ledSwatchDot");
