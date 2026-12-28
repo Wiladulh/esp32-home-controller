@@ -774,12 +774,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     err = "Backup WiFi password must be empty or 8 to 63 characters";
     return false;
   }
-  if (out.rtc.enabled && !out.oled.enabled &&
-      (out.rtc.sda < 0 || out.rtc.scl < 0 || out.rtc.sda == out.rtc.scl)) {
-    err = "RTC requires two different SDA and SCL GPIO pins when OLED is disabled";
-    return false;
-  }
-
   JsonVariantConst relaysValue = doc["relays"];
   if (!relaysValue.isNull()) {
     if (!relaysValue.is<JsonArrayConst>()) {
@@ -989,6 +983,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.oled.width = oled["width"] | out.oled.width;
     out.oled.height = oled["height"] | out.oled.height;
     out.oled.address = oled["address"] | out.oled.address;
+  }
+
+  if (out.rtc.enabled && !out.oled.enabled &&
+      (out.rtc.sda < 0 || out.rtc.scl < 0 || out.rtc.sda == out.rtc.scl)) {
+    err = "RTC requires two different SDA and SCL GPIO pins when OLED is disabled";
+    return false;
   }
 
   JsonObjectConst led = doc["ledClock"];
