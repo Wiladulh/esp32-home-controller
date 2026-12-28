@@ -74,6 +74,14 @@ struct MqttCfg {
 struct WifiCfg {
   char ssid[SECRET_LEN] = "";
   char pass[SECRET_LEN] = "";
+  char ssid2[33] = "";
+  char pass2[SECRET_LEN] = "";
+};
+
+struct RtcCfg {
+  bool enabled = false;
+  int8_t sda = 21;
+  int8_t scl = 22;
 };
 
 enum class OledDriver : uint8_t { Ssd1306 = 0, Ssd1315 = 1, Sh1106 = 2 };
@@ -135,6 +143,7 @@ struct AppConfig {
   char hostname[NAME_LEN] = "esp32-home";
   char apPass[64] = "11111111";  // softAP password, 8..63 chars (default per user request)
   WifiCfg wifi;
+  RtcCfg rtc;
   MqttCfg mqtt;
   RelayCfg relays[MAX_RELAYS];
   FanCfg fan;

@@ -1,83 +1,169 @@
 #include "ota.h"
 #include <Update.h>
 #include <atomic>
+#include <cstring>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 
 namespace {
+constexpr size_t FLASH_IMAGE_SIZE = 0x400000;
+constexpr size_t APP_IMAGE_OFFSET = 0x40000;
+constexpr size_t APP_SLOT_SIZE = 0x180000;
+constexpr size_t FS_IMAGE_OFFSET = 0x340000;
+constexpr size_t FS_IMAGE_SIZE = 0x60000;
+constexpr size_t PARTITION_TABLE_OFFSET = 0x8000;
+constexpr size_t PARTITION_TABLE_SIZE = 0x1000;
+constexpr size_t FS_WRITE_BUFFER_SIZE = 4096;
 std::atomic<bool> uploadActive{false};
-const esp_partition_t* targetPartition = nullptr;
-size_t bytesWritten = 0;
+const esp_partition_t* targetApp = nullptr;
+const esp_partition_t* targetFs = nullptr;
+size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBufferUsed = 0;
+alignas(4) uint8_t fsBuffer[FS_WRITE_BUFFER_SIZE];
+uint8_t partitionTable[PARTITION_TABLE_SIZE];
+bool bootloaderMagicValid = false, appMagicValid = false, fsHasData = false;
+
+bool overlaps(size_t a, size_t b, size_t c, size_t d) { return a < d && b > c; }
+
+void resetUploadState() {
+  targetApp = nullptr; targetFs = nullptr;
+  receivedBytes = appBytes = fsBytes = fsWriteOffset = fsBufferUsed = 0;
+  bootloaderMagicValid = appMagicValid = fsHasData = false;
+  memset(partitionTable, 0xFF, sizeof(partitionTable));
+}
+
+void capturePartitionTable(size_t index, const uint8_t* data, size_t length) {
+  const size_t end = index + length;
+  if (!overlaps(index, end, PARTITION_TABLE_OFFSET, PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE)) return;
+  const size_t from = index > PARTITION_TABLE_OFFSET ? index : PARTITION_TABLE_OFFSET;
+  const size_t to = end < PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE ? end : PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE;
+  memcpy(partitionTable + from - PARTITION_TABLE_OFFSET, data + from - index, to - from);
+}
+
+bool hasPartition(const char* name, uint8_t type, uint8_t subtype, uint32_t offset, uint32_t size) {
+  for (size_t pos = 0; pos + 32 <= PARTITION_TABLE_SIZE; pos += 32) {
+    const uint16_t magic = static_cast<uint16_t>(partitionTable[pos]) |
+                           (static_cast<uint16_t>(partitionTable[pos + 1]) << 8);
+    if (magic == 0xFFFF || magic == 0xEBEB) break;
+    if (magic != 0x50AA) return false;
+    const uint8_t entryType = partitionTable[pos + 2], entrySubtype = partitionTable[pos + 3];
+    const uint32_t entryOffset = static_cast<uint32_t>(partitionTable[pos + 4]) |
+        (static_cast<uint32_t>(partitionTable[pos + 5]) << 8) |
+        (static_cast<uint32_t>(partitionTable[pos + 6]) << 16) |
+        (static_cast<uint32_t>(partitionTable[pos + 7]) << 24);
+    const uint32_t entrySize = static_cast<uint32_t>(partitionTable[pos + 8]) |
+        (static_cast<uint32_t>(partitionTable[pos + 9]) << 8) |
+        (static_cast<uint32_t>(partitionTable[pos + 10]) << 16) |
+        (static_cast<uint32_t>(partitionTable[pos + 11]) << 24);
+    char label[17]{}; memcpy(label, partitionTable + pos + 12, 16);
+    if (strcmp(label, name) == 0)
+      return entryType == type && entrySubtype == subtype && entryOffset == offset && entrySize == size;
+  }
+  return false;
+}
+
+bool validPartitionTable() {
+  return hasPartition("nvs", 1, 2, 0x9000, 0x7000) &&
+         hasPartition("otadata", 1, 0, 0x31000, 0x2000) &&
+         hasPartition("ota_0", 0, 0x10, 0x40000, APP_SLOT_SIZE) &&
+         hasPartition("ota_1", 0, 0x11, 0x1C0000, APP_SLOT_SIZE) &&
+         hasPartition("littlefs0", 1, 0x82, 0x340000, FS_IMAGE_SIZE) &&
+         hasPartition("littlefs1", 1, 0x82, 0x3A0000, FS_IMAGE_SIZE);
+}
+
+bool flushFsBuffer() {
+  if (!fsBufferUsed) return true;
+  const size_t padded = (fsBufferUsed + 3U) & ~static_cast<size_t>(3U);
+  if (padded > fsBufferUsed) memset(fsBuffer + fsBufferUsed, 0xFF, padded - fsBufferUsed);
+  if (esp_partition_write(targetFs, fsWriteOffset, fsBuffer, padded) != ESP_OK) return false;
+  fsWriteOffset += padded; fsBufferUsed = 0;
+  return true;
+}
+
+bool writeFsBytes(const uint8_t* data, size_t length) {
+  while (length) {
+    const size_t take = length < FS_WRITE_BUFFER_SIZE - fsBufferUsed ? length : FS_WRITE_BUFFER_SIZE - fsBufferUsed;
+    memcpy(fsBuffer + fsBufferUsed, data, take);
+    fsBufferUsed += take; fsBytes += take; data += take; length -= take;
+    if (fsBufferUsed == FS_WRITE_BUFFER_SIZE && !flushFsBuffer()) return false;
+  }
+  return true;
+}
 }
 
 namespace Ota {
-
 void init() {}
 
 bool beginUpload() {
   bool expected = false;
   if (!uploadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
-
-  targetPartition = esp_ota_get_next_update_partition(nullptr);
-  bytesWritten = 0;
-  if (!targetPartition || !Update.begin(targetPartition->size, U_FLASH)) {
-    Update.abort();
-    targetPartition = nullptr;
-    uploadActive.store(false, std::memory_order_release);
-    return false;
+  resetUploadState();
+  targetApp = esp_ota_get_next_update_partition(nullptr);
+  if (!targetApp || targetApp->size != APP_SLOT_SIZE) {
+    resetUploadState(); uploadActive.store(false, std::memory_order_release); return false;
+  }
+  const char* label = targetApp->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? "littlefs0" : "littlefs1";
+  targetFs = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, label);
+  if (!targetFs || targetFs->size != FS_IMAGE_SIZE ||
+      esp_partition_erase_range(targetFs, 0, targetFs->size) != ESP_OK ||
+      !Update.begin(targetApp->size, U_FLASH)) {
+    Update.abort(); resetUploadState(); uploadActive.store(false, std::memory_order_release); return false;
   }
   return true;
 }
 
-bool writeChunk(const uint8_t* data, size_t length) {
-  if (!uploadActive.load(std::memory_order_acquire) || !targetPartition || !data || length == 0) return false;
-  if (bytesWritten == 0 && data[0] != 0xE9) {
-    abortUpload();
-    return false;
+bool writeChunk(size_t index, const uint8_t* data, size_t length) {
+  if (!uploadActive.load(std::memory_order_acquire) || !targetApp || !targetFs || !data ||
+      !length || index != receivedBytes || receivedBytes > FLASH_IMAGE_SIZE ||
+      length > FLASH_IMAGE_SIZE - receivedBytes) return false;
+  const size_t end = index + length;
+  if (overlaps(index, end, 0x1000, 0x1001)) bootloaderMagicValid = data[0x1000 - index] == 0xE9;
+  capturePartitionTable(index, data, length);
+  if (overlaps(index, end, APP_IMAGE_OFFSET, APP_IMAGE_OFFSET + APP_SLOT_SIZE)) {
+    const size_t from = index > APP_IMAGE_OFFSET ? index : APP_IMAGE_OFFSET;
+    const size_t to = end < APP_IMAGE_OFFSET + APP_SLOT_SIZE ? end : APP_IMAGE_OFFSET + APP_SLOT_SIZE;
+    const uint8_t* p = data + from - index; const size_t n = to - from;
+    if (!appBytes) appMagicValid = p[0] == 0xE9;
+    if (!appMagicValid || Update.write(const_cast<uint8_t*>(p), n) != n) return false;
+    appBytes += n;
   }
-  if (bytesWritten > targetPartition->size || length > targetPartition->size - bytesWritten) {
-    abortUpload();
-    return false;
+  if (overlaps(index, end, FS_IMAGE_OFFSET, FS_IMAGE_OFFSET + FS_IMAGE_SIZE)) {
+    const size_t from = index > FS_IMAGE_OFFSET ? index : FS_IMAGE_OFFSET;
+    const size_t to = end < FS_IMAGE_OFFSET + FS_IMAGE_SIZE ? end : FS_IMAGE_OFFSET + FS_IMAGE_SIZE;
+    const uint8_t* p = data + from - index; const size_t n = to - from;
+    for (size_t i = 0; i < n; ++i) if (p[i] != 0xFF) { fsHasData = true; break; }
+    if (!writeFsBytes(p, n)) return false;
   }
-  const size_t written = Update.write(const_cast<uint8_t*>(data), length);
-  if (written != length) {
-    abortUpload();
-    return false;
-  }
-  bytesWritten += written;
+  receivedBytes += length;
   return true;
 }
 
 bool finishUpload() {
   if (!uploadActive.load(std::memory_order_acquire)) return false;
-  const bool ok = Update.end(true) && Update.isFinished();
-  targetPartition = nullptr;
-  bytesWritten = 0;
-  uploadActive.store(false, std::memory_order_release);
+  const bool valid = receivedBytes == FLASH_IMAGE_SIZE && appBytes == APP_SLOT_SIZE &&
+      fsBytes == FS_IMAGE_SIZE && fsWriteOffset == FS_IMAGE_SIZE && !fsBufferUsed &&
+      bootloaderMagicValid && appMagicValid && fsHasData && validPartitionTable();
+  const bool ok = valid && Update.end(true) && Update.isFinished();
+  if (!ok) Update.abort();
+  resetUploadState(); uploadActive.store(false, std::memory_order_release);
   return ok;
 }
 
 void abortUpload() {
   if (uploadActive.exchange(false, std::memory_order_acq_rel)) Update.abort();
-  targetPartition = nullptr;
-  bytesWritten = 0;
+  resetUploadState();
 }
 
 bool isPendingVerification() {
   const esp_partition_t* running = esp_ota_get_running_partition();
   if (!running) return false;
   esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
-  return esp_ota_get_state_partition(running, &state) == ESP_OK &&
-         state == ESP_OTA_IMG_PENDING_VERIFY;
+  return esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY;
 }
-
 bool confirmRunningImage() {
   if (!isPendingVerification()) return true;
   return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
 }
-
 void rollbackRunningImage() {
   if (isPendingVerification()) esp_ota_mark_app_invalid_rollback_and_reboot();
 }
-
 }

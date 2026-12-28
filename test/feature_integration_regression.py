@@ -28,7 +28,7 @@ assert "Alarm::begin();" in main and "Alarm::tick();" in main
 assert 'server.on("/api/alarm/stop", HTTP_POST' in web
 assert 'alarm["active"]' in web
 assert "alarmStopBtn" in html and "alarmTime" in html and "alarmGpio" in html
-assert "if NTP is unavailable at the scheduled minute, that day's alarm is skipped" in html
+assert "if neither RTC nor NTP provides valid time, the alarm remains inactive" in html
 assert "struct AlarmCfg" in config_header and "AlarmCfg alarm" in config_header
 assert 'alarm["daysMask"]' in config and 'out.alarm.daysMask' in config
 assert 'alarm["pattern"]' in config and "AlarmPattern" in config_header

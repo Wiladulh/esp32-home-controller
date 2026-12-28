@@ -240,6 +240,13 @@ void populateConfigJson(JsonDocument& doc, const AppConfig& cfg, bool includeSec
   JsonObject w = doc["wifi"].to<JsonObject>();
   w["ssid"] = cfg.wifi.ssid;
   w["pass"] = includeSecrets ? cfg.wifi.pass : "";
+  w["ssid2"] = cfg.wifi.ssid2;
+  w["pass2"] = includeSecrets ? cfg.wifi.pass2 : "";
+
+  JsonObject rtc = doc["rtc"].to<JsonObject>();
+  rtc["enabled"] = cfg.rtc.enabled;
+  rtc["sda"] = cfg.rtc.sda;
+  rtc["scl"] = cfg.rtc.scl;
 
   JsonObject m = doc["mqtt"].to<JsonObject>();
   m["enabled"] = cfg.mqtt.enabled;
@@ -454,7 +461,12 @@ bool mqttEqual(const MqttCfg& a, const MqttCfg& b) {
 
 bool needsRestart(const AppConfig& before, const AppConfig& after) {
   if (strcmp(before.hostname, after.hostname) != 0 || strcmp(before.apPass, after.apPass) != 0 ||
-      strcmp(before.wifi.ssid, after.wifi.ssid) != 0 || strcmp(before.wifi.pass, after.wifi.pass) != 0 ||
+      strcmp(before.wifi.ssid, after.wifi.ssid) != 0 ||
+      strcmp(before.wifi.pass, after.wifi.pass) != 0 ||
+      strcmp(before.wifi.ssid2, after.wifi.ssid2) != 0 ||
+      strcmp(before.wifi.pass2, after.wifi.pass2) != 0 ||
+      before.rtc.enabled != after.rtc.enabled ||
+      before.rtc.sda != after.rtc.sda || before.rtc.scl != after.rtc.scl ||
       !mqttEqual(before.mqtt, after.mqtt)) return true;
   for (uint8_t i = 0; i < MAX_RELAYS; ++i) {
     const RelayCfg& a = before.relays[i];
@@ -577,6 +589,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkString(doc["hostname"], sizeof(out.hostname), "hostname", err) ||
       !checkString(doc["apPass"], sizeof(out.apPass), "apPass", err) ||
       !checkObject(doc["wifi"], "wifi", err) ||
+      !checkObject(doc["rtc"], "rtc", err) ||
       !checkObject(doc["mqtt"], "mqtt", err) ||
       !checkObject(doc["fan"], "fan", err) ||
       !checkObject(doc["fan"]["temperature"], "fan.temperature", err) ||
@@ -589,7 +602,13 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
 
   if (!checkString(doc["wifi"]["ssid"], 33, "wifi.ssid", err) ||
       !checkString(doc["wifi"]["pass"], sizeof(out.wifi.pass), "wifi.pass", err) ||
+      !checkString(doc["wifi"]["ssid2"], sizeof(out.wifi.ssid2), "wifi.ssid2", err) ||
+      !checkString(doc["wifi"]["pass2"], sizeof(out.wifi.pass2), "wifi.pass2", err) ||
       !checkBool(doc["wifi"]["clearPass"], "wifi.clearPass", err) ||
+      !checkBool(doc["wifi"]["clearPass2"], "wifi.clearPass2", err) ||
+      !checkBool(doc["rtc"]["enabled"], "rtc.enabled", err) ||
+      !checkInt(doc["rtc"]["sda"], -1, 39, "rtc.sda", err) ||
+      !checkInt(doc["rtc"]["scl"], -1, 39, "rtc.scl", err) ||
       !checkString(doc["mqtt"]["scheme"], sizeof(out.mqtt.scheme), "mqtt.scheme", err) ||
       !checkString(doc["mqtt"]["host"], sizeof(out.mqtt.host), "mqtt.host", err) ||
       !checkString(doc["mqtt"]["path"], sizeof(out.mqtt.path), "mqtt.path", err) ||
@@ -749,7 +768,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     err = "WiFi password must be empty or 8 to 63 characters";
     return false;
   }
-
+  if (!doc["wifi"]["pass2"].isNull() && doc["wifi"]["pass2"].is<const char*>() &&
+      strlen(doc["wifi"]["pass2"].as<const char*>()) > 0 &&
+      strlen(doc["wifi"]["pass2"].as<const char*>()) < 8) {
+    err = "Backup WiFi password must be empty or 8 to 63 characters";
+    return false;
+  }
   JsonVariantConst relaysValue = doc["relays"];
   if (!relaysValue.isNull()) {
     if (!relaysValue.is<JsonArrayConst>()) {
@@ -846,6 +870,19 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     } else if (w["pass"].is<const char*>() && strlen(w["pass"]) > 0) {
       copyStr(out.wifi.pass, sizeof(out.wifi.pass), w["pass"]);
     }
+    if (w["ssid2"].is<const char*>()) copyStr(out.wifi.ssid2, sizeof(out.wifi.ssid2), w["ssid2"]);
+    if (out.wifi.ssid2[0] == '\0' || (w["clearPass2"] | false)) {
+      out.wifi.pass2[0] = '\0';
+    } else if (w["pass2"].is<const char*>() && strlen(w["pass2"]) > 0) {
+      copyStr(out.wifi.pass2, sizeof(out.wifi.pass2), w["pass2"]);
+    }
+  }
+
+  JsonObjectConst rtc = doc["rtc"];
+  if (!rtc.isNull()) {
+    out.rtc.enabled = rtc["enabled"] | out.rtc.enabled;
+    out.rtc.sda = rtc["sda"] | out.rtc.sda;
+    out.rtc.scl = rtc["scl"] | out.rtc.scl;
   }
 
   JsonObjectConst m = doc["mqtt"];
@@ -946,6 +983,12 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.oled.width = oled["width"] | out.oled.width;
     out.oled.height = oled["height"] | out.oled.height;
     out.oled.address = oled["address"] | out.oled.address;
+  }
+
+  if (out.rtc.enabled && !out.oled.enabled &&
+      (out.rtc.sda < 0 || out.rtc.scl < 0 || out.rtc.sda == out.rtc.scl)) {
+    err = "RTC requires two different SDA and SCL GPIO pins when OLED is disabled";
+    return false;
   }
 
   JsonObjectConst led = doc["ledClock"];

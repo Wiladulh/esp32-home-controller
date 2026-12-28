@@ -3,12 +3,14 @@
 //             -> NTP -> MQTT (WSS, bundle verification) -> WebUI -> iTag / sensor.
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Wire.h>
 #include <memory>
 #include <new>
 #include <LittleFS.h>
 #include <esp_chip_info.h>
 #include <esp_flash.h>
 #include <esp_heap_caps.h>
+#include <esp_ota_ops.h>
 #include <time.h>
 #include <driver/gpio.h>
 #include <string.h>
@@ -27,19 +29,33 @@
 #include "led_clock.h"
 #include "ota.h"
 #include "alarm.h"
+#include "time_service.h"
 #include <freertos/task.h>
 #include <freertos/queue.h>
 
+// Defer Arduino core's automatic OTA confirmation until application and matching LittleFS checks pass.
+extern "C" bool verifyRollbackLater(void) { return true; }
+
 namespace {
-constexpr uint32_t WIFI_TIMEOUT_MS = 60000;
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
+constexpr uint32_t WIFI_RETRY_MS = 60000;
+constexpr uint32_t WIFI_PRIMARY_SCAN_INTERVAL_MS = 60000;
 constexpr uint32_t NTP_TIMEOUT_MS = 30000;
 constexpr uint32_t FACTORY_RESET_HOLD_MS = 5000;
 constexpr uint8_t FACTORY_RESET_PIN = 0;   // BOOT button on DevKit boards
 
 enum class NetState { Connecting, Online };
+enum class WifiTarget : uint8_t { Primary, Secondary };
 NetState net = NetState::Connecting;
-bool apActive = false;  // softAP runs while station is down; it stops once station reconnects
-uint32_t wifiStartMs = 0;
+WifiTarget wifiTarget = WifiTarget::Primary;
+bool apActive = false;
+bool wifiAttemptActive = false;
+bool stationOnline = false;
+bool primaryScanActive = false;
+bool ntpStarted = false;
+uint32_t wifiAttemptStartedMs = 0;
+uint32_t wifiRetryAtMs = 0;
+uint32_t primaryScanAtMs = 0;
 uint32_t timeWaitStartMs = 0;
 bool timeSynced = false;
 bool mqttStarted = false;
@@ -148,23 +164,136 @@ void forceSafeOutputsOff(const AppConfig& cfg) {
   }
 }
 
-void startWifi() {
-  const AppConfig& cfg = Config::get();
-  if (cfg.wifi.ssid[0] == '\0') {
-    Serial.println("No WiFi configured, starting AP.");
+void startWifiTarget(WifiTarget target) {
+  const AppConfig& cfg = Config::ref();
+  if (target == WifiTarget::Primary && cfg.wifi.ssid[0] == '\0') {
+    target = WifiTarget::Secondary;
+  }
+  const char* ssid = target == WifiTarget::Primary ? cfg.wifi.ssid : cfg.wifi.ssid2;
+  const char* pass = target == WifiTarget::Primary ? cfg.wifi.pass : cfg.wifi.pass2;
+  if (!ssid[0]) {
+    wifiAttemptActive = false;
     startAp();
+    wifiRetryAtMs = millis() + WIFI_RETRY_MS;
+    return;
+  }
+  wifiTarget = target;
+  stationOnline = false;
+  net = NetState::Connecting;
+  wifiAttemptActive = true;
+  wifiAttemptStartedMs = millis();
+  wifiRetryAtMs = 0;
+  if (!apActive) WiFi.mode(WIFI_STA);
+  else WiFi.mode(WIFI_AP_STA);
+  WiFi.begin(ssid, pass);
+  Serial.printf("[wifi] connecting to %s network\n",
+                target == WifiTarget::Primary ? "primary" : "backup");
+}
+
+void startWifi() {
+  const AppConfig& cfg = Config::ref();
+  WiFi.setHostname(cfg.hostname);
+  WiFi.setAutoReconnect(false);
+  WiFi.setSleep(false);
+  if (cfg.wifi.ssid[0] == '\0' && cfg.wifi.ssid2[0] == '\0') {
+    Serial.println("[wifi] no station credentials configured; starting setup AP");
+    startAp();
+    wifiRetryAtMs = millis() + WIFI_RETRY_MS;
     return;
   }
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(cfg.hostname);
-  WiFi.setAutoReconnect(true);
-  // Modem sleep adds large, variable latency to LAN traffic (ping and WebUI). Mains-powered
-  // device, so keep the radio awake.
-  WiFi.setSleep(false);
-  WiFi.begin(cfg.wifi.ssid, cfg.wifi.pass);
-  wifiStartMs = millis();
-  net = NetState::Connecting;
-  Serial.printf("WiFi: connecting to %s\n", cfg.wifi.ssid);
+  startWifiTarget(cfg.wifi.ssid[0] ? WifiTarget::Primary : WifiTarget::Secondary);
+}
+
+bool primaryFoundInScan(int16_t count, const char* primarySsid) {
+  for (int16_t i = 0; i < count; ++i) {
+    if (WiFi.SSID(static_cast<uint8_t>(i)).equals(primarySsid)) return true;
+  }
+  return false;
+}
+
+void tickWifi() {
+  const uint32_t nowMs = millis();
+  const AppConfig& cfg = Config::ref();
+  const char* targetSsid = wifiTarget == WifiTarget::Primary ? cfg.wifi.ssid : cfg.wifi.ssid2;
+  const bool connectedToTarget = WiFi.status() == WL_CONNECTED &&
+                                 targetSsid[0] && WiFi.SSID().equals(targetSsid);
+
+  if (connectedToTarget) {
+    wifiAttemptActive = false;
+    if (!stationOnline) {
+      stationOnline = true;
+      net = NetState::Online;
+      stopAp();
+      Serial.printf("[wifi] %s network connected, IP %s\n",
+                    wifiTarget == WifiTarget::Primary ? "primary" : "backup",
+                    WiFi.localIP().toString().c_str());
+      if (!ntpStarted) {
+        TimeService::startNtp();
+        ntpStarted = true;
+        timeWaitStartMs = nowMs;
+      }
+    }
+    if (wifiTarget == WifiTarget::Secondary && cfg.wifi.ssid[0]) {
+      if (primaryScanActive) {
+        const int16_t result = WiFi.scanComplete();
+        if (result == -1) return;
+        primaryScanActive = false;
+        if (result >= 0) {
+          const bool found = primaryFoundInScan(result, cfg.wifi.ssid);
+          WiFi.scanDelete();
+          if (found) {
+            Serial.println("[wifi] primary network detected; switching back to primary");
+            startWifiTarget(WifiTarget::Primary);
+            return;
+          }
+        }
+        primaryScanAtMs = nowMs + WIFI_PRIMARY_SCAN_INTERVAL_MS;
+      } else if (static_cast<int32_t>(nowMs - primaryScanAtMs) >= 0) {
+        const int16_t result = WiFi.scanNetworks(true, true, false, 120, 0, cfg.wifi.ssid);
+        primaryScanActive = result == -1;
+        if (!primaryScanActive) {
+          if (result >= 0 && primaryFoundInScan(result, cfg.wifi.ssid)) {
+            WiFi.scanDelete();
+            startWifiTarget(WifiTarget::Primary);
+            return;
+          }
+          WiFi.scanDelete();
+          primaryScanAtMs = nowMs + WIFI_PRIMARY_SCAN_INTERVAL_MS;
+        }
+      }
+    }
+    return;
+  }
+
+  if (stationOnline) {
+    stationOnline = false;
+    net = NetState::Connecting;
+    primaryScanActive = false;
+    WiFi.scanDelete();
+    Serial.println("[wifi] station disconnected");
+    if (!wifiAttemptActive) {
+      startWifiTarget(cfg.wifi.ssid[0] ? WifiTarget::Primary : WifiTarget::Secondary);
+      return;
+    }
+  }
+
+  if (wifiAttemptActive && nowMs - wifiAttemptStartedMs >= WIFI_CONNECT_TIMEOUT_MS) {
+    wifiAttemptActive = false;
+    if (wifiTarget == WifiTarget::Primary && cfg.wifi.ssid2[0]) {
+      Serial.println("[wifi] primary connection timed out; trying backup");
+      startWifiTarget(WifiTarget::Secondary);
+    } else {
+      Serial.println("[wifi] station candidates unavailable; starting setup AP");
+      startAp();
+      wifiRetryAtMs = nowMs + WIFI_RETRY_MS;
+    }
+    return;
+  }
+
+  if (!wifiAttemptActive && static_cast<int32_t>(nowMs - wifiRetryAtMs) >= 0) {
+    startWifiTarget(cfg.wifi.ssid[0] ? WifiTarget::Primary : WifiTarget::Secondary);
+  }
 }
 
 void onRelayChange(uint8_t index, bool) {
@@ -255,34 +384,15 @@ void checkFactoryReset() {
 }
 
 void tickNetwork() {
-  if (net == NetState::Online && WiFi.status() != WL_CONNECTED) {
-    Serial.println("WiFi disconnected; starting station reconnect.");
-    net = NetState::Connecting;
-    wifiStartMs = millis();
-    WiFi.reconnect();
-  }
+  tickWifi();
+  TimeService::tick();
 
-  if (net == NetState::Connecting) {
-    if (WiFi.status() == WL_CONNECTED) {
-      Serial.printf("WiFi connected, IP %s\n", WiFi.localIP().toString().c_str());
-      net = NetState::Online;
-      stopAp();
-      configTzTime("WIB-7", "pool.ntp.org", "time.google.com");
-      timeWaitStartMs = millis();
-    } else if (!apActive && millis() - wifiStartMs > WIFI_TIMEOUT_MS) {
-      // The station keeps retrying in the background while the setup AP is up.
-      Serial.println("WiFi not connected yet, starting setup AP (station retries continue).");
-      startAp();
-    }
-  }
-
-  // Start MQTT once the clock is valid for TLS. Plain MQTT and WS start without NTP.
   if (net == NetState::Online && !mqttStarted) {
-    time_t now = time(nullptr);
+    const time_t now = time(nullptr);
     const bool clockValid = now > 1700000000;
-    if (clockValid && !timeSynced) {
+    if (TimeService::ntpSynced() && !timeSynced) {
       timeSynced = true;
-      Serial.println("NTP synced.");
+      Serial.println("[time] NTP synchronized; RTC updated when available");
       struct tm wall{};
       localtime_r(&now, &wall);
       Serial.printf("[time] device clock %04d-%02d-%02d %02d:%02d:%02d (epoch %ld)\n",
@@ -298,8 +408,7 @@ void tickNetwork() {
         }
       }
     } else if (millis() - timeWaitStartMs > NTP_TIMEOUT_MS) {
-      // keep waiting for TLS, but do not block forever; retry NTP
-      configTzTime("WIB-7", "pool.ntp.org", "time.google.com");
+      TimeService::startNtp();
       timeWaitStartMs = millis();
     }
   }
@@ -312,7 +421,10 @@ void setup() {
   Serial.println("\nESP32 Home Controller starting");
   logChipInfo();
 
-  const bool filesystemReady = LittleFS.begin(false);
+  const esp_partition_t* runningPartition = esp_ota_get_running_partition();
+  const char* filesystemLabel = runningPartition &&
+      runningPartition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1 ? "littlefs1" : "littlefs0";
+  const bool filesystemReady = LittleFS.begin(false, "/littlefs", 10, filesystemLabel);
   if (!filesystemReady) {
     Serial.println("LittleFS mount failed; WebUI fallback page will be served.");
   }
@@ -347,6 +459,9 @@ void setup() {
   validationConfig = bootConfig;
   validationConfig.oled.enabled = false;
   validationConfig.ledClock.enabled = false;
+  // Optional modules are validated independently so an absent or misconfigured
+  // RTC cannot put otherwise-safe relay/fan outputs into safe mode.
+  validationConfig.rtc.enabled = false;
   // The LED thermal sensor belongs to the optional LED module. It must not
   // make relay/fan core validation fail when LED Clock is disabled.
   validationConfig.ledThermalSensor.type = SensorType::None;
@@ -365,6 +480,19 @@ void setup() {
       Serial.printf("[oled] invalid OLED GPIO configuration; disabling OLED only: %s\n",
                     oledError.c_str());
       bootConfig.oled.enabled = false;
+    }
+  }
+  if (!safeMode && bootConfig.rtc.enabled && !bootConfig.oled.enabled) {
+    validationConfig = bootConfig;
+    validationConfig.ledClock.enabled = false;
+    validationConfig.ledThermalSensor.type = SensorType::None;
+    validationConfig.ledThermalSensor.gpio = -1;
+    String rtcError;
+    std::vector<String> rtcWarnings;
+    if (!GpioMap::validate(validationConfig, rtcError, rtcWarnings)) {
+      Serial.printf("[rtc] invalid RTC GPIO configuration; disabling RTC only: %s\n",
+                    rtcError.c_str());
+      bootConfig.rtc.enabled = false;
     }
   }
   if (!safeMode && bootConfig.ledClock.enabled) {
@@ -389,18 +517,33 @@ void setup() {
     TemperatureFan::begin();
     Presence::begin();
     Schedule::begin();
-    Alarm::begin();
     ITag::begin(onClicks);
+  }
+
+  // Initialize one I2C bus for the optional OLED and RTC. When OLED is active,
+  // its configured pins are the shared bus; otherwise the RTC owns its WebUI pins.
+  bool i2cBusReady = false;
+  if (!safeMode && (bootConfig.oled.enabled || bootConfig.rtc.enabled)) {
+    const int8_t sda = bootConfig.oled.enabled ? bootConfig.oled.sda : bootConfig.rtc.sda;
+    const int8_t scl = bootConfig.oled.enabled ? bootConfig.oled.scl : bootConfig.rtc.scl;
+    if (sda >= 0 && scl >= 0 && sda != scl) {
+      i2cBusReady = Wire.begin(sda, scl, 100000);
+      if (i2cBusReady) Wire.setClock(100000);
+      else Serial.println("[i2c] bus initialization failed; RTC/OLED remain unavailable");
+    }
   }
 
   // Optional displays start only after core outputs and peripherals are safe.
   if (!safeMode && bootConfig.oled.enabled) {
-    if (!OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
-                          bootConfig.oled.scl, bootConfig.oled.address,
-                          bootConfig.oled.width, bootConfig.oled.height)) {
+    if (!i2cBusReady || !OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
+                                         bootConfig.oled.scl, bootConfig.oled.address,
+                                         bootConfig.oled.width, bootConfig.oled.height)) {
       Serial.println("[oled] initialization failed; continuing without OLED");
     }
   }
+  TimeService::begin(safeMode ? RtcCfg{} : bootConfig.rtc, i2cBusReady);
+  if (!safeMode) Alarm::begin();
+
   if (!safeMode && bootConfig.ledClock.enabled) {
     if (!LedClock::begin(bootConfig.ledClock)) {
       Serial.println("[led-clock] initialization failed; continuing without LED Clock");

@@ -32,3 +32,8 @@ assert "written = serializeJson(doc, output, capacity)" in config
 assert 'return sendError(req, 503, "configuration could not be serialized")' in web
 
 print(f"WebUI gzip round-trip passed: {len(html)} -> {len(compressed)} bytes.")
+
+html_text = Path("data/index.html").read_text(encoding="utf-8")
+assert 'xhr.open("POST", "/api/update", true)' in html_text
+assert 'xhr.setRequestHeader("Authorization", "Bearer " + token)' in html_text
+assert 'full-flash-4MB.bin' in html_text
