@@ -18,7 +18,7 @@ std::atomic<bool> uploadActive{false};
 const esp_partition_t* targetApp = nullptr;
 const esp_partition_t* targetFs = nullptr;
 size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBufferUsed = 0;
-uint8_t fsBuffer[FS_WRITE_BUFFER_SIZE];
+alignas(4) uint8_t fsBuffer[FS_WRITE_BUFFER_SIZE];
 uint8_t partitionTable[PARTITION_TABLE_SIZE];
 bool bootloaderMagicValid = false, appMagicValid = false, fsHasData = false;
 
