@@ -565,7 +565,7 @@ void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
     }
     String contentType = req->header("Content-Type");
     if (!contentType.startsWith("multipart/form-data") || !filename.endsWith(".bin") ||
-        !Ota::beginUpload(total)) {
+        !Ota::beginUpload()) {
       req->_tempObject = &otaRejectedTag;
       return;
     }
