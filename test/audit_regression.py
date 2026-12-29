@@ -82,6 +82,7 @@ checks = [
     ("shared sensor requires matching NTC calibration", "sameNtcCalibration" in read("src/sensor.cpp") and "(ledType != SensorType::Ntc || sameNtcCalibration)" in read("src/sensor.cpp")),
     ("sensor interval starts at the 5 s spec", "uint32_t intervalMs = SENSOR_UPDATE_INTERVAL_MS;" in read("src/sensor.cpp")),
     ("config POST chunk skips the body slot without a session", 'req->url().equals("/api/config") && !sessionValid(req)' in read("src/web.cpp")),
+    ("OTA migration package is built from the image and never writes NVS", "NVS_START" not in read(".github/workflows/build.yml") and "full[0x8000:0x9000]" in read(".github/workflows/build.yml") and "name: ota-migration-4MB" in read(".github/workflows/build.yml") and "0x9000,   0x7000," in read(".github/workflows/build.yml")),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),

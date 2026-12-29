@@ -11,8 +11,7 @@ Firmware ini dibuat khusus untuk board tersebut. Jika board diganti, daftar pin 
 Build dijalankan di GitHub Actions (`.github/workflows/build.yml`). Hasilnya artifact `esp32-home-controller`:
 
 - `full-flash-4MB.bin`: image lengkap 4 MB berisi bootloader, partisi OTA, firmware dan LittleFS. Gunakan untuk instalasi bersih atau jika NVS lama boleh dihapus.
-- `ota-migration-4MB`: migrasi satu kali dari firmware/partisi lama ke dua slot OTA; mempertahankan NVS dan konfigurasi yang tersimpan.
-- `firmware-app-only.bin`: belum dibuat oleh workflow saat ini. Update OTA dari WebUI memakai `full-flash-4MB.bin` (4 MB), karena parser OTA mengambil aplikasi dan LittleFS dari image tersebut.
+- `ota-migration-4MB`: paket migrasi satu kali dari firmware/partisi lama ke dua slot OTA. Berisi empat file yang tidak menyentuh NVS, sehingga konfigurasi tetap tersimpan.
 
 Build lokal (opsional):
 
@@ -26,7 +25,7 @@ Partisi 4 MB menyediakan dua slot aplikasi OTA masing-masing 1.5 MiB, OTA metada
 
 ## OTA firmware update
 
-Setelah migrasi partisi satu kali, firmware aplikasi dapat diperbarui lewat WebUI tanpa USB:
+Setelah migrasi partisi satu kali, firmware aplikasi dapat diperbarui lewat WebUI tanpa USB. Update OTA tidak menulis NVS, jadi konfigurasi, WiFi, MQTT, dan relay tetap tersimpan:
 
 1. Buka Config dan login memakai PIN perangkat.
 2. Masuk ke System → Firmware update.
@@ -38,7 +37,7 @@ OTA hanya mengganti aplikasi firmware. File WebUI di LittleFS tidak ikut berubah
 
 ### Migrasi OTA satu kali
 
-Firmware yang sudah terpasang sebelumnya memakai satu slot aplikasi dan belum dapat menerima OTA. Untuk mengaktifkan OTA, lakukan satu kali migrasi melalui USB memakai artifact `ota-migration-4MB` dari GitHub Actions. **Catatan: workflow saat ini tidak lagi membuat artifact `ota-migration-4MB`. Perangkat dengan layout lama belum bisa di-migrasi dengan prosedur ini sampai paket migrasi dipulihkan.** Ekstrak artifact tersebut, masuk ke mode download, lalu jalankan:
+Firmware yang sudah terpasang sebelumnya memakai satu slot aplikasi dan belum dapat menerima OTA. Untuk mengaktifkan OTA, lakukan satu kali migrasi melalui USB memakai artifact `ota-migration-4MB` dari GitHub Actions. Ekstrak artifact tersebut, masuk ke mode download, lalu jalankan:
 
 ```bash
 python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin

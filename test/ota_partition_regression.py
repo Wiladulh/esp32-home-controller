@@ -58,11 +58,13 @@ if 'xhr.open("POST", "/api/update", true)' not in html or 'id="otaUploadBtn"' no
     raise SystemExit("WebUI upload button is not wired to OTA")
 if "full-flash-4MB.bin" not in html:
     raise SystemExit("WebUI does not specify the single full-flash image")
-if workflow.count("uses: actions/upload-artifact@v4") != 1:
-    raise SystemExit("Exactly one build artifact must be published")
+if workflow.count("uses: actions/upload-artifact@v4") != 2:
+    raise SystemExit("Exactly two build artifacts must be published: full-flash and the migration package")
 if "name: full-flash-4MB" not in workflow or "path: full-flash-4MB.bin" not in workflow:
     raise SystemExit("Single full-flash artifact step is missing")
-if "ota-migration-4MB" in workflow or "esp32-home-controller-debug" in workflow:
+if "name: ota-migration-4MB" not in workflow or "path: ota-migration-4MB/" not in workflow:
+    raise SystemExit("OTA migration package artifact step is missing")
+if "esp32-home-controller-debug" in workflow:
     raise SystemExit("Extra build artifacts are still configured")
 if "0x3A0000" not in workflow:
     raise SystemExit("The build does not populate both LittleFS slots")
