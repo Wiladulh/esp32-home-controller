@@ -576,6 +576,13 @@ void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
   }
 
   if (req->_tempObject != &otaAcceptedTag) return;
+  // Every chunk is re-checked: sessionValid() also refreshes the idle timer, so an active upload
+  // keeps its session, and an expired or replaced token stops the write before the slot is finalised.
+  if (!sessionValid(req)) {
+    Ota::abortUpload();
+    req->_tempObject = &otaRejectedTag;
+    return;
+  }
   if (!Ota::writeChunk(index, data, len)) {
     Ota::abortUpload();
     req->_tempObject = &otaRejectedTag;
@@ -655,6 +662,7 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {
+    REQUIRE_AUTH(req);
     Alarm::stop();
     sendJson(req, 200, "{\"ok\":true}");
   });
@@ -711,14 +719,15 @@ void registerRoutes(bool filesystemReady) {
   // ---- PIN protected: config, factory reset, iTag tools
   // Firmware upload is PIN/session protected and writes only the inactive OTA slot.
   server.on("/api/update", HTTP_POST, [](AsyncWebServerRequest* req) {
-    REQUIRE_AUTH(req);
-    if (req->_tempObject != &otaFinishedTag) {
-      if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
-      sendError(req, 400, "firmware upload failed or image was invalid");
+    if (req->_tempObject == &otaFinishedTag) {
+      sendJson(req, 200, "{\"ok\":true,\"restarting\":true}");
+      Web::requestRestart(2500);
       return;
     }
-    sendJson(req, 200, "{\"ok\":true,\"restarting\":true}");
-    Web::requestRestart(2500);
+    if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
+    REQUIRE_AUTH(req);
+    sendError(req, 400, "firmware upload failed or image was invalid");
+    return;
   }, otaUploadChunk);
 
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {

@@ -60,6 +60,11 @@ checks = [
     ("relay default names outlive JSON serialization", "char defaultRelayNames[MAX_RELAYS][10];" in web and "static_cast<const char*>(defaultRelayNames[i])" in web),
     ("platformio action pinned to a commit SHA", "platformio@01f463a4ced2e3acc3bce9e0b452e58bd9e65016" in read(".github/workflows/build.yml")),
     ("DS18B20 removed from PlatformIO libraries", "DallasTemperature" not in read("platformio.ini") and "OneWire" not in read("platformio.ini")),
+    # Auth and OTA session (review fixes)
+    ("alarm stop requires the PIN session", 'server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {\n    REQUIRE_AUTH(req);' in web),
+    ("OTA chunks re-check the session", "if (!sessionValid(req)) {\n    Ota::abortUpload();" in web and web.index("if (!sessionValid(req)) {\n    Ota::abortUpload();") < web.index("Ota::writeChunk(index, data, len)")),
+    ("OTA finished response no longer depends on expiry", "if (req->_tempObject == &otaFinishedTag) {\n      sendJson(req, 200" in web and web.index("if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();") < web.index("REQUIRE_AUTH(req);\n    sendError(req, 400, \"firmware upload failed")),
+    ("alarm stop button asks for the PIN when logged out", 'if (!token) return showLogin("Enter the PIN to stop the alarm.");' in index),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),
