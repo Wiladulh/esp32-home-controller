@@ -37,7 +37,7 @@ Two modes:
 1. Manual: selected RGB/HEX color.
 2. Automatic: change colors at a configurable interval.
 
-Brightness is adjustable from 25% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
+Brightness is adjustable from 3% to 100%. The Dashboard slider controls the manual baseline. An optional daily brightness schedule (one start/end range, including overnight ranges) temporarily selects its configured percentage; outside that range the manual Dashboard percentage is restored. This brightness schedule is independent of the LED operating ON/OFF schedule. Thermal protection has priority over both and can force output to zero.
 
 Optional LED thermal monitoring uses a dedicated sensor configuration independent from the room/fan sensor. DHT11 and DHT22 may be selected for temperature telemetry, but only a calibrated NTC (GPIO32 or GPIO33) is accepted for the 75°C safety cutoff. Place the NTC probe close to the hottest area of the LED matrix. At or above 75°C, firmware latches a thermal cutoff and clears the LED output. After that over-temperature trip, output resumes only after the reading remains at or below 70°C for 30 seconds. If the dedicated LED NTC is absent, disconnected, invalid, or stale, firmware fails safe by keeping LED output off until a fresh valid reading is available. A room sensor failure does not affect LED protection; a sensor fault alone does not create an over-temperature latch. This is a software output cutoff, not electrical isolation of the LED supply. The 75°C threshold is a design cutoff, not a guarantee of LED junction temperature.
 
@@ -71,11 +71,11 @@ Software-off does not electrically isolate the WS2812B supply. Document that tru
 
 - Instant manual color picker and quick colors
 - Active color mode selector
-- Manual brightness slider: 25–100%.
-- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (25–100%); outside the range, return to the manual Dashboard setting.
+- Manual brightness slider: 3–100%.
+- Optional brightness schedule: enabled toggle, start/end time, and scheduled brightness percentage (3–100%); outside the range, return to the manual Dashboard setting.
 - Optional thermal protection: calibrated NTC required; 75°C cutoff and recovery at or below 70°C for 30 seconds; sensor fault/stale reading forces LED output off.
 
-- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (25–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
+- Driver: Adafruit NeoPixel 1.15.6, pinned in PlatformIO. User brightness percentages (3–100%) are mapped to the library's 8-bit 0–255 output range; thermal protection can force output to 0.
 - Data GPIO is selected from the existing board GPIO profile and checked against active relay, fan, sensor, OLED, button, and PIR assignments.
 - The renderer uses the 4×5 vertical and 4×7 horizontal bitmap fonts copied from the user's physically verified Arduino sketch.
 - Physical mapping is progressive only; serpentine/zigzag mapping is removed. Portrait and landscape transforms match the user's physically verified Arduino sketch. Existing starting-corner and whole-chain reverse controls remain available.

@@ -77,6 +77,11 @@ checks = [
     ("RTC/OLED pin conflict is logged at boot", "RTC pins differ from OLED pins" in main),
     ("stalled OTA upload is aborted in the loop without blocking", "UPLOAD_IDLE_TIMEOUT_MS = 30000" in ota and "xSemaphoreTake(uploadMutex, 0) != pdTRUE" in ota and "abortLocked();" in ota),
     ("OTA setup initialises the upload mutex and loop checks for stalls", "Ota::init();" in main and "Ota::expireStalledUpload(millis());" in main and "uploadMutex = xSemaphoreCreateMutex()" in ota),
+    ("minimum LED brightness is 3 percent", "MIN_BRIGHTNESS_PERCENT = 3;" in read("src/led_clock.cpp") and "brightness must be 3 to 100" in read("src/led_clock.cpp")),
+    ("stored config keeps thermal protection on without an NTC", "LED output stays off until one is set" in read("src/config.cpp") and "thermalProtectionEnabled = false;\n  }" not in read("src/config.cpp")[read("src/config.cpp").index("requires a calibrated NTC"):read("src/config.cpp").index("requires a calibrated NTC")+600]),
+    ("shared sensor requires matching NTC calibration", "sameNtcCalibration" in read("src/sensor.cpp") and "(ledType != SensorType::Ntc || sameNtcCalibration)" in read("src/sensor.cpp")),
+    ("sensor interval starts at the 5 s spec", "uint32_t intervalMs = SENSOR_UPDATE_INTERVAL_MS;" in read("src/sensor.cpp")),
+    ("config POST chunk skips the body slot without a session", 'req->url().equals("/api/config") && !sessionValid(req)' in read("src/web.cpp")),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),

@@ -12,7 +12,7 @@ namespace {
 SensorType type = SensorType::None;
 int8_t pin = -1;
 constexpr uint32_t SENSOR_UPDATE_INTERVAL_MS = 5000;
-uint32_t intervalMs = 30000;
+uint32_t intervalMs = SENSOR_UPDATE_INTERVAL_MS;
 uint32_t lastReadMs = 0;
 uint32_t lastSuccessMs = 0;
 bool lastReadOk = false;
@@ -96,7 +96,13 @@ void begin(bool ledClockEnabled) {
   const SensorCfg& led = cfg.ledThermalSensor;
   ledType = ledClockEnabled ? led.type : SensorType::None;
   ledPin = ledClockEnabled ? led.gpio : -1;
-  ledAliasesRoom = ledType != SensorType::None && ledType == type && ledPin == pin;
+  // Two readings may share one physical sensor only if they also share its calibration: an NTC read
+  // with different nominal/series/beta/reference values would give a wrong 75 C cutoff.
+  const bool sameNtcCalibration = c.ntcNominalOhms == led.ntcNominalOhms &&
+                                  c.ntcSeriesOhms == led.ntcSeriesOhms &&
+                                  c.ntcBeta == led.ntcBeta && c.ntcReferenceC == led.ntcReferenceC;
+  ledAliasesRoom = ledType != SensorType::None && ledType == type && ledPin == pin &&
+                   (ledType != SensorType::Ntc || sameNtcCalibration);
   const bool thermalProtection = ledClockEnabled && cfg.ledClock.thermalProtectionEnabled;
   const uint16_t configuredLedInterval = std::max<uint16_t>(led.intervalSec, (uint16_t)5);
   // Thermal protection must never inherit an hours-long telemetry interval.

@@ -313,6 +313,9 @@ void bodyChunk(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t ind
   if (index == 0) {
     // Only JSON bodies reserve a slot. Other content types are rejected by bodyUsable().
     if (!jsonContentType(req)) return;
+    // The config save needs the PIN session. Without it the handler answers 401 and must not find
+    // a slot held by an anonymous upload.
+    if (req->url().equals("/api/config") && !sessionValid(req)) return;
     RequestBody* state = acquireRequestBody();
     if (!state) return;  // both slots busy: the handler answers 503 for this request
     state->tooLarge = total > MAX_BODY;

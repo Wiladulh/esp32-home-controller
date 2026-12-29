@@ -12,7 +12,7 @@ Build dijalankan di GitHub Actions (`.github/workflows/build.yml`). Hasilnya art
 
 - `full-flash-4MB.bin`: image lengkap 4 MB berisi bootloader, partisi OTA, firmware dan LittleFS. Gunakan untuk instalasi bersih atau jika NVS lama boleh dihapus.
 - `ota-migration-4MB`: migrasi satu kali dari firmware/partisi lama ke dua slot OTA; mempertahankan NVS dan konfigurasi yang tersimpan.
-- `firmware-app-only.bin`: aplikasi saja, untuk update WebUI OTA setelah migrasi OTA satu kali.
+- `firmware-app-only.bin`: belum dibuat oleh workflow saat ini. Update OTA dari WebUI memakai `full-flash-4MB.bin` (4 MB), karena parser OTA mengambil aplikasi dan LittleFS dari image tersebut.
 
 Build lokal (opsional):
 
@@ -30,7 +30,7 @@ Setelah migrasi partisi satu kali, firmware aplikasi dapat diperbarui lewat WebU
 
 1. Buka Config dan login memakai PIN perangkat.
 2. Masuk ke System → Firmware update.
-3. Pilih artifact `firmware-app-only.bin` dari GitHub Actions.
+3. Pilih artifact `full-flash-4MB` dari GitHub Actions dan gunakan file `full-flash-4MB.bin`.
 4. Tekan Upload firmware. Jangan memutus daya atau WiFi selama proses.
 5. Perangkat memverifikasi image, restart, lalu mengonfirmasi startup. Jika startup baru gagal sebelum konfirmasi, bootloader mengembalikan firmware sebelumnya.
 
@@ -38,7 +38,7 @@ OTA hanya mengganti aplikasi firmware. File WebUI di LittleFS tidak ikut berubah
 
 ### Migrasi OTA satu kali
 
-Firmware yang sudah terpasang sebelumnya memakai satu slot aplikasi dan belum dapat menerima OTA. Untuk mengaktifkan OTA, lakukan satu kali migrasi melalui USB memakai artifact `ota-migration-4MB` dari GitHub Actions. Ekstrak artifact tersebut, masuk ke mode download, lalu jalankan:
+Firmware yang sudah terpasang sebelumnya memakai satu slot aplikasi dan belum dapat menerima OTA. Untuk mengaktifkan OTA, lakukan satu kali migrasi melalui USB memakai artifact `ota-migration-4MB` dari GitHub Actions. **Catatan: workflow saat ini tidak lagi membuat artifact `ota-migration-4MB`. Perangkat dengan layout lama belum bisa di-migrasi dengan prosedur ini sampai paket migrasi dipulihkan.** Ekstrak artifact tersebut, masuk ke mode download, lalu jalankan:
 
 ```bash
 python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x1000 ota-bootloader.bin 0x8000 ota-partitions.bin 0x40000 ota-firmware.bin 0x340000 ota-littlefs.bin
@@ -74,7 +74,7 @@ Ganti port jika berbeda. **Jangan jalankan `erase-flash` dan jangan flash `full-
 python -m esptool --chip esp32 --port /dev/ttyUSB0 --baud 115200 write-flash -z 0x0 full-flash-4MB.bin
 ```
 
-Image ini sudah berisi firmware dengan dukungan OTA. Setelah perangkat boot dan konfigurasi siap, update aplikasi selanjutnya dapat dilakukan melalui Config → System → Firmware update menggunakan `firmware-app-only.bin`.
+Image ini sudah berisi firmware dengan dukungan OTA. Setelah perangkat boot dan konfigurasi siap, update aplikasi selanjutnya dapat dilakukan melalui Config → System → Firmware update menggunakan `full-flash-4MB.bin`.
 
 Belum ada validasi fisik untuk migrasi partisi, upload OTA, rollback, atau alarm buzzer pada perangkat Anda. CI hanya memvalidasi build dan pengujian host.
 

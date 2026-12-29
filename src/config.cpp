@@ -670,7 +670,7 @@ bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source
       !checkString(doc["ledClock"]["scheduleEnd"], 6, "ledClock.scheduleEnd", err) ||
       !checkInt(doc["ledClock"]["colorMode"], 0, 2, "ledClock.colorMode", err) ||
       !checkInt(doc["ledClock"]["manualColor"], 0, 0xFFFFFF, "ledClock.manualColor", err) ||
-      !checkInt(doc["ledClock"]["brightness"], 5, 100, "ledClock.brightness", err) ||
+      !checkInt(doc["ledClock"]["brightness"], 3, 100, "ledClock.brightness", err) ||
       !checkBool(doc["ledClock"]["brightnessScheduleEnabled"], "ledClock.brightnessScheduleEnabled", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleStart"], 6, "ledClock.brightnessScheduleStart", err) ||
       !checkString(doc["ledClock"]["brightnessScheduleEnd"], 6, "ledClock.brightnessScheduleEnd", err) ||
@@ -1022,7 +1022,7 @@ bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source
     out.ledClock.colorMode = static_cast<LedColorMode>(normalizedColorMode);
     out.ledClock.manualColor = led["manualColor"] | out.ledClock.manualColor;
     int brightnessPercent = led["brightness"] | out.ledClock.brightness;
-    if (brightnessPercent < 5) brightnessPercent = 5;
+    if (brightnessPercent < 3) brightnessPercent = 3;
     if (brightnessPercent > 100) brightnessPercent = 100;
     out.ledClock.brightness = static_cast<uint8_t>(brightnessPercent);
     out.ledClock.brightnessScheduleEnabled = led["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;
@@ -1061,10 +1061,9 @@ bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source
       err = "LED thermal protection requires a calibrated NTC; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
-    // A stored config that cannot meet the rule (e.g. a retired DS18B20 cutoff) boots with the
-    // cutoff off rather than refusing every save. The LED output still follows the other settings.
-    Serial.println("[cfg] LED thermal protection disabled: stored LED sensor is not an NTC");
-    out.ledClock.thermalProtectionEnabled = false;
+    // A stored config without an NTC keeps the cutoff enabled. Thermal protection then fails safe:
+    // the LED output stays off until a calibrated NTC is configured, instead of running unprotected.
+    Serial.println("[cfg] LED thermal protection on but no NTC configured: LED output stays off until one is set");
   }
 
   JsonObjectConst it = doc["itag"];
