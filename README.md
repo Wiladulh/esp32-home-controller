@@ -1,7 +1,7 @@
 # ESP32 Home Controller
 
 Firmware untuk **Wemos D1 mini ESP32** (ESP-WROOM-32, USB micro, flash 4 MB, tanpa PSRAM).
-Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), mendukung sensor ruangan dan sensor LED independen (DHT11, DHT22, atau DS18B20),
+Mengendalikan hingga 8 relay dan 1 fan (iTag single-button BLE), mendukung sensor ruangan dan sensor LED independen (DHT11, DHT22, atau NTC untuk cutoff termal LED),
 serta OLED dan matriks WS2812B opsional, selain MQTT lewat WSS.
 
 Firmware ini dibuat khusus untuk board tersebut. Jika board diganti, daftar pin di `src/gpio_map.cpp` harus diubah lalu dibuild ulang.
@@ -128,7 +128,6 @@ Aturan validasi (dicek di firmware saat simpan dan saat boot):
 - Relay: output GPIO ke input relay. Default active-high (ON = pin HIGH). Bisa diubah per relay.
 - Tombol relay: opsional, momentary ke GND. Firmware memakai INPUT_PULLUP, jadi tekan = LOW.
 - PIR: output digital sensor ke GPIO input yang dipilih. Output PIR harus kompatibel dengan level logika 3.3 V ESP32; jangan masukkan 5 V ke GPIO. Jika memakai GPIO tanpa pull-up internal, sediakan bias eksternal yang sesuai.
-- DS18B20 membutuhkan pull-up 4.7 kΩ di jalur data.
 
 ## Factory reset
 
@@ -208,7 +207,7 @@ src/gpio_map.*    profil board (13 pin), validasi pin
 src/relay.*       relay + debounce tombol + manual override
 src/fan.*         fan interlock 500 ms, cycle speed, klik iTag
 src/itag.*        NimBLE: scan, connect, notify, grouping klik
-src/sensor.*      DHT22 / DS18B20
+src/sensor.*      DHT11 / DHT22 / NTC
 src/presence.*    shared PIR input and per-relay hold state
 src/schedule.*    daily schedule engine (WIB) and override arbitration
 src/mqtt.*        esp_mqtt (WSS/WS/TCP)

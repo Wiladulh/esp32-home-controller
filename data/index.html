@@ -839,7 +839,6 @@ pre {
                 <select id="sensType">
                   <option value="0">None</option>
                   <option value="1">DHT22 (temp + humidity)</option>
-                  <option value="2">DS18B20 (temp only)</option>
                   <option value="3">DHT11 (temp + humidity)</option>
                 </select>
               </div>
@@ -1045,7 +1044,6 @@ pre {
                       <select id="ledThermalSensorType">
                         <option value="0">Disabled</option>
                         <option value="1">DHT22 (temp + humidity)</option>
-                        <option value="2">DS18B20 (temp only)</option>
                         <option value="3">DHT11 (temp + humidity)</option>
                         <option value="4">NTC thermistor (ADC1)</option>
                       </select>
@@ -1067,7 +1065,7 @@ pre {
                   </div>
                   <p class="field-note">NTC wiring: 3.3V → fixed resistor → ADC junction → NTC → GND. NTC needs GPIO32 or GPIO33. DHT sensors cannot enable the cutoff.</p>
                   <label class="check"><input type="checkbox" id="ledThermalEn"> Enable automatic 75°C cutoff</label>
-                  <p class="field-note">Needs a dedicated DS18B20 or calibrated NTC near the hottest part of the matrix. At 75°C output is cut; it resumes after ≤70°C for 30 seconds. A missing or stale LED sensor keeps the LEDs off.</p>
+                  <p class="field-note">Needs a dedicated calibrated NTC (GPIO32 or GPIO33) near the hottest part of the matrix. At 75°C output is cut; it resumes after ≤70°C for 30 seconds. A missing or stale LED sensor keeps the LEDs off.</p>
                 </div>
               </details>
 
@@ -1214,6 +1212,8 @@ pre {
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
     let res;
+    let data = {};
+    // The timer covers the body as well: a response that starts and then stalls must also abort.
     try {
       res = await fetch(path, {
         method: method,
@@ -1222,11 +1222,15 @@ pre {
         cache: "no-store",
         signal: controller ? controller.signal : undefined
       });
+      try {
+        data = await res.json();
+      } catch (e) {
+        if (controller && controller.signal.aborted) throw e;  // timed out: surface it to the caller
+        data = {};
+      }
     } finally {
       if (timer) clearTimeout(timer);
     }
-    let data = {};
-    try { data = await res.json(); } catch (e) { data = {}; }
     if (res.status === 401 && token) {
       token = null;
       showLogin("Session ended. Enter the PIN again.");
@@ -1380,7 +1384,7 @@ pre {
         box.appendChild(b);
       }
     }
-    $("#fanBtns button").forEach((b) => {
+    $$("#fanBtns button").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.speed) === f.speed);
     });
     $("#fanAutoResume").classList.toggle("hidden", !f.manualOverride || !f.temperatureAutoEnabled);
@@ -1458,7 +1462,7 @@ pre {
               ? "LED sensor: waiting for a valid reading; safety cutoff disabled"
               : "Thermal protection: disabled; LED sensor not configured")
         : !led.thermalSensorReady
-          ? "THERMAL FAIL-SAFE: dedicated DS18B20/NTC unavailable or stale; LED output blocked"
+          ? "THERMAL FAIL-SAFE: dedicated NTC unavailable or stale; LED output blocked"
           : led.thermalTripped
             ? "THERMAL CUTOFF: " + Number(led.temperatureC).toFixed(1) + "°C; waiting for ≤70°C for 30 seconds"
             : "Thermal monitoring: " + Number(led.temperatureC).toFixed(1) + "°C; effective brightness " + led.effectiveBrightness + "%";
@@ -1906,7 +1910,7 @@ pre {
         return fail("Brightness schedule requires valid, different start and end times.");
       }
       if (!Number.isInteger(num("ledScheduledBrightness")) || num("ledScheduledBrightness") < 25 || num("ledScheduledBrightness") > 100) return fail("Scheduled brightness must be 25–100 percent.");
-      if (ck("ledThermalEn") && ![2, 4].includes(num("ledThermalSensorType"))) return fail("Thermal protection requires DS18B20 or a calibrated NTC.");
+      if (ck("ledThermalEn") && num("ledThermalSensorType") !== 4) return fail("Thermal protection requires a calibrated NTC.");
       if (num("ledThermalSensorType") !== 0 && num("ledThermalSensorGpio") < 0) return fail("Select a GPIO for the LED thermal sensor.");
       if (num("ledThermalSensorType") === 4) {
         if (![32, 33].includes(num("ledThermalSensorGpio"))) return fail("NTC requires GPIO32 or GPIO33 (ADC1).");

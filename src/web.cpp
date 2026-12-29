@@ -428,14 +428,16 @@ bool buildStatusJson(char* output, size_t capacity, size_t& length) {
   if (Sensor::ledThermalIsFresh()) led["ledSensorTemperatureC"] = Sensor::ledThermalTemperature();
   if (LedClock::thermalSensorReady()) led["temperatureC"] = LedClock::thermalTemperature();
 
+  // Default names must outlive serialization: ArduinoJson keeps the pointer, not a copy.
+  char defaultRelayNames[MAX_RELAYS][10];
   JsonArray rel = d["relays"].to<JsonArray>();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     if (!Relay::isEnabled(i)) continue;
     JsonObject o = rel.add<JsonObject>();
     o["index"] = i + 1;
-    char defaultRelayName[10];
-    snprintf(defaultRelayName, sizeof(defaultRelayName), "Relay %u", static_cast<unsigned>(i + 1));
-    o["name"] = cfg.relays[i].name[0] ? cfg.relays[i].name : defaultRelayName;
+    snprintf(defaultRelayNames[i], sizeof(defaultRelayNames[i]), "Relay %u", static_cast<unsigned>(i + 1));
+    o["name"] = cfg.relays[i].name[0] ? static_cast<const char*>(cfg.relays[i].name)
+                                      : static_cast<const char*>(defaultRelayNames[i]);
     o["on"] = Relay::get(i);
     if (cfg.relays[i].schedule.enabled) {
       JsonObject schedule = o["schedule"].to<JsonObject>();
