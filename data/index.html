@@ -2153,6 +2153,8 @@ pre {
   });
 
   $("#alarmStopBtn").addEventListener("click", async () => {
+    // Stopping the alarm requires the PIN session; ask for it instead of failing with "unauthorized".
+    if (!token) return showLogin("Enter the PIN to stop the alarm.");
     try {
       await api("/api/alarm/stop", { method: "POST" });
       refreshStatus();

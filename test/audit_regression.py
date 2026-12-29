@@ -48,6 +48,11 @@ checks = [
     ("manual fan override expires", "MANUAL_OVERRIDE_MS = 60UL * 60UL * 1000UL" in fan),
     ("stale room sensor drives fan to speed 1", "const uint8_t selected = fresh" in temperature and "kStaleFanSpeed = 1" in temperature),
     ("pending DS18B20 conversion keeps last good reading", "only a failed read marks" in sensor.lower() or "Only a failed read marks" in sensor),
+    # Auth and OTA session (review fixes)
+    ("alarm stop requires the PIN session", 'server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {\n    REQUIRE_AUTH(req);' in web),
+    ("OTA chunks re-check the session", "if (!sessionValid(req)) {\n    Ota::abortUpload();" in web and web.index("if (!sessionValid(req)) {\n    Ota::abortUpload();") < web.index("Ota::writeChunk(index, data, len)")),
+    ("OTA finished response no longer depends on expiry", "if (req->_tempObject == &otaFinishedTag) {\n      sendJson(req, 200" in web and web.index("if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();") < web.index("REQUIRE_AUTH(req);\n    sendError(req, 400, \"firmware upload failed")),
+    ("alarm stop button asks for the PIN when logged out", 'if (!token) return showLogin("Enter the PIN to stop the alarm.");' in index),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),
@@ -57,7 +62,7 @@ checks = [
     ("LED automatic colour interval never zero", "intervalSec = activeCfg.autoColorIntervalSec > 0" in led),
     ("OLED probes the bus and stops after repeated failures", "OLED_MAX_FAILURES" in oled and "Wire.endTransmission() != 0" in oled),
     # Heap pressure with TLS MQTT (WebUI stalls when the largest free block is small)
-    ("status JSON is serialized into a fixed buffer", "static char out[STATUS_JSON_CAPACITY];" in web and "serializeJson(d, out, sizeof(out))" in web),
+    ("status JSON is serialized into a fixed buffer", "char statusJsonBuffer[STATUS_JSON_CAPACITY];" in web and "serializeJson(d, output, capacity)" in web),
     ("status reports the largest free block", "d[\"heapLargest\"]" in web),
     ("MQTT buffers and task stack are explicit", "mc.buffer.out_size = 512;" in mqtt and "mc.task.stack_size = 6144;" in mqtt),
     ("MQTT logs heap before start and after connect", "[mqtt] heap before start" in mqtt and "[mqtt] connected heap=" in mqtt),
