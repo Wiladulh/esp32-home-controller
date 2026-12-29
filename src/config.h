@@ -159,6 +159,10 @@ struct AppConfig {
   bool caEnabled = false;    // reserved: always false in v1 (bundle TLS by default)
 };
 
+// Stored: NVS content written by this firmware or an older one (legacy DS18B20 is migrated).
+// Import: content from the WebUI/API (legacy DS18B20 and unsafe LED thermal settings are rejected).
+enum class ConfigSource : uint8_t { Import = 0, Stored = 1 };
+
 namespace Config {
 void begin();                          // load from NVS or defaults
 AppConfig get();
@@ -171,8 +175,5 @@ bool resetToDefaults();                // true only after NVS keys are cleared
 bool loadFailed();                     // stored config could not be read or was rejected
 bool needsRestart(const AppConfig& before, const AppConfig& after);  // a begin()-time setting changed
 bool writeJson(bool includeSecrets, char* output, size_t capacity, size_t& written);
-// Stored: NVS content written by this firmware or an older one (legacy DS18B20 is migrated).
-// Import: content from the WebUI/API (legacy DS18B20 and unsafe LED thermal settings are rejected).
-enum class ConfigSource : uint8_t { Import = 0, Stored = 1 };
 bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source = ConfigSource::Import);
 }
