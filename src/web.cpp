@@ -370,18 +370,31 @@ char statusJsonBuffer[STATUS_JSON_CAPACITY];
 portMUX_TYPE statusJsonMux = portMUX_INITIALIZER_UNLOCKED;
 bool statusJsonBusy = false;
 uint32_t statusJsonGeneration = 0;
+uint32_t statusJsonStartedMs = 0;
+constexpr uint32_t STATUS_RESPONSE_TIMEOUT_MS = 5000;
 
+// A stalled stream is superseded after the timeout; the older stream then sees a different
+// generation and ends instead of sending bytes from a buffer that is being rebuilt.
 bool acquireStatusJsonBuffer(uint32_t& generation) {
+  const uint32_t nowMs = millis();
   bool acquired = false;
   portENTER_CRITICAL(&statusJsonMux);
-  if (!statusJsonBusy) {
+  if (!statusJsonBusy || nowMs - statusJsonStartedMs >= STATUS_RESPONSE_TIMEOUT_MS) {
     statusJsonBusy = true;
+    statusJsonStartedMs = nowMs;
     ++statusJsonGeneration;
     generation = statusJsonGeneration;
     acquired = true;
   }
   portEXIT_CRITICAL(&statusJsonMux);
   return acquired;
+}
+
+bool statusStreamOwner(uint32_t generation) {
+  portENTER_CRITICAL(&statusJsonMux);
+  const bool owner = statusJsonBusy && statusJsonGeneration == generation;
+  portEXIT_CRITICAL(&statusJsonMux);
+  return owner;
 }
 
 void releaseStatusJsonBuffer(uint32_t generation) {
@@ -508,6 +521,7 @@ void sendStatusJson(AsyncWebServerRequest* req) {
   AsyncWebServerResponse* response = req->beginChunkedResponse(
       "application/json",
       [generation, length](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+        if (!statusStreamOwner(generation)) return 0;  // superseded after a stall
         if (index >= length) {
           releaseStatusJsonBuffer(generation);
           return 0;
@@ -776,8 +790,8 @@ void registerRoutes(bool filesystemReady) {
   });
 
   server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* req) {
+    REQUIRE_AUTH(req);  // before the body slot is taken, so anonymous requests cannot hold it
     RequestBodyGuard bodyGuard(takeRequestBody(req));
-    REQUIRE_AUTH(req);
     if (!bodyUsable(req, bodyGuard.body)) return;
     if (!queueConfigSave(bodyGuard.body)) {
       sendError(req, 503, "configuration save queue busy");

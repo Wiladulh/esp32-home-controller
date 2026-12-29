@@ -19,6 +19,8 @@ config_h = read("src/config.h")
 fan = read("src/fan.cpp")
 temperature = read("src/temperature_fan.cpp")
 sensor = read("src/sensor.cpp")
+ota = read("src/ota.cpp")
+alarm = read("src/alarm.cpp")
 itag = read("src/itag.cpp")
 oled = read("src/oled_clock.cpp")
 mqtt = read("src/mqtt.cpp")
@@ -65,6 +67,14 @@ checks = [
     ("OTA chunks re-check the session", "if (!sessionValid(req)) {\n    Ota::abortUpload();" in web and web.index("if (!sessionValid(req)) {\n    Ota::abortUpload();") < web.index("Ota::writeChunk(index, data, len)")),
     ("OTA finished response no longer depends on expiry", "if (req->_tempObject == &otaFinishedTag) {\n      sendJson(req, 200" in web and web.index("if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();") < web.index("REQUIRE_AUTH(req);\n    sendError(req, 400, \"firmware upload failed")),
     ("alarm stop button asks for the PIN when logged out", 'if (!token) return showLogin("Enter the PIN to stop the alarm.");' in index),
+    # Firmware audit follow-ups (memory, OTA rollback, alarm, auth order, status stalls)
+    ("OTA upload buffers are heap-allocated per upload", "uint8_t* fsBuffer = nullptr;" in ota and "allocateUploadBuffers()" in ota and "freeUploadBuffers();" in ota and "uint8_t partitionTable[PARTITION_TABLE_SIZE];" not in ota),
+    ("OTA rollback failure is reported to the caller", "bool rollbackRunningImage()" in ota and "if (!Ota::rollbackRunningImage())" in main),
+    ("WiFi SSID match is not read every loop tick", "matchCheckedMs" in main and "nowMs - matchCheckedMs >= 1000UL" in main),
+    ("alarm sounds even when the trigger day cannot be saved", "alarm sounds, but may repeat after a reboot" in alarm and "return;\n  }\n  lastTriggeredDay = today;" not in alarm),
+    ("config POST checks auth before taking the body slot", "REQUIRE_AUTH(req);  // before the body slot is taken" in web and web.index("REQUIRE_AUTH(req);  // before the body slot") < web.index("RequestBodyGuard bodyGuard(takeRequestBody(req));", web.index("REQUIRE_AUTH(req);  // before the body slot"))),
+    ("stalled status stream is superseded after a timeout", "STATUS_RESPONSE_TIMEOUT_MS" in web and "if (!statusStreamOwner(generation)) return 0;" in web),
+    ("RTC/OLED pin conflict is logged at boot", "RTC pins differ from OLED pins" in main),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),

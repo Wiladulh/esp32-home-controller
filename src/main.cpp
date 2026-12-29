@@ -216,8 +216,20 @@ void tickWifi() {
   const uint32_t nowMs = millis();
   const AppConfig& cfg = Config::ref();
   const char* targetSsid = wifiTarget == WifiTarget::Primary ? cfg.wifi.ssid : cfg.wifi.ssid2;
-  const bool connectedToTarget = WiFi.status() == WL_CONNECTED &&
-                                 targetSsid[0] && WiFi.SSID().equals(targetSsid);
+  // WiFi.SSID() returns a String (a heap allocation), so the match is re-read at most once a
+  // second, or at once when the target changes.
+  static const char* matchedFor = nullptr;
+  static uint32_t matchCheckedMs = 0;
+  static bool matchCached = false;
+  bool connectedToTarget = false;
+  if (WiFi.status() == WL_CONNECTED && targetSsid[0]) {
+    if (matchedFor != targetSsid || nowMs - matchCheckedMs >= 1000UL) {
+      matchCached = WiFi.SSID().equals(targetSsid);
+      matchedFor = targetSsid;
+      matchCheckedMs = nowMs;
+    }
+    connectedToTarget = matchCached;
+  }
 
   if (connectedToTarget) {
     wifiAttemptActive = false;
@@ -533,6 +545,11 @@ void setup() {
     }
   }
 
+  if (!safeMode && bootConfig.oled.enabled && bootConfig.rtc.enabled &&
+      (bootConfig.rtc.sda != bootConfig.oled.sda || bootConfig.rtc.scl != bootConfig.oled.scl)) {
+    Serial.println("[i2c] RTC pins differ from OLED pins: the RTC uses the OLED bus and its own pins are ignored");
+  }
+
   // Optional displays start only after core outputs and peripherals are safe.
   if (!safeMode && bootConfig.oled.enabled) {
     if (!i2cBusReady || !OledClock::begin(bootConfig.oled.driver, bootConfig.oled.sda,
@@ -654,7 +671,11 @@ void loop() {
       Serial.println("[ota] new firmware confirmed; rollback protection cleared.");
     } else {
       Serial.println("[ota] startup validation failed; rolling back to previous firmware.");
-      Ota::rollbackRunningImage();
+      if (!Ota::rollbackRunningImage()) {
+        // No previous image to return to: keep running this one and say so, rather than
+        // pretending the rollback happened.
+        Serial.println("[ota] rollback unavailable; staying on this firmware (no valid previous image).");
+      }
     }
   }
   delay(5);

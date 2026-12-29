@@ -8,5 +8,5 @@ bool finishUpload();
 void abortUpload();
 bool isPendingVerification();
 bool confirmRunningImage();
-void rollbackRunningImage();
+bool rollbackRunningImage();  // false when no rollback could be started; true never returns
 }

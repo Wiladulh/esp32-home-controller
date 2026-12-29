@@ -196,10 +196,10 @@ void tick() {
   // One NVS attempt per scheduled day prevents a failed write from hammering flash
   // and serial output on every 5 ms loop iteration during the scheduled minute.
   lastAttemptDay = today;
-  // Commit the day before sounding. A reboot during the alarm cannot replay it.
+  // Commit the day before sounding, so a reboot during the alarm does not replay it. If the save
+  // fails, the alarm still sounds: a missed wake alarm is worse than a possible repeat after a reboot.
   if (!saveLastTriggeredDay(today)) {
-    Serial.println("[alarm] cannot persist trigger day; alarm skipped to prevent duplicate firing");
-    return;
+    Serial.println("[alarm] cannot persist trigger day; alarm sounds, but may repeat after a reboot");
   }
   lastTriggeredDay = today;
   startAlarm(nowMs);

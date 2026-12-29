@@ -4,6 +4,7 @@
 #include <cstring>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include <new>
 
 namespace {
 constexpr size_t FLASH_IMAGE_SIZE = 0x400000;
@@ -18,8 +19,10 @@ std::atomic<bool> uploadActive{false};
 const esp_partition_t* targetApp = nullptr;
 const esp_partition_t* targetFs = nullptr;
 size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBufferUsed = 0;
-alignas(4) uint8_t fsBuffer[FS_WRITE_BUFFER_SIZE];
-uint8_t partitionTable[PARTITION_TABLE_SIZE];
+// Upload buffers come from the heap only while an upload runs. As static arrays they took 8 KB
+// of RAM permanently, which the ESP8266-sized budget and the WebUI heap checks both care about.
+uint8_t* fsBuffer = nullptr;
+uint8_t* partitionTable = nullptr;
 bool bootloaderMagicValid = false, appMagicValid = false, fsHasData = false;
 
 bool overlaps(size_t a, size_t b, size_t c, size_t d) { return a < d && b > c; }
@@ -28,10 +31,24 @@ void resetUploadState() {
   targetApp = nullptr; targetFs = nullptr;
   receivedBytes = appBytes = fsBytes = fsWriteOffset = fsBufferUsed = 0;
   bootloaderMagicValid = appMagicValid = fsHasData = false;
-  memset(partitionTable, 0xFF, sizeof(partitionTable));
+  if (partitionTable) memset(partitionTable, 0xFF, PARTITION_TABLE_SIZE);
+}
+
+bool allocateUploadBuffers() {
+  if (!fsBuffer) fsBuffer = new (std::nothrow) uint8_t[FS_WRITE_BUFFER_SIZE];
+  if (!partitionTable) partitionTable = new (std::nothrow) uint8_t[PARTITION_TABLE_SIZE];
+  return fsBuffer && partitionTable;
+}
+
+void freeUploadBuffers() {
+  delete[] fsBuffer;
+  delete[] partitionTable;
+  fsBuffer = nullptr;
+  partitionTable = nullptr;
 }
 
 void capturePartitionTable(size_t index, const uint8_t* data, size_t length) {
+  if (!partitionTable) return;
   const size_t end = index + length;
   if (!overlaps(index, end, PARTITION_TABLE_OFFSET, PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE)) return;
   const size_t from = index > PARTITION_TABLE_OFFSET ? index : PARTITION_TABLE_OFFSET;
@@ -40,6 +57,7 @@ void capturePartitionTable(size_t index, const uint8_t* data, size_t length) {
 }
 
 bool hasPartition(const char* name, uint8_t type, uint8_t subtype, uint32_t offset, uint32_t size) {
+  if (!partitionTable) return false;
   for (size_t pos = 0; pos + 32 <= PARTITION_TABLE_SIZE; pos += 32) {
     const uint16_t magic = static_cast<uint16_t>(partitionTable[pos]) |
                            (static_cast<uint16_t>(partitionTable[pos + 1]) << 8);
@@ -62,7 +80,7 @@ bool hasPartition(const char* name, uint8_t type, uint8_t subtype, uint32_t offs
 }
 
 bool validPartitionTable() {
-  return hasPartition("nvs", 1, 2, 0x9000, 0x7000) &&
+  return partitionTable && hasPartition("nvs", 1, 2, 0x9000, 0x7000) &&
          hasPartition("otadata", 1, 0, 0x31000, 0x2000) &&
          hasPartition("ota_0", 0, 0x10, 0x40000, APP_SLOT_SIZE) &&
          hasPartition("ota_1", 0, 0x11, 0x1C0000, APP_SLOT_SIZE) &&
@@ -80,6 +98,7 @@ bool flushFsBuffer() {
 }
 
 bool writeFsBytes(const uint8_t* data, size_t length) {
+  if (!fsBuffer) return false;
   while (length) {
     const size_t take = length < FS_WRITE_BUFFER_SIZE - fsBufferUsed ? length : FS_WRITE_BUFFER_SIZE - fsBufferUsed;
     memcpy(fsBuffer + fsBufferUsed, data, take);
@@ -96,17 +115,20 @@ void init() {}
 bool beginUpload() {
   bool expected = false;
   if (!uploadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
+  if (!allocateUploadBuffers()) {
+    freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
+  }
   resetUploadState();
   targetApp = esp_ota_get_next_update_partition(nullptr);
   if (!targetApp || targetApp->size != APP_SLOT_SIZE) {
-    resetUploadState(); uploadActive.store(false, std::memory_order_release); return false;
+    resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
   }
   const char* label = targetApp->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? "littlefs0" : "littlefs1";
   targetFs = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, label);
   if (!targetFs || targetFs->size != FS_IMAGE_SIZE ||
       esp_partition_erase_range(targetFs, 0, targetFs->size) != ESP_OK ||
       !Update.begin(targetApp->size, U_FLASH)) {
-    Update.abort(); resetUploadState(); uploadActive.store(false, std::memory_order_release); return false;
+    Update.abort(); resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
   }
   return true;
 }
@@ -144,13 +166,14 @@ bool finishUpload() {
       bootloaderMagicValid && appMagicValid && fsHasData && validPartitionTable();
   const bool ok = valid && Update.end(true) && Update.isFinished();
   if (!ok) Update.abort();
-  resetUploadState(); uploadActive.store(false, std::memory_order_release);
+  resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
   return ok;
 }
 
 void abortUpload() {
   if (uploadActive.exchange(false, std::memory_order_acq_rel)) Update.abort();
   resetUploadState();
+  freeUploadBuffers();
 }
 
 bool isPendingVerification() {
@@ -163,7 +186,10 @@ bool confirmRunningImage() {
   if (!isPendingVerification()) return true;
   return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
 }
-void rollbackRunningImage() {
-  if (isPendingVerification()) esp_ota_mark_app_invalid_rollback_and_reboot();
+// Returns only when the rollback could not be started (no previous image to return to, or the
+// running image is not pending verification). On success the call reboots and never returns.
+bool rollbackRunningImage() {
+  if (!isPendingVerification()) return false;
+  return esp_ota_mark_app_invalid_rollback_and_reboot() == ESP_OK;
 }
 }
