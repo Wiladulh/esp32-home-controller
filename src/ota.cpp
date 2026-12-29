@@ -5,6 +5,8 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <new>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 namespace {
 constexpr size_t FLASH_IMAGE_SIZE = 0x400000;
@@ -16,6 +18,17 @@ constexpr size_t PARTITION_TABLE_OFFSET = 0x8000;
 constexpr size_t PARTITION_TABLE_SIZE = 0x1000;
 constexpr size_t FS_WRITE_BUFFER_SIZE = 4096;
 std::atomic<bool> uploadActive{false};
+// Serialises upload state between the web task (chunks, abort) and the loop task (idle expiry).
+SemaphoreHandle_t uploadMutex = nullptr;
+uint32_t lastChunkMs = 0;
+constexpr uint32_t UPLOAD_IDLE_TIMEOUT_MS = 30000;
+
+struct UploadLock {
+  UploadLock() { xSemaphoreTake(uploadMutex, portMAX_DELAY); }
+  ~UploadLock() { xSemaphoreGive(uploadMutex); }
+  UploadLock(const UploadLock&) = delete;
+  UploadLock& operator=(const UploadLock&) = delete;
+};
 const esp_partition_t* targetApp = nullptr;
 const esp_partition_t* targetFs = nullptr;
 size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBufferUsed = 0;
@@ -110,11 +123,15 @@ bool writeFsBytes(const uint8_t* data, size_t length) {
 }
 
 namespace Ota {
-void init() {}
+void init() {
+  if (!uploadMutex) uploadMutex = xSemaphoreCreateMutex();
+}
 
 bool beginUpload() {
+  UploadLock lock;
   bool expected = false;
   if (!uploadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
+  lastChunkMs = millis();
   if (!allocateUploadBuffers()) {
     freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
   }
@@ -134,6 +151,7 @@ bool beginUpload() {
 }
 
 bool writeChunk(size_t index, const uint8_t* data, size_t length) {
+  UploadLock lock;
   if (!uploadActive.load(std::memory_order_acquire) || !targetApp || !targetFs || !data ||
       !length || index != receivedBytes || receivedBytes > FLASH_IMAGE_SIZE ||
       length > FLASH_IMAGE_SIZE - receivedBytes) return false;
@@ -156,10 +174,12 @@ bool writeChunk(size_t index, const uint8_t* data, size_t length) {
     if (!writeFsBytes(p, n)) return false;
   }
   receivedBytes += length;
+  lastChunkMs = millis();
   return true;
 }
 
 bool finishUpload() {
+  UploadLock lock;
   if (!uploadActive.load(std::memory_order_acquire)) return false;
   const bool valid = receivedBytes == FLASH_IMAGE_SIZE && appBytes == APP_SLOT_SIZE &&
       fsBytes == FS_IMAGE_SIZE && fsWriteOffset == FS_IMAGE_SIZE && !fsBufferUsed &&
@@ -170,10 +190,28 @@ bool finishUpload() {
   return ok;
 }
 
-void abortUpload() {
+void abortLocked() {
   if (uploadActive.exchange(false, std::memory_order_acq_rel)) Update.abort();
   resetUploadState();
   freeUploadBuffers();
+}
+
+void abortUpload() {
+  UploadLock lock;
+  abortLocked();
+}
+
+// Called from the loop task. Never waits: if a chunk is being written, the check is skipped
+// and runs again on the next tick. An upload that sends nothing for UPLOAD_IDLE_TIMEOUT_MS is
+// aborted, which frees its buffers and the single upload slot.
+void expireStalledUpload(uint32_t nowMs) {
+  if (!uploadMutex || xSemaphoreTake(uploadMutex, 0) != pdTRUE) return;
+  if (uploadActive.load(std::memory_order_acquire) &&
+      static_cast<int32_t>(nowMs - lastChunkMs) >= static_cast<int32_t>(UPLOAD_IDLE_TIMEOUT_MS)) {
+    Serial.println("[ota] upload stalled; aborted and buffers released");
+    abortLocked();
+  }
+  xSemaphoreGive(uploadMutex);
 }
 
 bool isPendingVerification() {

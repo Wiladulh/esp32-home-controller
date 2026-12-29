@@ -75,6 +75,8 @@ checks = [
     ("config POST checks auth before taking the body slot", "REQUIRE_AUTH(req);  // before the body slot is taken" in web and web.index("REQUIRE_AUTH(req);  // before the body slot") < web.index("RequestBodyGuard bodyGuard(takeRequestBody(req));", web.index("REQUIRE_AUTH(req);  // before the body slot"))),
     ("stalled status stream is superseded after a timeout", "STATUS_RESPONSE_TIMEOUT_MS" in web and "if (!statusStreamOwner(generation)) return 0;" in web),
     ("RTC/OLED pin conflict is logged at boot", "RTC pins differ from OLED pins" in main),
+    ("stalled OTA upload is aborted in the loop without blocking", "UPLOAD_IDLE_TIMEOUT_MS = 30000" in ota and "xSemaphoreTake(uploadMutex, 0) != pdTRUE" in ota and "abortLocked();" in ota),
+    ("OTA setup initialises the upload mutex and loop checks for stalls", "Ota::init();" in main and "Ota::expireStalledUpload(millis());" in main and "uploadMutex = xSemaphoreCreateMutex()" in ota),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),

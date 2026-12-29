@@ -428,6 +428,7 @@ void tickNetwork() {
 }  // namespace
 
 void setup() {
+  Ota::init();
   Serial.begin(115200);
   delay(200);
   Serial.println("\nESP32 Home Controller starting");
@@ -660,6 +661,7 @@ void loop() {
     measureTick(tickMetrics[10], [] { Alarm::tick(); });
   }
   measureTick(tickMetrics[11], [] { Web::tick(); });
+  Ota::expireStalledUpload(millis());
   measureTick(tickMetrics[12], [] { OledClock::tick(); });
   measureTick(tickMetrics[13], [] { LedClock::tick(); });
   measureTick(tickMetrics[14], [] { flushSensorTelemetry(); });
