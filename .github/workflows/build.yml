@@ -162,7 +162,7 @@ jobs:
           python-version: "3.11"
 
       - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@v1
+        uses: Wiladulh/github-actions-library/actions/platformio@01f463a4ced2e3acc3bce9e0b452e58bd9e65016
         with:
           cache-version: ${{ hashFiles('sdkconfig.custom', 'partitions.csv') }}
 

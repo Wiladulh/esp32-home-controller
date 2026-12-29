@@ -4,6 +4,7 @@
 Each check pins one fix so a later change cannot silently bring the bug back.
 """
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,8 @@ config_h = read("src/config.h")
 fan = read("src/fan.cpp")
 temperature = read("src/temperature_fan.cpp")
 sensor = read("src/sensor.cpp")
+ota = read("src/ota.cpp")
+alarm = read("src/alarm.cpp")
 itag = read("src/itag.cpp")
 oled = read("src/oled_clock.cpp")
 mqtt = read("src/mqtt.cpp")
@@ -37,7 +40,11 @@ checks = [
     ("save verifies and rolls back NVS", "Put the running configuration back" in config),
     ("save uses no heap copy of the configuration", "static char buffer[MAX_CONFIG_NVS_STRING_SIZE + 1];" in config),
     ("restart only for begin()-time settings", "bool needsRestart(const AppConfig& before" in config_h and "restartNeeded" in web),
-    ("LED thermal sensor type validated as stored", "doc[\"ledThermalSensor\"][\"type\"] | (uint8_t)out.ledThermalSensor.type" in config),
+    ("LED thermal cutoff validated after migration, NTC only",
+        config.index("out.ledThermalSensor = out.sensor;") < config.index("requires a calibrated NTC") and
+        "out.ledThermalSensor.type != SensorType::Ntc" in config),
+    ("retired DS18B20 value is not a current sensor type", "Dht11 = 3, Ntc = 4" in config_h and "Ds18b20" not in config_h),
+    ("stored config maps legacy DS18B20 to None", "sensorTypeFrom(" in config and "ConfigSource::Stored" in config),
     # Web
     ("body slot release uses ownership ticket", "bodyPool[i].ticket == ticket" in web),
     ("session token compared under mutex, constant time", "difference |= static_cast<uint8_t>(supplied[i] ^ session.token[i]);" in web),
@@ -47,7 +54,29 @@ checks = [
     # Fan / sensor
     ("manual fan override expires", "MANUAL_OVERRIDE_MS = 60UL * 60UL * 1000UL" in fan),
     ("stale room sensor drives fan to speed 1", "const uint8_t selected = fresh" in temperature and "kStaleFanSpeed = 1" in temperature),
-    ("pending DS18B20 conversion keeps last good reading", "only a failed read marks" in sensor.lower() or "Only a failed read marks" in sensor),
+    ("DS18B20/OneWire driver removed from sensor task", "OneWire" not in sensor and "DallasTemperature" not in sensor),
+    ("LED thermal check accepts NTC only", "sensorType != SensorType::Ntc" in led and "Ds18b20" not in led),
+    # WebUI / relay names / CI pin (review fixes)
+    ("fan buttons use querySelectorAll helper", '$$("#fanBtns button")' in index and re.search(r'(?<!\$)\$\("#fanBtns button"\)', index) is None),
+    ("api timeout covers the response body", "if (controller && controller.signal.aborted) throw e;" in index and index.index("res.json()") < index.index("if (timer) clearTimeout(timer);", index.index("res.json()"))),
+    ("relay default names outlive JSON serialization", "char defaultRelayNames[MAX_RELAYS][10];" in web and "static_cast<const char*>(defaultRelayNames[i])" in web),
+    ("platformio action pinned to a commit SHA", "platformio@01f463a4ced2e3acc3bce9e0b452e58bd9e65016" in read(".github/workflows/build.yml")),
+    ("DS18B20 removed from PlatformIO libraries", "DallasTemperature" not in read("platformio.ini") and "OneWire" not in read("platformio.ini")),
+    # Auth and OTA session (review fixes)
+    ("alarm stop requires the PIN session", 'server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {\n    REQUIRE_AUTH(req);' in web),
+    ("OTA chunks re-check the session", "if (!sessionValid(req)) {\n    Ota::abortUpload();" in web and web.index("if (!sessionValid(req)) {\n    Ota::abortUpload();") < web.index("Ota::writeChunk(index, data, len)")),
+    ("OTA finished response no longer depends on expiry", "if (req->_tempObject == &otaFinishedTag) {\n      sendJson(req, 200" in web and web.index("if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();") < web.index("REQUIRE_AUTH(req);\n    sendError(req, 400, \"firmware upload failed")),
+    ("alarm stop button asks for the PIN when logged out", 'if (!token) return showLogin("Enter the PIN to stop the alarm.");' in index),
+    # Firmware audit follow-ups (memory, OTA rollback, alarm, auth order, status stalls)
+    ("OTA upload buffers are heap-allocated per upload", "uint8_t* fsBuffer = nullptr;" in ota and "allocateUploadBuffers()" in ota and "freeUploadBuffers();" in ota and "uint8_t partitionTable[PARTITION_TABLE_SIZE];" not in ota),
+    ("OTA rollback failure is reported to the caller", "bool rollbackRunningImage()" in ota and "if (!Ota::rollbackRunningImage())" in main),
+    ("WiFi SSID match is not read every loop tick", "matchCheckedMs" in main and "nowMs - matchCheckedMs >= 1000UL" in main),
+    ("alarm sounds even when the trigger day cannot be saved", "alarm sounds, but may repeat after a reboot" in alarm and "return;\n  }\n  lastTriggeredDay = today;" not in alarm),
+    ("config POST checks auth before taking the body slot", "REQUIRE_AUTH(req);  // before the body slot is taken" in web and web.index("REQUIRE_AUTH(req);  // before the body slot") < web.index("RequestBodyGuard bodyGuard(takeRequestBody(req));", web.index("REQUIRE_AUTH(req);  // before the body slot"))),
+    ("stalled status stream is superseded after a timeout", "STATUS_RESPONSE_TIMEOUT_MS" in web and "if (!statusStreamOwner(generation)) return 0;" in web),
+    ("RTC/OLED pin conflict is logged at boot", "RTC pins differ from OLED pins" in main),
+    ("stalled OTA upload is aborted in the loop without blocking", "UPLOAD_IDLE_TIMEOUT_MS = 30000" in ota and "xSemaphoreTake(uploadMutex, 0) != pdTRUE" in ota and "abortLocked();" in ota),
+    ("OTA setup initialises the upload mutex and loop checks for stalls", "Ota::init();" in main and "Ota::expireStalledUpload(millis());" in main and "uploadMutex = xSemaphoreCreateMutex()" in ota),
     # iTag / BLE
     ("scan results are capped", "FOUND_MAX = 32" in itag and "found.size() < FOUND_MAX" in itag),
     ("connect attempt has a guard timeout", "CONNECT_GUARD_MS = 20000" in itag and "cancelConnect()" in itag),
@@ -57,7 +86,7 @@ checks = [
     ("LED automatic colour interval never zero", "intervalSec = activeCfg.autoColorIntervalSec > 0" in led),
     ("OLED probes the bus and stops after repeated failures", "OLED_MAX_FAILURES" in oled and "Wire.endTransmission() != 0" in oled),
     # Heap pressure with TLS MQTT (WebUI stalls when the largest free block is small)
-    ("status JSON is serialized into a fixed buffer", "static char out[STATUS_JSON_CAPACITY];" in web and "serializeJson(d, out, sizeof(out))" in web),
+    ("status JSON is serialized into a fixed buffer", "char statusJsonBuffer[STATUS_JSON_CAPACITY];" in web and "serializeJson(d, output, capacity)" in web),
     ("status reports the largest free block", "d[\"heapLargest\"]" in web),
     ("MQTT buffers and task stack are explicit", "mc.buffer.out_size = 512;" in mqtt and "mc.task.stack_size = 6144;" in mqtt),
     ("MQTT logs heap before start and after connect", "[mqtt] heap before start" in mqtt and "[mqtt] connected heap=" in mqtt),

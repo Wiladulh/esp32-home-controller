@@ -7,8 +7,10 @@ constexpr size_t NAME_LEN = 32;
 constexpr size_t HOST_LEN = 64;
 constexpr size_t SECRET_LEN = 64;
 
-// Sensor types supported in the GPIO map
-enum class SensorType : uint8_t { None = 0, Dht22 = 1, Ds18b20 = 2, Dht11 = 3, Ntc = 4 };
+// Sensor types supported in the GPIO map. Value 2 was DS18B20 and is retired: stored configs
+// that still contain it load as None, and imports that contain it are rejected.
+enum class SensorType : uint8_t { None = 0, Dht22 = 1, Dht11 = 3, Ntc = 4 };
+constexpr uint8_t LEGACY_SENSOR_TYPE_DS18B20 = 2;
 
 struct RelayScheduleCfg {
   bool enabled = false;
@@ -157,6 +159,10 @@ struct AppConfig {
   bool caEnabled = false;    // reserved: always false in v1 (bundle TLS by default)
 };
 
+// Stored: NVS content written by this firmware or an older one (legacy DS18B20 is migrated).
+// Import: content from the WebUI/API (legacy DS18B20 and unsafe LED thermal settings are rejected).
+enum class ConfigSource : uint8_t { Import = 0, Stored = 1 };
+
 namespace Config {
 void begin();                          // load from NVS or defaults
 AppConfig get();
@@ -169,5 +175,5 @@ bool resetToDefaults();                // true only after NVS keys are cleared
 bool loadFailed();                     // stored config could not be read or was rejected
 bool needsRestart(const AppConfig& before, const AppConfig& after);  // a begin()-time setting changed
 bool writeJson(bool includeSecrets, char* output, size_t capacity, size_t& written);
-bool fromJson(const char* json, AppConfig& out, String& err);
+bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source = ConfigSource::Import);
 }

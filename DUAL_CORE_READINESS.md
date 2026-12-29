@@ -24,7 +24,7 @@ The loop remains the sole application owner for relay/fan GPIO and display perip
 
 ### Core 0 — sensor acquisition task
 
-The first candidate for a dedicated task is `Sensor::tick()`. It owns the DHT/DS18B20/NTC driver instances and sensor scheduling. It must not call MQTT, WebUI, relay, fan, display, or NVS APIs directly.
+The first candidate for a dedicated task is `Sensor::tick()`. It owns the DHT/NTC driver instances and sensor scheduling. It must not call MQTT, WebUI, relay, fan, display, or NVS APIs directly.
 
 The task is pinned to Core 0 at priority 1, below Wi-Fi/network system work. It starts only when the telemetry queue exists and safe mode is inactive. Initial stack is 6144 bytes; the task yields every 10 ms. Core 0 is not idle: Wi-Fi and network system tasks use CPU time there.
 

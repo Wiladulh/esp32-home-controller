@@ -370,18 +370,31 @@ char statusJsonBuffer[STATUS_JSON_CAPACITY];
 portMUX_TYPE statusJsonMux = portMUX_INITIALIZER_UNLOCKED;
 bool statusJsonBusy = false;
 uint32_t statusJsonGeneration = 0;
+uint32_t statusJsonStartedMs = 0;
+constexpr uint32_t STATUS_RESPONSE_TIMEOUT_MS = 5000;
 
+// A stalled stream is superseded after the timeout; the older stream then sees a different
+// generation and ends instead of sending bytes from a buffer that is being rebuilt.
 bool acquireStatusJsonBuffer(uint32_t& generation) {
+  const uint32_t nowMs = millis();
   bool acquired = false;
   portENTER_CRITICAL(&statusJsonMux);
-  if (!statusJsonBusy) {
+  if (!statusJsonBusy || nowMs - statusJsonStartedMs >= STATUS_RESPONSE_TIMEOUT_MS) {
     statusJsonBusy = true;
+    statusJsonStartedMs = nowMs;
     ++statusJsonGeneration;
     generation = statusJsonGeneration;
     acquired = true;
   }
   portEXIT_CRITICAL(&statusJsonMux);
   return acquired;
+}
+
+bool statusStreamOwner(uint32_t generation) {
+  portENTER_CRITICAL(&statusJsonMux);
+  const bool owner = statusJsonBusy && statusJsonGeneration == generation;
+  portEXIT_CRITICAL(&statusJsonMux);
+  return owner;
 }
 
 void releaseStatusJsonBuffer(uint32_t generation) {
@@ -428,14 +441,16 @@ bool buildStatusJson(char* output, size_t capacity, size_t& length) {
   if (Sensor::ledThermalIsFresh()) led["ledSensorTemperatureC"] = Sensor::ledThermalTemperature();
   if (LedClock::thermalSensorReady()) led["temperatureC"] = LedClock::thermalTemperature();
 
+  // Default names must outlive serialization: ArduinoJson keeps the pointer, not a copy.
+  char defaultRelayNames[MAX_RELAYS][10];
   JsonArray rel = d["relays"].to<JsonArray>();
   for (uint8_t i = 0; i < MAX_RELAYS; i++) {
     if (!Relay::isEnabled(i)) continue;
     JsonObject o = rel.add<JsonObject>();
     o["index"] = i + 1;
-    char defaultRelayName[10];
-    snprintf(defaultRelayName, sizeof(defaultRelayName), "Relay %u", static_cast<unsigned>(i + 1));
-    o["name"] = cfg.relays[i].name[0] ? cfg.relays[i].name : defaultRelayName;
+    snprintf(defaultRelayNames[i], sizeof(defaultRelayNames[i]), "Relay %u", static_cast<unsigned>(i + 1));
+    o["name"] = cfg.relays[i].name[0] ? static_cast<const char*>(cfg.relays[i].name)
+                                      : static_cast<const char*>(defaultRelayNames[i]);
     o["on"] = Relay::get(i);
     if (cfg.relays[i].schedule.enabled) {
       JsonObject schedule = o["schedule"].to<JsonObject>();
@@ -506,6 +521,7 @@ void sendStatusJson(AsyncWebServerRequest* req) {
   AsyncWebServerResponse* response = req->beginChunkedResponse(
       "application/json",
       [generation, length](uint8_t* buffer, size_t maxLen, size_t index) -> size_t {
+        if (!statusStreamOwner(generation)) return 0;  // superseded after a stall
         if (index >= length) {
           releaseStatusJsonBuffer(generation);
           return 0;
@@ -574,6 +590,13 @@ void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
   }
 
   if (req->_tempObject != &otaAcceptedTag) return;
+  // Every chunk is re-checked: sessionValid() also refreshes the idle timer, so an active upload
+  // keeps its session, and an expired or replaced token stops the write before the slot is finalised.
+  if (!sessionValid(req)) {
+    Ota::abortUpload();
+    req->_tempObject = &otaRejectedTag;
+    return;
+  }
   if (!Ota::writeChunk(index, data, len)) {
     Ota::abortUpload();
     req->_tempObject = &otaRejectedTag;
@@ -653,6 +676,7 @@ void registerRoutes(bool filesystemReady) {
   }, nullptr, bodyChunk);
 
   server.on("/api/alarm/stop", HTTP_POST, [](AsyncWebServerRequest* req) {
+    REQUIRE_AUTH(req);
     Alarm::stop();
     sendJson(req, 200, "{\"ok\":true}");
   });
@@ -709,14 +733,15 @@ void registerRoutes(bool filesystemReady) {
   // ---- PIN protected: config, factory reset, iTag tools
   // Firmware upload is PIN/session protected and writes only the inactive OTA slot.
   server.on("/api/update", HTTP_POST, [](AsyncWebServerRequest* req) {
-    REQUIRE_AUTH(req);
-    if (req->_tempObject != &otaFinishedTag) {
-      if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
-      sendError(req, 400, "firmware upload failed or image was invalid");
+    if (req->_tempObject == &otaFinishedTag) {
+      sendJson(req, 200, "{\"ok\":true,\"restarting\":true}");
+      Web::requestRestart(2500);
       return;
     }
-    sendJson(req, 200, "{\"ok\":true,\"restarting\":true}");
-    Web::requestRestart(2500);
+    if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
+    REQUIRE_AUTH(req);
+    sendError(req, 400, "firmware upload failed or image was invalid");
+    return;
   }, otaUploadChunk);
 
   server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* req) {
@@ -765,8 +790,8 @@ void registerRoutes(bool filesystemReady) {
   });
 
   server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* req) {
+    REQUIRE_AUTH(req);  // before the body slot is taken, so anonymous requests cannot hold it
     RequestBodyGuard bodyGuard(takeRequestBody(req));
-    REQUIRE_AUTH(req);
     if (!bodyUsable(req, bodyGuard.body)) return;
     if (!queueConfigSave(bodyGuard.body)) {
       sendError(req, 503, "configuration save queue busy");

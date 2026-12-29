@@ -27,6 +27,6 @@ print("NVS config reads are bounded and save verification reuses its JSON buffer
 # Config::begin must not place a full AppConfig copy on the loopTask stack.
 assert '#include <new>' in source
 assert 'new (std::nothrow) AppConfig{}' in source
-assert 'fromJson(json.c_str(), *loaded, err)' in source
+assert 'fromJson(json.c_str(), *loaded, err, ConfigSource::Stored)' in source
 assert 'delete loaded' in source
 assert 'AppConfig loaded;' not in source

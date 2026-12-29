@@ -188,6 +188,21 @@ bool checkInt(JsonVariantConst value, int minimum, int maximum, const char* fiel
   return true;
 }
 
+// DS18B20 (value 2) is retired. Imports are rejected with a clear message; stored configs
+// load it as None so an upgraded device still boots with its other settings intact.
+SensorType sensorTypeFrom(uint8_t raw) {
+  return raw == LEGACY_SENSOR_TYPE_DS18B20 ? SensorType::None : static_cast<SensorType>(raw);
+}
+
+bool checkSensorType(JsonVariantConst value, const char* field, ConfigSource source, String& err) {
+  if (!checkInt(value, 0, 4, field, err)) return false;
+  if (source == ConfigSource::Import && !value.isNull() && value.as<int>() == LEGACY_SENSOR_TYPE_DS18B20) {
+    err = String(field) + " DS18B20 is no longer supported; use DHT11, DHT22 or NTC";
+    return false;
+  }
+  return true;
+}
+
 bool checkFloat(JsonVariantConst value, float minimum, float maximum,
                 const char* field, String& err) {
   if (value.isNull()) return true;
@@ -397,7 +412,7 @@ void begin() {
   }
 
   String err;
-  const bool parsed = fromJson(json.c_str(), *loaded, err);
+  const bool parsed = fromJson(json.c_str(), *loaded, err, ConfigSource::Stored);
   if (parsed) {
     current = *loaded;
   } else {
@@ -573,7 +588,7 @@ bool writeJson(bool includeSecrets, char* output, size_t capacity, size_t& writt
 // Merges JSON into `out`. Missing keys keep their current value.
 // Empty secret fields (pin, wifi pass, mqtt user/pass) keep the stored value,
 // because GET never returns secrets.
-bool fromJson(const char* json, AppConfig& out, String& err) {
+bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source) {
   JsonDocument doc;
   DeserializationError e = deserializeJson(doc, json);
   if (e) {
@@ -622,14 +637,14 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
       !checkString(doc["fan"]["name"], sizeof(out.fan.name), "fan.name", err) ||
       !checkInt(doc["fan"]["maxSpeed"], 2, 3, "fan.maxSpeed", err) ||
       !checkBool(doc["fan"]["activeHigh"], "fan.activeHigh", err) ||
-      !checkInt(doc["sensor"]["type"], 0, 4, "sensor.type", err) ||
+      !checkSensorType(doc["sensor"]["type"], "sensor.type", source, err) ||
       !checkInt(doc["sensor"]["gpio"], -1, 39, "sensor.gpio", err) ||
       !checkInt(doc["sensor"]["intervalSec"], 5, 65535, "sensor.intervalSec", err) ||
       !checkInt(doc["sensor"]["ntcNominalOhms"], 1000, 1000000, "sensor.ntcNominalOhms", err) ||
       !checkInt(doc["sensor"]["ntcSeriesOhms"], 1000, 1000000, "sensor.ntcSeriesOhms", err) ||
       !checkFloat(doc["sensor"]["ntcBeta"], 1000.0f, 6000.0f, "sensor.ntcBeta", err) ||
       !checkFloat(doc["sensor"]["ntcReferenceC"], -20.0f, 100.0f, "sensor.ntcReferenceC", err) ||
-      !checkInt(doc["ledThermalSensor"]["type"], 0, 4, "ledThermalSensor.type", err) ||
+      !checkSensorType(doc["ledThermalSensor"]["type"], "ledThermalSensor.type", source, err) ||
       !checkInt(doc["ledThermalSensor"]["gpio"], -1, 39, "ledThermalSensor.gpio", err) ||
       !checkInt(doc["ledThermalSensor"]["intervalSec"], 5, 65535, "ledThermalSensor.intervalSec", err) ||
       !checkInt(doc["ledThermalSensor"]["ntcNominalOhms"], 1000, 1000000, "ledThermalSensor.ntcNominalOhms", err) ||
@@ -718,9 +733,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     const bool brightnessScheduleEnabled = ledInput["brightnessScheduleEnabled"] | out.ledClock.brightnessScheduleEnabled;
     const char* brightnessStart = ledInput["brightnessScheduleStart"] | out.ledClock.brightnessScheduleStart;
     const char* brightnessEnd = ledInput["brightnessScheduleEnd"] | out.ledClock.brightnessScheduleEnd;
-    const bool thermalProtectionEnabled = ledInput["thermalProtectionEnabled"] | out.ledClock.thermalProtectionEnabled;
-    // Validate the type that will actually be stored for the LED sensor.
-    const int ledSensorType = doc["ledThermalSensor"]["type"] | (uint8_t)out.ledThermalSensor.type;
     auto validClockTime = [](const char* value) {
       if (!value || strlen(value) != 5 || value[2] != ':') return false;
       if (value[0] < '0' || value[0] > '2' || value[1] < '0' || value[1] > '9' ||
@@ -735,11 +747,6 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     if (!validClockTime(brightnessStart) || !validClockTime(brightnessEnd) ||
         (brightnessScheduleEnabled && strcmp(brightnessStart, brightnessEnd) == 0)) {
       err = "LED brightness schedule requires valid, different HH:MM times";
-      return false;
-    }
-    if ((ledInput["enabled"] | out.ledClock.enabled) && thermalProtectionEnabled &&
-        ledSensorType != (int)SensorType::Ds18b20 && ledSensorType != (int)SensorType::Ntc) {
-      err = "LED thermal protection requires DS18B20 or calibrated NTC; DHT11/DHT22 are not accepted for the 75 C cutoff";
       return false;
     }
     const int ledGpio = ledInput["gpio"] | out.ledClock.gpio;
@@ -954,7 +961,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
 
   JsonObjectConst s = doc["sensor"];
   if (!s.isNull()) {
-    out.sensor.type = (SensorType)(s["type"] | (uint8_t)out.sensor.type);
+    out.sensor.type = sensorTypeFrom(s["type"] | (uint8_t)out.sensor.type);
     out.sensor.gpio = s["gpio"] | out.sensor.gpio;
     out.sensor.intervalSec = s["intervalSec"] | out.sensor.intervalSec;
     out.sensor.ntcNominalOhms = s["ntcNominalOhms"] | out.sensor.ntcNominalOhms;
@@ -965,7 +972,7 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
 
   JsonObjectConst ledSensor = doc["ledThermalSensor"];
   if (!ledSensor.isNull()) {
-    out.ledThermalSensor.type = (SensorType)(ledSensor["type"] | (uint8_t)out.ledThermalSensor.type);
+    out.ledThermalSensor.type = sensorTypeFrom(ledSensor["type"] | (uint8_t)out.ledThermalSensor.type);
     out.ledThermalSensor.gpio = ledSensor["gpio"] | out.ledThermalSensor.gpio;
     out.ledThermalSensor.intervalSec = ledSensor["intervalSec"] | out.ledThermalSensor.intervalSec;
     out.ledThermalSensor.ntcNominalOhms = ledSensor["ntcNominalOhms"] | out.ledThermalSensor.ntcNominalOhms;
@@ -1040,10 +1047,24 @@ bool fromJson(const char* json, AppConfig& out, String& err) {
     out.alarm.toneHz = alarm["toneHz"] | out.alarm.toneHz;
   }
 
-  // Migrate legacy configurations that used the room DS18B20 for LED cutoff.
+  // Migrate legacy configurations that had no separate LED sensor: they reused the room sensor.
   // New configurations keep the two sensor roles fully independent.
   if (doc["ledThermalSensor"].isNull() && out.ledClock.thermalProtectionEnabled) {
     out.ledThermalSensor = out.sensor;
+  }
+
+  // The 75 C cutoff must be checked against the sensor that will actually be stored, so this
+  // runs after the migration above. Only a calibrated NTC is accepted for the cutoff.
+  if (out.ledClock.enabled && out.ledClock.thermalProtectionEnabled &&
+      out.ledThermalSensor.type != SensorType::Ntc) {
+    if (source == ConfigSource::Import) {
+      err = "LED thermal protection requires a calibrated NTC; DHT11/DHT22 are not accepted for the 75 C cutoff";
+      return false;
+    }
+    // A stored config that cannot meet the rule (e.g. a retired DS18B20 cutoff) boots with the
+    // cutoff off rather than refusing every save. The LED output still follows the other settings.
+    Serial.println("[cfg] LED thermal protection disabled: stored LED sensor is not an NTC");
+    out.ledClock.thermalProtectionEnabled = false;
   }
 
   JsonObjectConst it = doc["itag"];
