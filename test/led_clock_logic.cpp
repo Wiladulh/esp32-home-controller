@@ -62,6 +62,22 @@ int main() {
   }
   assert(pixelIndex(8, 24, 0, 0, false, 4, false) == -1);
 
+  const PortraitLayout portrait24 = portraitLayout(24);
+  assert(portrait24.hourTensY == 0);
+  assert(portrait24.hourOnesY == 6);
+  assert(portrait24.colonY == 11);
+  assert(portrait24.minuteTensY == 13);
+  assert(portrait24.minuteOnesY == 19);
+  assert(portrait24.minuteOnesY + 5 == 24);
+
+  const PortraitLayout portrait22 = portraitLayout(22);
+  assert(portrait22.hourTensY == 0);
+  assert(portrait22.hourOnesY == 5);
+  assert(portrait22.colonY == 10);
+  assert(portrait22.minuteTensY == 12);
+  assert(portrait22.minuteOnesY == 17);
+  assert(portrait22.minuteOnesY + 5 == 22);
+
   assert(!scheduleAllows(1079, 1080, 360));
   assert(scheduleAllows(1080, 1080, 360));
   assert(scheduleAllows(1439, 1080, 360));
