@@ -1004,7 +1004,6 @@ bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source
     out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
     out.ledClock.columns = led["columns"] | out.ledClock.columns;
     out.ledClock.rows = led["rows"] | out.ledClock.rows;
-    const uint8_t legacyStartCorner = led["startCorner"] | (uint8_t)out.ledClock.startCorner;
     const uint8_t savedOrientation = led["orientation"] | static_cast<uint8_t>(out.ledClock.orientation);
     out.ledClock.orientation = savedOrientation <= static_cast<uint8_t>(LedOrientation::Landscape)
                                    ? static_cast<LedOrientation>(savedOrientation)
