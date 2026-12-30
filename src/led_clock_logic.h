@@ -47,6 +47,28 @@ inline int pixelIndex(uint8_t columns, uint8_t rows, int x, int y, bool landscap
   return index;
 }
 
+struct PortraitLayout {
+  int hourTensY;
+  int hourOnesY;
+  int colonY;
+  int minuteTensY;
+  int minuteOnesY;
+};
+
+inline PortraitLayout portraitLayout(uint8_t rows) {
+  const int height = rows;
+  const int extraRows = height - 20;
+  const int outerGap = extraRows >= 4 ? 1 : 0;
+  const int middleGap = extraRows - 2 * outerGap;
+  const int top = height > 24 ? (height - 24 + 1) / 2 : 0;
+  const int hourTensY = top;
+  const int hourOnesY = hourTensY + 5 + outerGap;
+  const int colonY = hourOnesY + 5;
+  const int minuteTensY = colonY + middleGap;
+  const int minuteOnesY = minuteTensY + 5 + outerGap;
+  return {hourTensY, hourOnesY, colonY, minuteTensY, minuteOnesY};
+}
+
 inline bool scheduleAllows(int currentMinute, int startMinute, int endMinute) {
   if (currentMinute < 0 || currentMinute >= 1440 ||
       startMinute < 0 || startMinute >= 1440 ||
