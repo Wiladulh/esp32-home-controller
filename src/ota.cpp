@@ -37,6 +37,7 @@ size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBuffer
 uint8_t* fsBuffer = nullptr;
 uint8_t* partitionTable = nullptr;
 bool bootloaderMagicValid = false, appMagicValid = false, fsHasData = false;
+const char* uploadError = nullptr;
 
 bool overlaps(size_t a, size_t b, size_t c, size_t d) { return a < d && b > c; }
 
@@ -127,25 +128,41 @@ void init() {
   if (!uploadMutex) uploadMutex = xSemaphoreCreateMutex();
 }
 
+const char* lastError() { return uploadError; }
+
 bool beginUpload() {
   UploadLock lock;
+  uploadError = nullptr;
   bool expected = false;
-  if (!uploadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
+  if (!uploadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+    uploadError = "Another firmware upload is already active.";
+    return false;
+  }
   lastChunkMs = millis();
   if (!allocateUploadBuffers()) {
-    freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
+    freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+    uploadError = "Not enough free memory to allocate OTA buffers.";
+    return false;
   }
   resetUploadState();
   targetApp = esp_ota_get_next_update_partition(nullptr);
   if (!targetApp || targetApp->size != APP_SLOT_SIZE) {
-    resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
+    resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+    uploadError = "Inactive application partition is unavailable or has an unexpected size.";
+    return false;
   }
   const char* label = targetApp->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? "littlefs0" : "littlefs1";
   targetFs = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, label);
-  if (!targetFs || targetFs->size != FS_IMAGE_SIZE ||
-      esp_partition_erase_range(targetFs, 0, targetFs->size) != ESP_OK ||
-      !Update.begin(targetApp->size, U_FLASH)) {
-    Update.abort(); resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release); return false;
+  if (!targetFs || targetFs->size != FS_IMAGE_SIZE) {
+    uploadError = "Matching inactive LittleFS partition is unavailable or has an unexpected size.";
+  } else if (esp_partition_erase_range(targetFs, 0, targetFs->size) != ESP_OK) {
+    uploadError = "Could not erase the inactive LittleFS partition.";
+  } else if (!Update.begin(targetApp->size, U_FLASH)) {
+    uploadError = "Could not start writing the inactive application partition.";
+  }
+  if (uploadError) {
+    Update.abort(); resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+    return false;
   }
   return true;
 }
@@ -154,7 +171,10 @@ bool writeChunk(size_t index, const uint8_t* data, size_t length) {
   UploadLock lock;
   if (!uploadActive.load(std::memory_order_acquire) || !targetApp || !targetFs || !data ||
       !length || index != receivedBytes || receivedBytes > FLASH_IMAGE_SIZE ||
-      length > FLASH_IMAGE_SIZE - receivedBytes) return false;
+      length > FLASH_IMAGE_SIZE - receivedBytes) {
+    uploadError = "Upload chunks arrived out of order or exceeded the 4 MiB image size.";
+    return false;
+  }
   const size_t end = index + length;
   if (overlaps(index, end, 0x1000, 0x1001)) bootloaderMagicValid = data[0x1000 - index] == 0xE9;
   capturePartitionTable(index, data, length);
@@ -163,7 +183,14 @@ bool writeChunk(size_t index, const uint8_t* data, size_t length) {
     const size_t to = end < APP_IMAGE_OFFSET + APP_SLOT_SIZE ? end : APP_IMAGE_OFFSET + APP_SLOT_SIZE;
     const uint8_t* p = data + from - index; const size_t n = to - from;
     if (!appBytes) appMagicValid = p[0] == 0xE9;
-    if (!appMagicValid || Update.write(const_cast<uint8_t*>(p), n) != n) return false;
+    if (!appMagicValid) {
+      uploadError = "Invalid ESP32 application image signature.";
+      return false;
+    }
+    if (Update.write(const_cast<uint8_t*>(p), n) != n) {
+      uploadError = "Flash write failed while writing the application partition.";
+      return false;
+    }
     appBytes += n;
   }
   if (overlaps(index, end, FS_IMAGE_OFFSET, FS_IMAGE_OFFSET + FS_IMAGE_SIZE)) {
@@ -171,7 +198,10 @@ bool writeChunk(size_t index, const uint8_t* data, size_t length) {
     const size_t to = end < FS_IMAGE_OFFSET + FS_IMAGE_SIZE ? end : FS_IMAGE_OFFSET + FS_IMAGE_SIZE;
     const uint8_t* p = data + from - index; const size_t n = to - from;
     for (size_t i = 0; i < n; ++i) if (p[i] != 0xFF) { fsHasData = true; break; }
-    if (!writeFsBytes(p, n)) return false;
+    if (!writeFsBytes(p, n)) {
+      uploadError = "Flash write failed while writing the LittleFS partition.";
+      return false;
+    }
   }
   receivedBytes += length;
   lastChunkMs = millis();
@@ -181,12 +211,24 @@ bool writeChunk(size_t index, const uint8_t* data, size_t length) {
 bool finishUpload() {
   UploadLock lock;
   if (!uploadActive.load(std::memory_order_acquire)) return false;
-  const bool valid = receivedBytes == FLASH_IMAGE_SIZE && appBytes == APP_SLOT_SIZE &&
-      fsBytes == FS_IMAGE_SIZE && fsWriteOffset == FS_IMAGE_SIZE && !fsBufferUsed &&
-      bootloaderMagicValid && appMagicValid && fsHasData && validPartitionTable();
-  const bool ok = valid && Update.end(true) && Update.isFinished();
+  if (receivedBytes != FLASH_IMAGE_SIZE) uploadError = "Image size mismatch: expected exactly 4 MiB.";
+  else if (appBytes != APP_SLOT_SIZE) uploadError = "Application partition data is incomplete.";
+  else if (fsBytes != FS_IMAGE_SIZE || fsWriteOffset != FS_IMAGE_SIZE || fsBufferUsed)
+    uploadError = "LittleFS partition data is incomplete.";
+  else if (!bootloaderMagicValid) uploadError = "Invalid bootloader image signature.";
+  else if (!appMagicValid) uploadError = "Invalid ESP32 application image signature.";
+  else if (!fsHasData) uploadError = "LittleFS image is empty.";
+  else if (!validPartitionTable()) uploadError = "Partition table does not match the expected OTA layout.";
+
+  bool ok = false;
+  if (!uploadError) {
+    if (!Update.end(true)) uploadError = "ESP32 rejected the application image while finalizing OTA.";
+    else if (!Update.isFinished()) uploadError = "ESP32 did not finish writing the application image.";
+    else ok = true;
+  }
   if (!ok) Update.abort();
   resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+  if (ok) uploadError = nullptr;
   return ok;
 }
 
