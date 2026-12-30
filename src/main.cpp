@@ -37,7 +37,9 @@
 extern "C" bool verifyRollbackLater(void) { return true; }
 
 namespace {
-constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
+// A full association plus DHCP can take well over 15 s on a weak signal. Each candidate gets
+// this long before the device moves on; the attempt is cancelled cleanly, not restarted.
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 30000;
 constexpr uint32_t WIFI_RETRY_MS = 60000;
 constexpr uint32_t WIFI_PRIMARY_SCAN_INTERVAL_MS = 60000;
 constexpr uint32_t NTP_TIMEOUT_MS = 30000;
@@ -46,6 +48,7 @@ constexpr uint8_t FACTORY_RESET_PIN = 0;   // BOOT button on DevKit boards
 
 enum class NetState { Connecting, Online };
 enum class WifiTarget : uint8_t { Primary, Secondary };
+uint8_t lastStationChannel = 0;  // 0 until the station has been online once
 NetState net = NetState::Connecting;
 WifiTarget wifiTarget = WifiTarget::Primary;
 bool apActive = false;
@@ -121,6 +124,24 @@ void logChipInfo() {
   }
 }
 
+// Channel the configured network uses, found with one short scan. The setup AP must use the same
+// channel as the station, otherwise the station cannot reconnect while the AP is up.
+uint8_t channelOfConfiguredNetwork(const AppConfig& cfg) {
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return 0;  // async scan in progress; do not disturb it
+  const char* wanted[2] = {cfg.wifi.ssid, cfg.wifi.ssid2};
+  for (const char* ssid : wanted) {
+    if (!ssid[0]) continue;
+    const int16_t count = WiFi.scanNetworks(false, true, false, 120, 0, ssid);
+    uint8_t channel = 0;
+    for (int16_t i = 0; i < count && channel == 0; ++i) {
+      if (WiFi.SSID(static_cast<uint8_t>(i)).equals(ssid)) channel = WiFi.channel(static_cast<uint8_t>(i));
+    }
+    WiFi.scanDelete();
+    if (channel != 0) return channel;
+  }
+  return 0;
+}
+
 void startAp() {
   if (apActive) return;
   // Open AP is never allowed. Password comes from config (default 11111111).
@@ -130,7 +151,10 @@ void startAp() {
   // AP+STA: the station keeps retrying in the background, so a router that comes back
   // later brings the device back online without a reboot.
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(ssid.c_str(), pw);
+  uint8_t channel = lastStationChannel;
+  if (channel == 0) channel = channelOfConfiguredNetwork(cfg);
+  if (channel == 0) channel = 1;
+  WiFi.softAP(ssid.c_str(), pw, channel);
   apActive = true;
   Serial.printf("AP mode: SSID %s, open http://192.168.4.1\n", ssid.c_str());
 }
@@ -185,6 +209,8 @@ void startWifiTarget(WifiTarget target) {
   wifiRetryAtMs = 0;
   if (!apActive) WiFi.mode(WIFI_STA);
   else WiFi.mode(WIFI_AP_STA);
+  // Cancel the previous attempt (radio and AP stay on) so the new one starts from a clean state.
+  WiFi.disconnect(false);
   WiFi.begin(ssid, pass);
   Serial.printf("[wifi] connecting to %s network\n",
                 target == WifiTarget::Primary ? "primary" : "backup");
@@ -237,9 +263,10 @@ void tickWifi() {
       stationOnline = true;
       net = NetState::Online;
       stopAp();
-      Serial.printf("[wifi] %s network connected, IP %s\n",
+      lastStationChannel = WiFi.channel();
+      Serial.printf("[wifi] %s network connected, IP %s, channel %u\n",
                     wifiTarget == WifiTarget::Primary ? "primary" : "backup",
-                    WiFi.localIP().toString().c_str());
+                    WiFi.localIP().toString().c_str(), (unsigned)lastStationChannel);
       if (!ntpStarted) {
         TimeService::startNtp();
         ntpStarted = true;
