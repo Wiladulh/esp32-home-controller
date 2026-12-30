@@ -15,8 +15,8 @@ Use a 3.3 V-compatible I2C connection. Do not allow a breakout's SDA/SCL pull-up
 ## Wi-Fi priority
 
 1. Try the primary SSID.
-2. If it does not connect within 15 seconds, try the backup SSID.
-3. If both fail, expose the setup AP and retry the primary (or the only configured network) every 60 seconds.
+2. If it does not connect within 30 seconds, cancel that attempt and try the backup SSID.
+3. If both fail, expose the setup AP on the same channel as the last working network (or the configured network, found by a short scan) and retry the primary (or the only configured network) every 60 seconds.
 4. When connected to the backup, perform a filtered asynchronous scan for the primary every 60 seconds. If found, switch back to the primary.
 5. No blocking `WiFiMulti.run()` call is used in the main loop. AP fallback remains available while station retries continue.
 
