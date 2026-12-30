@@ -162,9 +162,9 @@ jobs:
           python-version: "3.11"
 
       - name: Cache PlatformIO packages
-        uses: Wiladulh/github-actions-library/actions/platformio@01f463a4ced2e3acc3bce9e0b452e58bd9e65016
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
         with:
-          cache-version: ${{ hashFiles('sdkconfig.custom', 'partitions.csv') }}
+          cache-version: ${{ hashFiles('platformio.ini', 'sdkconfig.custom', 'partitions.csv') }}
 
       - name: Install PlatformIO and esptool
         run: |
@@ -265,45 +265,6 @@ jobs:
             0x340000 "$B/littlefs.bin" \
             0x3A0000 "$B/littlefs.bin"
           test "$(stat -c%s full-flash-4MB.bin)" -eq $((0x400000))
-
-      - name: Build OTA migration package (keeps NVS)
-        run: |
-          set -eu
-          B=.pio/build/esp32dev
-          python3 - "$B" <<'PY'
-          import os, sys
-          build = sys.argv[1]
-          full = open("full-flash-4MB.bin", "rb").read()
-          assert len(full) == 0x400000
-          # Offsets match the README migration command. Nothing in 0x9000-0xFFFF (NVS) is written.
-          assert full[0x1000] == 0xE9, "bootloader image magic missing"
-          assert full[0x8000:0x8002] == b"\xaa\x50", "partition table magic missing"
-          fw_size = os.path.getsize(os.path.join(build, "firmware.bin"))
-          fs_size = os.path.getsize(os.path.join(build, "littlefs.bin"))
-          assert fs_size == 0x60000
-          parts = {
-              "ota-bootloader.bin": full[0x1000:0x8000],
-              "ota-partitions.bin": full[0x8000:0x9000],
-              "ota-firmware.bin": full[0x40000:0x40000 + fw_size],
-              "ota-littlefs.bin": full[0x340000:0x340000 + fs_size],
-          }
-          assert parts["ota-firmware.bin"] == open(os.path.join(build, "firmware.bin"), "rb").read()
-          assert parts["ota-littlefs.bin"] == open(os.path.join(build, "littlefs.bin"), "rb").read()
-          os.makedirs("ota-migration-4MB", exist_ok=True)
-          for name, data in parts.items():
-              with open(os.path.join("ota-migration-4MB", name), "wb") as f:
-                  f.write(data)
-          PY
-          grep -q '^nvs,         data, nvs,     0x9000,   0x7000,' partitions.csv
-          ls -l ota-migration-4MB
-
-      - name: Upload OTA migration package
-        uses: actions/upload-artifact@v4
-        with:
-          name: ota-migration-4MB
-          if-no-files-found: error
-          retention-days: 30
-          path: ota-migration-4MB/
 
       - name: Upload flashable firmware
         uses: actions/upload-artifact@v4
