@@ -228,25 +228,16 @@ void drawClock(const tm& local, uint32_t color) {
     // Fit the complete 4x5 stacked HH:MM layout to the actual portrait height.
     // At 24 rows this occupies rows 0..23; shorter supported matrices compact
     // the inter-digit spacing instead of leaving unused rows at the bottom.
-    const int height = activeCfg.rows;
-    const int extraRows = height - 20;
-    const int outerGap = extraRows >= 4 ? 1 : 0;
-    const int middleGap = extraRows - 2 * outerGap;
-    const int top = height > 24 ? (height - 24) / 2 : 0;
-    const int yH1 = top;
-    const int yH2 = yH1 + 5 + outerGap;
-    const int yColon = yH2 + 5;
-    const int yM1 = yColon + middleGap;
-    const int yM2 = yM1 + 5 + outerGap;
+    const LedClockLogic::PortraitLayout layout = LedClockLogic::portraitLayout(activeCfg.rows);
 
-    drawDigit4x5(h1, 2, yH1, color);
-    drawDigit4x5(h2, 2, yH2, color);
+    drawDigit4x5(h1, 2, layout.hourTensY, color);
+    drawDigit4x5(h2, 2, layout.hourOnesY, color);
     if (blink) {
-      setPixel(2, yColon, RED_DOT);
-      setPixel(5, yColon, RED_DOT);
+      setPixel(2, layout.colonY, RED_DOT);
+      setPixel(5, layout.colonY, RED_DOT);
     }
-    drawDigit4x5(m1, 2, yM1, color);
-    drawDigit4x5(m2, 2, yM2, color);
+    drawDigit4x5(m1, 2, layout.minuteTensY, color);
+    drawDigit4x5(m2, 2, layout.minuteOnesY, color);
   } else {
     drawDigit4x7(h1, 0, 1, color);
     drawDigit4x7(h2, 5, 1, color);
