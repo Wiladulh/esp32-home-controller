@@ -46,10 +46,14 @@ workflow = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
 for token in (
     "esp_ota_get_next_update_partition", "esp_partition_erase_range",
     "esp_partition_write", "Update.end(true)", "validPartitionTable()",
-    "receivedBytes == FLASH_IMAGE_SIZE", "targetApp->subtype",
+    "receivedBytes != FLASH_IMAGE_SIZE", "targetApp->subtype", "uploadError", "lastError()",
 ):
     if token not in ota:
         raise SystemExit(f"Full-flash OTA validation missing: {token}")
+if "Ota::lastError()" not in web or "otaRequestError" not in web:
+    raise SystemExit("OTA upload failure details are not returned to the WebUI")
+if "Image size mismatch: expected exactly 4 MiB." not in ota:
+    raise SystemExit("OTA image-size validation does not expose a useful failure reason")
 if "Ota::beginUpload()" not in web or "Ota::writeChunk(index, data, len)" not in web:
     raise SystemExit("Upload handler does not pass full-image size and ordered offsets")
 if 'server.on("/api/update", HTTP_POST' not in web or "REQUIRE_AUTH(req)" not in web:
