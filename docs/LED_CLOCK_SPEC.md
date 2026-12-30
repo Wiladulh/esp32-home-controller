@@ -20,13 +20,13 @@ Related feature: OLED clock in PR #14. LED Clock is independent and may run conc
 - Validate dimensions and total LED count against a conservative ESP32 RAM/driver limit before allocating memory. The first implementation requires at least 3 columns, 3 rows, and 5 pixels on one side, and caps the matrix at 256 LEDs (maximum raw RGB framebuffer is 768 bytes, excluding driver/object overhead); these limits are enforced in firmware and host-tested.
 - Data GPIO is configurable and validated against the board pin map and every enabled GPIO consumer.
 - Orientation selector: Vertical (Portrait) or Horizontal (Landscape). Orientation changes layout, not physical Rows/Columns or LED count.
-- Use progressive (straight-row) indexing only; serpentine/zig-zag mapping is not supported. Portrait maps logical (x, y) to index y × Columns + x. Landscape applies the verified transform physical (Columns − 1 − y, x) before progressive indexing. Keep the existing first-LED starting-corner and whole-chain reverse-order controls.
+- Use progressive (straight-row) indexing only; serpentine/zig-zag mapping is not supported. Portrait maps logical (x, y) to index y × Columns + x. Landscape applies the verified transform physical (Columns − 1 − y, x) before progressive indexing. The LED chain origin is fixed to the physically verified first-panel mapping; do not expose panel-start, corner, mirroring, or whole-chain reverse-order controls.
 
 ## Clock layout
 
 Display only 24-hour `HH:MM`; do not display seconds or date.
 
-- Portrait / Vertical: use the supplied 4×5 bitmap font and stack the four digits vertically with the red colon between hour and minute pairs.
+- Portrait / Vertical: use the supplied 4×5 bitmap font and stack the four digits vertically with the red colon between hour and minute pairs. Calculate vertical coordinates from the configured portrait height so the final digit reaches the bottom row (rows 22–24 are supported) without leaving unused rows below it.
 - Landscape / Horizontal: use the supplied 4×7 bitmap font and arrange `HH:MM` across the 24×8 display.
 - The colon blinks red only. Hour and minute digits use the configured LED color.
 - Reuse the controller's existing NTP/local time; do not add a second time-sync implementation.
