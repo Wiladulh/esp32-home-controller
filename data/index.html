@@ -932,7 +932,7 @@ pre {
 
               <details class="module" open>
                 <summary>
-                  <div class="module-head-text">Matrix &amp; layout<small>Landscape, panel start and page timing</small></div>
+                  <div class="module-head-text">Matrix &amp; layout<small>Portrait or landscape orientation</small></div>
                   <span class="pill info">GRID</span>
                 </summary>
                 <div class="module-body">
@@ -952,13 +952,13 @@ pre {
                   </div>
                   <p class="field-note">Total LEDs: <strong id="ledCount">192</strong> (max 256 without PSRAM).</p>
                   <div>
-                    <label for="ledStartCorner">LED 0 start panel</label>
-                    <select id="ledStartCorner">
-                      <option value="0">First panel (panel 1)</option>
-                      <option value="2">Third panel (panel 3)</option>
+                    <label for="ledOrientation">Clock orientation</label>
+                    <select id="ledOrientation">
+                      <option value="0">Vertical (Portrait)</option>
+                      <option value="1">Horizontal (Landscape)</option>
                     </select>
                   </div>
-                  <p class="field-note">Clock layout is fixed to landscape. Select only which end panel contains LED 0; additional mirroring and reverse-order controls are intentionally unavailable.</p>
+                  <p class="field-note">The LED chain uses the fixed, physically verified first-panel mapping. The selected orientation changes the clock layout and font only.</p>
                 </div>
               </details>
 
@@ -1819,7 +1819,7 @@ pre {
     setSel("ledGpio", led.gpio ?? -1);
     setVal("ledColumns", led.columns ?? 8);
     setVal("ledRows", led.rows ?? 24);
-    setVal("ledStartCorner", (led.startCorner === 2 || led.startCorner === 3) ? 2 : 0);
+    setVal("ledOrientation", led.orientation ?? 1);
     setVal("ledScheduleMode", led.scheduleMode ?? 0);
     setVal("ledScheduleStart", led.scheduleStart ?? "18:00");
     setVal("ledScheduleEnd", led.scheduleEnd ?? "06:00");
@@ -2047,8 +2047,8 @@ pre {
         gpio: num("ledGpio"),
         columns: num("ledColumns"),
         rows: num("ledRows"),
-        orientation: 1,
-        startCorner: num("ledStartCorner"),
+        orientation: num("ledOrientation"),
+        startCorner: 0,
         reverseOrder: false,
         scheduleMode: num("ledScheduleMode"),
         scheduleStart: v("ledScheduleStart"),
