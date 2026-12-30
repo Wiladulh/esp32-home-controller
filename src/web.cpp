@@ -889,7 +889,7 @@ void registerRoutes(bool filesystemReady) {
         return;
       }
       response->addHeader("Vary", "Accept-Encoding");
-      response->addHeader("Cache-Control", "public, max-age=60");
+      response->addHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       response->addHeader("X-Content-Type-Options", "nosniff");
       if (gzipResponse) response->addHeader("Content-Encoding", "gzip");
       req->send(response);
