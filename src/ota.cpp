@@ -32,10 +32,11 @@ struct UploadLock {
 const esp_partition_t* targetApp = nullptr;
 const esp_partition_t* targetFs = nullptr;
 size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBufferUsed = 0;
-// Upload buffers come from the heap only while an upload runs. As static arrays they took 8 KB
-// of RAM permanently, which the ESP8266-sized budget and the WebUI heap checks both care about.
-uint8_t* fsBuffer = nullptr;
-uint8_t* partitionTable = nullptr;
+// Upload buffers are static. Per-upload heap allocations of 4 KB failed once WSS/TLS had
+// fragmented the heap, so every firmware upload was refused before the first byte was written.
+// Static storage costs 8 KB of RAM permanently but cannot fail at upload time.
+uint8_t fsBuffer[FS_WRITE_BUFFER_SIZE];
+uint8_t partitionTable[PARTITION_TABLE_SIZE];
 bool bootloaderMagicValid = false, appMagicValid = false, fsHasData = false;
 const char* uploadError = nullptr;
 
@@ -45,24 +46,11 @@ void resetUploadState() {
   targetApp = nullptr; targetFs = nullptr;
   receivedBytes = appBytes = fsBytes = fsWriteOffset = fsBufferUsed = 0;
   bootloaderMagicValid = appMagicValid = fsHasData = false;
-  if (partitionTable) memset(partitionTable, 0xFF, PARTITION_TABLE_SIZE);
-}
-
-bool allocateUploadBuffers() {
-  if (!fsBuffer) fsBuffer = new (std::nothrow) uint8_t[FS_WRITE_BUFFER_SIZE];
-  if (!partitionTable) partitionTable = new (std::nothrow) uint8_t[PARTITION_TABLE_SIZE];
-  return fsBuffer && partitionTable;
-}
-
-void freeUploadBuffers() {
-  delete[] fsBuffer;
-  delete[] partitionTable;
-  fsBuffer = nullptr;
-  partitionTable = nullptr;
+  memset(partitionTable, 0xFF, PARTITION_TABLE_SIZE);
+  fsBufferUsed = 0;
 }
 
 void capturePartitionTable(size_t index, const uint8_t* data, size_t length) {
-  if (!partitionTable) return;
   const size_t end = index + length;
   if (!overlaps(index, end, PARTITION_TABLE_OFFSET, PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE)) return;
   const size_t from = index > PARTITION_TABLE_OFFSET ? index : PARTITION_TABLE_OFFSET;
@@ -71,7 +59,6 @@ void capturePartitionTable(size_t index, const uint8_t* data, size_t length) {
 }
 
 bool hasPartition(const char* name, uint8_t type, uint8_t subtype, uint32_t offset, uint32_t size) {
-  if (!partitionTable) return false;
   for (size_t pos = 0; pos + 32 <= PARTITION_TABLE_SIZE; pos += 32) {
     const uint16_t magic = static_cast<uint16_t>(partitionTable[pos]) |
                            (static_cast<uint16_t>(partitionTable[pos + 1]) << 8);
@@ -94,7 +81,7 @@ bool hasPartition(const char* name, uint8_t type, uint8_t subtype, uint32_t offs
 }
 
 bool validPartitionTable() {
-  return partitionTable && hasPartition("nvs", 1, 2, 0x9000, 0x7000) &&
+  return hasPartition("nvs", 1, 2, 0x9000, 0x7000) &&
          hasPartition("otadata", 1, 0, 0x31000, 0x2000) &&
          hasPartition("ota_0", 0, 0x10, 0x40000, APP_SLOT_SIZE) &&
          hasPartition("ota_1", 0, 0x11, 0x1C0000, APP_SLOT_SIZE) &&
@@ -112,7 +99,6 @@ bool flushFsBuffer() {
 }
 
 bool writeFsBytes(const uint8_t* data, size_t length) {
-  if (!fsBuffer) return false;
   while (length) {
     const size_t take = length < FS_WRITE_BUFFER_SIZE - fsBufferUsed ? length : FS_WRITE_BUFFER_SIZE - fsBufferUsed;
     memcpy(fsBuffer + fsBufferUsed, data, take);
@@ -139,15 +125,10 @@ bool beginUpload() {
     return false;
   }
   lastChunkMs = millis();
-  if (!allocateUploadBuffers()) {
-    freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
-    uploadError = "Not enough free memory to allocate OTA buffers.";
-    return false;
-  }
   resetUploadState();
   targetApp = esp_ota_get_next_update_partition(nullptr);
   if (!targetApp || targetApp->size != APP_SLOT_SIZE) {
-    resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+    resetUploadState(); uploadActive.store(false, std::memory_order_release);
     uploadError = "Inactive application partition is unavailable or has an unexpected size.";
     return false;
   }
@@ -161,7 +142,7 @@ bool beginUpload() {
     uploadError = "Could not start writing the inactive application partition.";
   }
   if (uploadError) {
-    Update.abort(); resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+    Update.abort(); resetUploadState(); uploadActive.store(false, std::memory_order_release);
     return false;
   }
   return true;
@@ -211,7 +192,9 @@ bool writeChunk(size_t index, const uint8_t* data, size_t length) {
 bool finishUpload() {
   UploadLock lock;
   if (!uploadActive.load(std::memory_order_acquire)) return false;
-  if (receivedBytes != FLASH_IMAGE_SIZE) uploadError = "Image size mismatch: expected exactly 4 MiB.";
+  // Write any partial LittleFS buffer left over from the last chunk before validating it.
+  if (!flushFsBuffer()) uploadError = "Flash write failed while writing the LittleFS partition.";
+  else if (receivedBytes != FLASH_IMAGE_SIZE) uploadError = "Image size mismatch: expected exactly 4 MiB.";
   else if (appBytes != APP_SLOT_SIZE) uploadError = "Application partition data is incomplete.";
   else if (fsBytes != FS_IMAGE_SIZE || fsWriteOffset != FS_IMAGE_SIZE || fsBufferUsed)
     uploadError = "LittleFS partition data is incomplete.";
@@ -227,7 +210,7 @@ bool finishUpload() {
     else ok = true;
   }
   if (!ok) Update.abort();
-  resetUploadState(); freeUploadBuffers(); uploadActive.store(false, std::memory_order_release);
+  resetUploadState(); uploadActive.store(false, std::memory_order_release);
   if (ok) uploadError = nullptr;
   return ok;
 }
@@ -235,7 +218,6 @@ bool finishUpload() {
 void abortLocked() {
   if (uploadActive.exchange(false, std::memory_order_acq_rel)) Update.abort();
   resetUploadState();
-  freeUploadBuffers();
 }
 
 void abortUpload() {
