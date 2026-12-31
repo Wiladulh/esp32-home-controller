@@ -225,14 +225,19 @@ void drawClock(const tm& local, uint32_t color) {
 
   clearPixels();
   if (activeCfg.orientation == LedOrientation::Portrait) {
-    drawDigit4x5(h1, 2, 0, color);
-    drawDigit4x5(h2, 2, 6, color);
+    // Fit the complete 4x5 stacked HH:MM layout to the actual portrait height.
+    // At 24 rows this occupies rows 0..23; shorter supported matrices compact
+    // the inter-digit spacing instead of leaving unused rows at the bottom.
+    const LedClockLogic::PortraitLayout layout = LedClockLogic::portraitLayout(activeCfg.rows);
+
+    drawDigit4x5(h1, 2, layout.hourTensY, color);
+    drawDigit4x5(h2, 2, layout.hourOnesY, color);
     if (blink) {
-      setPixel(2, 11, RED_DOT);
-      setPixel(5, 11, RED_DOT);
+      setPixel(2, layout.colonY, RED_DOT);
+      setPixel(5, layout.colonY, RED_DOT);
     }
-    drawDigit4x5(m1, 2, 13, color);
-    drawDigit4x5(m2, 2, 19, color);
+    drawDigit4x5(m1, 2, layout.minuteTensY, color);
+    drawDigit4x5(m2, 2, layout.minuteOnesY, color);
   } else {
     drawDigit4x7(h1, 0, 1, color);
     drawDigit4x7(h2, 5, 1, color);

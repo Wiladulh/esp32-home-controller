@@ -17,6 +17,7 @@ assert 'req->header("Accept-Encoding")' in web
 assert 'File compressedFile = LittleFS.open("/index.html.gz", "r")' in web
 assert 'req->beginResponse(compressedFile, String("/index.html"), "text/html")' in web
 assert 'response->addHeader("Vary", "Accept-Encoding")' in web
+assert 'response->addHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")' in web
 assert 'response->addHeader("Content-Encoding", "gzip")' in web
 assert "gzip.compress(source.read_bytes(), compresslevel=9, mtime=0)" in workflow
 assert "pio run -e esp32dev -t buildfs" in workflow
@@ -37,3 +38,10 @@ html_text = Path("data/index.html").read_text(encoding="utf-8")
 assert 'xhr.open("POST", "/api/update", true)' in html_text
 assert 'xhr.setRequestHeader("Authorization", "Bearer " + token)' in html_text
 assert 'full-flash-4MB.bin' in html_text
+assert 'id="otaResult" role="dialog" aria-modal="true"' in html_text
+assert 'showOtaResult("success", "Upload berhasil"' in html_text
+assert 'showOtaResult("failure", "Upload gagal"' in html_text
+assert 'showOtaResult("unknown", "Hasil upload tidak diketahui"' in html_text
+assert 'xhr.status === 200 && result.ok === true && result.restarting === true' in html_text
+assert 'xhr.timeout = 180000' in html_text
+assert 'fileInput.disabled = true' in html_text

@@ -52,9 +52,12 @@ assert "SUBACK id=%d topic=%s accepted=%s" in (root / "src" / "mqtt.cpp").read_t
 assert "mqttSubscriptionsReady" in web and "Online (subscribe failed)" in html
 assert "restartRequired" in web and "result.restartRequired === true" in html
 assert "columns >= 8" in validation and "rows >= 22" in validation
-assert 'id="ledOrientation"' not in html and 'id="ledReverseOrder"' not in html
-assert "orientation: 1" in html and "reverseOrder: false" in html
-assert "First panel (panel 1)" in html and "Third panel (panel 3)" in html
+assert 'id="ledOrientation"' in html and 'id="ledStartCorner"' not in html
+assert 'option value="0">Vertical (Portrait)</option>' in html
+assert 'option value="1">Horizontal (Landscape)</option>' in html
+assert 'orientation: num("ledOrientation")' in html and "startCorner: 0" in html
+assert "First panel (panel 1)" not in html and "Third panel (panel 3)" not in html
+assert "LedClockLogic::portraitLayout(activeCfg.rows)" in led
 assert "Save configuration" in html and "Some settings require a restart" in html
 assert 'select id="alarmGpio" data-pin data-owner="alarmEn"' in html
 assert "Local alarm buzzer" in gpio and 'claim(used, cfg.alarm.gpio' in gpio
@@ -68,7 +71,7 @@ assert "cycleDurationMs" in gradient_logic
 assert 'd["statusBuildUs"]' in web and "micros() - statusStartedAtUs" in web
 assert 'performance.now()' in html and 'id="webUiPerf"' in html
 assert 'getEntriesByType("navigation")' in html and "nav.transferSize" in html
-assert 'Cache-Control", "public, max-age=60"' in web and 'Content-Encoding", "gzip"' in web
+assert 'Cache-Control", "no-store, no-cache, must-revalidate, max-age=0"' in web and 'Content-Encoding", "gzip"' in web
 cutoff = relay.split("const bool clearAtDailyCutoff", 1)[1].split("if (restoreCallback)", 1)[0]
 assert "stateWritePending = true;" in cutoff
 assert "clearPersistedRelayState()" not in cutoff, "cutoff must not delete old NVS before writing the replacement snapshot"

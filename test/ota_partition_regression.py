@@ -46,10 +46,14 @@ workflow = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
 for token in (
     "esp_ota_get_next_update_partition", "esp_partition_erase_range",
     "esp_partition_write", "Update.end(true)", "validPartitionTable()",
-    "receivedBytes == FLASH_IMAGE_SIZE", "targetApp->subtype",
+    "receivedBytes != FLASH_IMAGE_SIZE", "targetApp->subtype", "uploadError", "lastError()",
 ):
     if token not in ota:
         raise SystemExit(f"Full-flash OTA validation missing: {token}")
+if "Ota::lastError()" not in web or "otaRequestError" not in web:
+    raise SystemExit("OTA upload failure details are not returned to the WebUI")
+if "Image size mismatch: expected exactly 4 MiB." not in ota:
+    raise SystemExit("OTA image-size validation does not expose a useful failure reason")
 if "Ota::beginUpload()" not in web or "Ota::writeChunk(index, data, len)" not in web:
     raise SystemExit("Upload handler does not pass full-image size and ordered offsets")
 if 'server.on("/api/update", HTTP_POST' not in web or "REQUIRE_AUTH(req)" not in web:
@@ -58,12 +62,12 @@ if 'xhr.open("POST", "/api/update", true)' not in html or 'id="otaUploadBtn"' no
     raise SystemExit("WebUI upload button is not wired to OTA")
 if "full-flash-4MB.bin" not in html:
     raise SystemExit("WebUI does not specify the single full-flash image")
-if workflow.count("uses: actions/upload-artifact@v4") != 2:
-    raise SystemExit("Exactly two build artifacts must be published: full-flash and the migration package")
+if workflow.count("uses: actions/upload-artifact@v4") != 1:
+    raise SystemExit("Exactly one build artifact must be published: full-flash")
 if "name: full-flash-4MB" not in workflow or "path: full-flash-4MB.bin" not in workflow:
     raise SystemExit("Single full-flash artifact step is missing")
-if "name: ota-migration-4MB" not in workflow or "path: ota-migration-4MB/" not in workflow:
-    raise SystemExit("OTA migration package artifact step is missing")
+if "ota-migration-4MB" in workflow:
+    raise SystemExit("Obsolete OTA migration artifact must not be built or published")
 if "esp32-home-controller-debug" in workflow:
     raise SystemExit("Extra build artifacts are still configured")
 if "0x3A0000" not in workflow:

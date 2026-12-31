@@ -1004,11 +1004,12 @@ bool fromJson(const char* json, AppConfig& out, String& err, ConfigSource source
     out.ledClock.gpio = led["gpio"] | out.ledClock.gpio;
     out.ledClock.columns = led["columns"] | out.ledClock.columns;
     out.ledClock.rows = led["rows"] | out.ledClock.rows;
-    const uint8_t legacyStartCorner = led["startCorner"] | (uint8_t)out.ledClock.startCorner;
-    out.ledClock.orientation = LedOrientation::Landscape;
-    out.ledClock.startCorner = (legacyStartCorner == 2 || legacyStartCorner == 3)
-                                   ? LedStartCorner::BottomLeft
-                                   : LedStartCorner::TopLeft;
+    const uint8_t savedOrientation = led["orientation"] | static_cast<uint8_t>(out.ledClock.orientation);
+    out.ledClock.orientation = savedOrientation <= static_cast<uint8_t>(LedOrientation::Landscape)
+                                   ? static_cast<LedOrientation>(savedOrientation)
+                                   : LedOrientation::Landscape;
+    // The LED chain origin is fixed to the verified physical mapping.
+    out.ledClock.startCorner = LedStartCorner::TopLeft;
     out.ledClock.reverseOrder = false;
     out.ledClock.scheduleMode = (LedScheduleMode)(led["scheduleMode"] | (uint8_t)out.ledClock.scheduleMode);
     if (led["scheduleStart"].is<const char*>()) copyStr(out.ledClock.scheduleStart, sizeof(out.ledClock.scheduleStart), led["scheduleStart"]);

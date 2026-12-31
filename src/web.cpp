@@ -574,17 +574,29 @@ bool configJson(size_t& length) {
 static uint8_t otaRejectedTag;
 static uint8_t otaAcceptedTag;
 static uint8_t otaFinishedTag;
+static const char* otaRequestError = nullptr;
 
 void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
                     uint8_t* data, size_t len, bool final) {
   if (index == 0) {
+    otaRequestError = nullptr;
     if (!sessionValid(req)) {
       req->_tempObject = &otaRejectedTag;
       return;
     }
     String contentType = req->header("Content-Type");
-    if (!contentType.startsWith("multipart/form-data") || !filename.endsWith(".bin") ||
-        !Ota::beginUpload()) {
+    if (!contentType.startsWith("multipart/form-data")) {
+      otaRequestError = "Request is not a multipart file upload.";
+      req->_tempObject = &otaRejectedTag;
+      return;
+    }
+    if (!filename.endsWith(".bin")) {
+      otaRequestError = "Select the full-flash-4MB.bin firmware file.";
+      req->_tempObject = &otaRejectedTag;
+      return;
+    }
+    if (!Ota::beginUpload()) {
+      otaRequestError = Ota::lastError();
       req->_tempObject = &otaRejectedTag;
       return;
     }
@@ -593,20 +605,22 @@ void otaUploadChunk(AsyncWebServerRequest* req, String filename, size_t index,
   }
 
   if (req->_tempObject != &otaAcceptedTag) return;
-  // Every chunk is re-checked: sessionValid() also refreshes the idle timer, so an active upload
-  // keeps its session, and an expired or replaced token stops the write before the slot is finalised.
   if (!sessionValid(req)) {
+    otaRequestError = "PIN session expired during firmware upload.";
     Ota::abortUpload();
     req->_tempObject = &otaRejectedTag;
     return;
   }
   if (!Ota::writeChunk(index, data, len)) {
+    otaRequestError = Ota::lastError();
     Ota::abortUpload();
     req->_tempObject = &otaRejectedTag;
     return;
   }
   if (final) {
-    req->_tempObject = Ota::finishUpload() ? &otaFinishedTag : &otaRejectedTag;
+    const bool finished = Ota::finishUpload();
+    if (!finished) otaRequestError = Ota::lastError();
+    req->_tempObject = finished ? &otaFinishedTag : &otaRejectedTag;
   }
 }
 
@@ -741,9 +755,12 @@ void registerRoutes(bool filesystemReady) {
       Web::requestRestart(2500);
       return;
     }
-    if (req->_tempObject == &otaAcceptedTag) Ota::abortUpload();
+    if (req->_tempObject == &otaAcceptedTag) {
+      Ota::abortUpload();
+      otaRequestError = "Upload ended before all file chunks were received.";
+    }
     REQUIRE_AUTH(req);
-    sendError(req, 400, "firmware upload failed or image was invalid");
+    sendError(req, 400, otaRequestError ? otaRequestError : "Firmware upload failed before completion.");
     return;
   }, otaUploadChunk);
 
@@ -889,7 +906,7 @@ void registerRoutes(bool filesystemReady) {
         return;
       }
       response->addHeader("Vary", "Accept-Encoding");
-      response->addHeader("Cache-Control", "public, max-age=60");
+      response->addHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       response->addHeader("X-Content-Type-Options", "nosniff");
       if (gzipResponse) response->addHeader("Content-Encoding", "gzip");
       req->send(response);
