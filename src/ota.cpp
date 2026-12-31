@@ -15,8 +15,10 @@ constexpr size_t APP_SLOT_SIZE = 0x180000;
 constexpr size_t FS_IMAGE_OFFSET = 0x340000;
 constexpr size_t FS_IMAGE_SIZE = 0x60000;
 constexpr size_t PARTITION_TABLE_OFFSET = 0x8000;
-constexpr size_t PARTITION_TABLE_SIZE = 0x1000;
-constexpr size_t FS_WRITE_BUFFER_SIZE = 4096;
+// The project table holds about ten entries, so the first 1 KB is enough. A table with no end
+// marker inside that window fails validation instead of being accepted.
+constexpr size_t PARTITION_TABLE_SIZE = 0x400;
+constexpr size_t FS_WRITE_BUFFER_SIZE = 512;
 std::atomic<bool> uploadActive{false};
 // Serialises upload state between the web task (chunks, abort) and the loop task (idle expiry).
 SemaphoreHandle_t uploadMutex = nullptr;
@@ -34,7 +36,7 @@ const esp_partition_t* targetFs = nullptr;
 size_t receivedBytes = 0, appBytes = 0, fsBytes = 0, fsWriteOffset = 0, fsBufferUsed = 0;
 // Upload buffers are static. Per-upload heap allocations of 4 KB failed once WSS/TLS had
 // fragmented the heap, so every firmware upload was refused before the first byte was written.
-// Static storage costs 8 KB of RAM permanently but cannot fail at upload time.
+// Static storage costs about 1.5 KB of RAM permanently and cannot fail at upload time.
 uint8_t fsBuffer[FS_WRITE_BUFFER_SIZE];
 uint8_t partitionTable[PARTITION_TABLE_SIZE];
 bool bootloaderMagicValid = false, appMagicValid = false, fsHasData = false;
